@@ -18,9 +18,18 @@ data class ChatRequest(
 )
 
 @Serializable
+data class ImageAttachment(
+    val mimeType: String,
+    val base64Data: String,
+    val name: String = ""
+)
+
+@Serializable
 data class ChatMessage(
     val role: Role,
     val content: String,
+    val thinking: String? = null,
+    val images: List<ImageAttachment> = emptyList(),
     val toolCalls: List<ToolCall> = emptyList(),
     val toolCallId: String? = null
 ) {
@@ -56,6 +65,7 @@ data class ToolCall(
 )
 
 sealed class ChatStreamEvent {
+    data class ThinkingDelta(val text: String) : ChatStreamEvent()
     data class TextDelta(val text: String) : ChatStreamEvent()
     data class ToolCallStart(val id: String, val name: String) : ChatStreamEvent()
     data class ToolCallArgsDelta(val id: String, val args: String) : ChatStreamEvent()

@@ -116,8 +116,18 @@ class OpenAiCompatibleProvider(
         val httpRequest = reqBuilder.build()
 
         val eventSource = sseFactory.newEventSource(httpRequest, object : EventSourceListener() {
+            private val thinkSplitter = InlineThinkTagSplitter()
+
+            private fun flushSplitter() {
+                thinkSplitter.flush(
+                    emitThinking = { trySend(ThinkingDelta(it)) },
+                    emitText = { trySend(TextDelta(it)) }
+                )
+            }
+
             override fun onEvent(source: EventSource, id: String?, type: String?, data: String) {
                 if (data == "[DONE]") {
+                    flushSplitter()
                     trySend(Done)
                     close()
                     return
@@ -134,10 +144,19 @@ class OpenAiCompatibleProvider(
                     val choices = json["choices"]?.jsonArray ?: return
                     for (choice in choices) {
                         val delta = choice.jsonObject["delta"]?.jsonObject ?: continue
-                        val content = delta["content"]?.jsonPrimitive?.contentOrNull
 
-                        if (content != null) {
-                            trySend(TextDelta(content))
+                        val reasoning = extractReasoningFromDelta(delta)
+                        if (!reasoning.isNullOrEmpty()) {
+                            trySend(ThinkingDelta(reasoning))
+                        }
+
+                        val content = delta.stringOrNull("content")
+                        if (!content.isNullOrEmpty()) {
+                            thinkSplitter.process(
+                                chunk = content,
+                                emitThinking = { trySend(ThinkingDelta(it)) },
+                                emitText = { trySend(TextDelta(it)) }
+                            )
                         }
 
                         val toolCalls = delta["tool_calls"]?.jsonArray
@@ -221,6 +240,7 @@ class OpenAiCompatibleProvider(
             }
 
             override fun onClosed(source: EventSource) {
+                flushSplitter()
                 trySend(Done)
                 close()
             }
@@ -240,7 +260,26 @@ class OpenAiCompatibleProvider(
                     Role.ASSISTANT -> "assistant"
                     Role.TOOL -> "tool"
                 })
-                put("content", msg.content)
+                if (msg.role == Role.USER && msg.images.isNotEmpty()) {
+                    put("content", buildJsonArray {
+                        if (msg.content.isNotBlank()) {
+                            add(buildJsonObject {
+                                put("type", "text")
+                                put("text", msg.content)
+                            })
+                        }
+                        for (img in msg.images) {
+                            add(buildJsonObject {
+                                put("type", "image_url")
+                                put("image_url", buildJsonObject {
+                                    put("url", "data:${img.mimeType};base64,${img.base64Data}")
+                                })
+                            })
+                        }
+                    })
+                } else {
+                    put("content", msg.content)
+                }
                 if (msg.toolCalls.isNotEmpty()) {
                     put("tool_calls", Json.encodeToJsonElement(msg.toolCalls.map { tc ->
                         buildJsonObject {
@@ -302,6 +341,28 @@ class OpenAiCompatibleProvider(
         const val CLIENT_USER_AGENT = "KodaDev/1.0 (Android)"
         const val CLIENT_TITLE = "Koda Dev"
         const val CLIENT_REFERER = "https://github.com/Sumit4codes/code_agent"
+
+        private fun JsonObject.stringOrNull(key: String): String? {
+            val prim = this[key] as? JsonPrimitive ?: return null
+            return if (prim.isString) prim.content else null
+        }
+
+        private fun extractReasoningFromDelta(delta: JsonObject): String? {
+            val direct = delta.stringOrNull("reasoning_content")
+                ?: delta.stringOrNull("reasoning")
+                ?: delta.stringOrNull("thinking")
+            if (!direct.isNullOrEmpty()) return direct
+
+            val details = delta["reasoning_details"] as? JsonArray ?: return null
+            val joined = buildString {
+                for (item in details) {
+                    val obj = item as? JsonObject ?: continue
+                    val text = obj.stringOrNull("text") ?: continue
+                    append(text)
+                }
+            }
+            return joined.ifEmpty { null }
+        }
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)

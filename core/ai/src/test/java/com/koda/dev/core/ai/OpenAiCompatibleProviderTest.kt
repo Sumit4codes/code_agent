@@ -214,4 +214,85 @@ class OpenAiCompatibleProviderTest {
         assertNotNull(paramsObj)
         assertEquals("object", paramsObj!!["type"]?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun `streamChat emits ThinkingDelta from reasoning_content, reasoning, and inline think tags`() = runTest {
+        val mockFactory = object : EventSource.Factory {
+            override fun newEventSource(request: Request, listener: EventSourceListener): EventSource {
+                val source = object : EventSource {
+                    override fun cancel() {}
+                    override fun request(): Request = request
+                }
+                listener.onEvent(source, null, null, """{"choices":[{"delta":{"reasoning_content":"Step 1. "}}]}""")
+                listener.onEvent(source, null, null, """{"choices":[{"delta":{"reasoning":"Step 2."}}]}""")
+                listener.onEvent(source, null, null, """{"choices":[{"delta":{"content":"<think>Inline</think>\nFinal answer"}}]}""")
+                listener.onEvent(source, null, null, "[DONE]")
+                return source
+            }
+        }
+
+        val provider = OpenAiCompatibleProvider(
+            baseUrl = "https://openrouter.ai/api/v1",
+            apiKey = "sk-test",
+            client = OkHttpClient(),
+            sseFactory = mockFactory
+        )
+
+        val events = provider.streamChat(
+            ChatRequest(messages = listOf(ChatMessage(ChatMessage.Role.USER, "reason")), model = "deepseek-r1")
+        ).toList()
+
+        assertTrue(events.contains(ChatStreamEvent.ThinkingDelta("Step 1. ")))
+        assertTrue(events.contains(ChatStreamEvent.ThinkingDelta("Step 2.")))
+        assertTrue(events.contains(ChatStreamEvent.ThinkingDelta("Inline")))
+        assertTrue(events.contains(ChatStreamEvent.TextDelta("Final answer")))
+        assertEquals(ChatStreamEvent.Done, events.last())
+    }
+
+    @Test
+    fun `streamChat serializes multimodal image_url content array when user message has images`() = runTest {
+        var capturedBody: String? = null
+        val capturingFactory = object : EventSource.Factory {
+            override fun newEventSource(request: Request, listener: EventSourceListener): EventSource {
+                val buffer = okio.Buffer()
+                request.body?.writeTo(buffer)
+                capturedBody = buffer.readUtf8()
+                return object : EventSource {
+                    override fun cancel() {}
+                    override fun request(): Request = request
+                }
+            }
+        }
+
+        val provider = OpenAiCompatibleProvider(
+            baseUrl = "https://api.openai.com/v1",
+            apiKey = "sk-test",
+            client = OkHttpClient(),
+            sseFactory = capturingFactory
+        )
+
+        val req = ChatRequest(
+            messages = listOf(
+                ChatMessage(
+                    role = ChatMessage.Role.USER,
+                    content = "Describe screenshot",
+                    images = listOf(ImageAttachment("image/jpeg", "AQID", "shot.jpg"))
+                )
+            ),
+            model = "gpt-4o"
+        )
+        val job = backgroundScope.launch { provider.streamChat(req).collect {} }
+        kotlinx.coroutines.delay(50)
+        job.cancel()
+
+        val json = kotlinx.serialization.json.Json.parseToJsonElement(capturedBody!!).jsonObject
+        val contentArr = json["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray
+        assertEquals("text", contentArr[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("Describe screenshot", contentArr[0].jsonObject["text"]!!.jsonPrimitive.content)
+        assertEquals("image_url", contentArr[1].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals(
+            "data:image/jpeg;base64,AQID",
+            contentArr[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content
+        )
+    }
 }

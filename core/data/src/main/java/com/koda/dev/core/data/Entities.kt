@@ -37,6 +37,8 @@ data class MessageEntity(
     val sessionId: String,
     val role: String,
     val content: String,
+    val thinking: String? = null,
+    val attachmentsJson: String? = null,
     val toolCallsJson: String?,
     val toolCallId: String?,
     val timestamp: Long

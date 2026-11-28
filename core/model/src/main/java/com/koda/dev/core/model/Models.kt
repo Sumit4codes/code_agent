@@ -20,11 +20,30 @@ data class ChatSession(
 )
 
 @Serializable
+enum class AttachmentType {
+    TEXT_FILE, IMAGE
+}
+
+@Serializable
+data class ChatAttachment(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val type: AttachmentType,
+    val textContent: String? = null,
+    val localFilePath: String? = null,
+    val isTruncated: Boolean = false
+)
+
+@Serializable
 data class Message(
     val id: String,
     val sessionId: String,
     val role: MessageRole,
     val content: String,
+    val thinking: String? = null,
+    val attachments: List<ChatAttachment> = emptyList(),
     val toolCalls: List<ToolCallData> = emptyList(),
     val toolCallId: String? = null,
     val timestamp: Long

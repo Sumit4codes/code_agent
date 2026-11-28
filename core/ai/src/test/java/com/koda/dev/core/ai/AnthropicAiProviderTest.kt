@@ -338,4 +338,107 @@ class AnthropicAiProviderTest {
         assertTrue(err.message.contains("overloaded_error"))
         assertTrue(err.message.contains("Overloaded"))
     }
+
+    @Test
+    fun `streamChat emits ThinkingDelta for Anthropic thinking blocks`() = runTest {
+        val thinkingFactory = object : EventSource.Factory {
+            override fun newEventSource(request: Request, listener: EventSourceListener): EventSource {
+                val source = object : EventSource {
+                    override fun cancel() = Unit
+                    override fun request(): Request = request
+                }
+                listener.onEvent(
+                    source, null, "content_block_start",
+                    """{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"Initial "}}"""
+                )
+                listener.onEvent(
+                    source, null, "content_block_delta",
+                    """{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"thought."}}"""
+                )
+                listener.onEvent(
+                    source, null, "content_block_delta",
+                    """{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig123"}}"""
+                )
+                listener.onEvent(
+                    source, null, "content_block_start",
+                    """{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"""
+                )
+                listener.onEvent(
+                    source, null, "content_block_delta",
+                    """{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Visible reply."}}"""
+                )
+                listener.onEvent(source, null, "message_stop", """{"type":"message_stop"}""")
+                return source
+            }
+        }
+
+        val provider = AnthropicAiProvider(
+            baseUrl = "https://api.anthropic.com",
+            apiKey = "sk-ant",
+            client = OkHttpClient(),
+            sseFactory = thinkingFactory
+        )
+
+        val events = provider.streamChat(
+            ChatRequest(messages = listOf(ChatMessage(ChatMessage.Role.USER, "hi")), model = "claude-3-7-sonnet-20250219")
+        ).toList()
+
+        assertEquals(
+            listOf(
+                ChatStreamEvent.ThinkingDelta("Initial "),
+                ChatStreamEvent.ThinkingDelta("thought."),
+                ChatStreamEvent.TextDelta("Visible reply."),
+                ChatStreamEvent.Done
+            ),
+            events
+        )
+    }
+
+    @Test
+    fun `streamChat serializes Anthropic base64 image block when user message has images`() = runTest {
+        var capturedBody: String? = null
+        val capturingFactory = object : EventSource.Factory {
+            override fun newEventSource(request: Request, listener: EventSourceListener): EventSource {
+                val buffer = okio.Buffer()
+                request.body?.writeTo(buffer)
+                capturedBody = buffer.readUtf8()
+                val source = object : EventSource {
+                    override fun cancel() {}
+                    override fun request(): Request = request
+                }
+                listener.onEvent(source, null, "message_stop", """{"type":"message_stop"}""")
+                return source
+            }
+        }
+
+        val provider = AnthropicAiProvider(
+            baseUrl = "https://api.anthropic.com",
+            apiKey = "sk-ant",
+            client = OkHttpClient(),
+            sseFactory = capturingFactory
+        )
+
+        provider.streamChat(
+            ChatRequest(
+                messages = listOf(
+                    ChatMessage(
+                        role = ChatMessage.Role.USER,
+                        content = "Inspect UI",
+                        images = listOf(ImageAttachment("image/png", "iVBORw==", "ui.png"))
+                    )
+                ),
+                model = "claude-3-7-sonnet-20250219"
+            )
+        ).toList()
+
+        val json = kotlinx.serialization.json.Json.parseToJsonElement(capturedBody!!).jsonObject
+        val contentArr = json["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray
+        assertEquals("image", contentArr[0].jsonObject["type"]!!.jsonPrimitive.content)
+        val sourceObj = contentArr[0].jsonObject["source"]!!.jsonObject
+        assertEquals("base64", sourceObj["type"]!!.jsonPrimitive.content)
+        assertEquals("image/png", sourceObj["media_type"]!!.jsonPrimitive.content)
+        assertEquals("iVBORw==", sourceObj["data"]!!.jsonPrimitive.content)
+        assertEquals("text", contentArr[1].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("Inspect UI", contentArr[1].jsonObject["text"]!!.jsonPrimitive.content)
+    }
 }

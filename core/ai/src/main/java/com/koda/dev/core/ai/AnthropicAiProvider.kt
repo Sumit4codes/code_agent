@@ -160,6 +160,12 @@ class AnthropicAiProvider(
                             val index = json["index"]?.jsonPrimitive?.intOrNull ?: 0
                             val block = json["content_block"]?.jsonObject ?: return
                             when (block["type"]?.jsonPrimitive?.contentOrNull) {
+                                "thinking" -> {
+                                    val initialThinking = block["thinking"]?.jsonPrimitive?.contentOrNull
+                                    if (!initialThinking.isNullOrEmpty()) {
+                                        trySend(ThinkingDelta(initialThinking))
+                                    }
+                                }
                                 "text" -> {
                                     val initialText = block["text"]?.jsonPrimitive?.contentOrNull
                                     if (!initialText.isNullOrEmpty()) {
@@ -186,6 +192,12 @@ class AnthropicAiProvider(
                             val index = json["index"]?.jsonPrimitive?.intOrNull ?: 0
                             val delta = json["delta"]?.jsonObject ?: return
                             when (delta["type"]?.jsonPrimitive?.contentOrNull) {
+                                "thinking_delta" -> {
+                                    val thinking = delta["thinking"]?.jsonPrimitive?.contentOrNull
+                                    if (!thinking.isNullOrEmpty()) {
+                                        trySend(ThinkingDelta(thinking))
+                                    }
+                                }
                                 "text_delta" -> {
                                     val text = delta["text"]?.jsonPrimitive?.contentOrNull
                                     if (!text.isNullOrEmpty()) {
@@ -325,15 +337,31 @@ class AnthropicAiProvider(
                 Role.SYSTEM -> Unit
                 Role.USER -> {
                     pendingToolUseIds = emptySet()
-                    appendTurn(
-                        "user",
-                        listOf(
+                    val blocks = mutableListOf<JsonObject>()
+                    for (img in msg.images) {
+                        blocks.add(
+                            buildJsonObject {
+                                put("type", "image")
+                                put(
+                                    "source",
+                                    buildJsonObject {
+                                        put("type", "base64")
+                                        put("media_type", img.mimeType)
+                                        put("data", img.base64Data)
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    if (msg.content.isNotEmpty() || blocks.isEmpty()) {
+                        blocks.add(
                             buildJsonObject {
                                 put("type", "text")
                                 put("text", msg.content.ifEmpty { " " })
                             }
                         )
-                    )
+                    }
+                    appendTurn("user", blocks)
                 }
                 Role.TOOL -> {
                     val toolCallId = msg.toolCallId?.trim().orEmpty()
