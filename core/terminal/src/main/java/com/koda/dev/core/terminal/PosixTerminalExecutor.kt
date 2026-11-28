@@ -442,6 +442,7 @@ class PosixTerminalExecutor(
         env["LANG"] = "C.UTF-8"
         env["LC_ALL"] = "C.UTF-8"
         env["DEBIAN_FRONTEND"] = "noninteractive"
+        env["PYTHONUNBUFFERED"] = "1"
         env["GIT_CONFIG_PARAMETERS"] = "'core.createObject=rename' 'core.filemode=false' 'core.symlinks=false' 'safe.directory=*'"
         env["GIT_OPTIONAL_LOCKS"] = "0"
 
@@ -612,6 +613,7 @@ class PosixTerminalExecutor(
         env["TERM"] = "xterm-256color"
         env["LANG"] = "C.UTF-8"
         env["LC_ALL"] = "C.UTF-8"
+        env["PYTHONUNBUFFERED"] = "1"
         env["GIT_CONFIG_PARAMETERS"] = "'core.createObject=rename' 'core.filemode=false' 'core.symlinks=false' 'safe.directory=*'"
         env["GIT_OPTIONAL_LOCKS"] = "0"
 
@@ -632,6 +634,7 @@ class PosixTerminalExecutor(
         env["PWD"] = workingDir.absolutePath
         env["TMPDIR"] = try { context?.cacheDir?.absolutePath ?: "/data/local/tmp" } catch (_: Exception) { "/tmp" }
         env["TERM"] = "xterm-256color"
+        env["PYTHONUNBUFFERED"] = "1"
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_CONFIG_PARAMETERS"] = "'core.createObject=rename' 'core.filemode=false' 'core.symlinks=false' 'safe.directory=*'"
         env["GIT_OPTIONAL_LOCKS"] = "0"

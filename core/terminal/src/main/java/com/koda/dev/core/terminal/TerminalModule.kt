@@ -1,6 +1,8 @@
 package com.koda.dev.core.terminal
 
 import android.content.Context
+import com.koda.dev.core.terminal.browser.AgentBrowserController
+import com.koda.dev.core.terminal.browser.SandboxedWebViewBrowser
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -54,6 +56,20 @@ object TerminalModule {
     @Provides
     @Singleton
     fun provideTaskManager(impl: ManagedTaskManager): TaskManager = impl
+
+    @Provides
+    @Singleton
+    fun provideStaticPreviewManager(): StaticPreviewManager = StaticPreviewManager()
+
+    @Provides
+    @Singleton
+    fun provideSandboxedWebViewBrowser(
+        @ApplicationContext context: Context
+    ): SandboxedWebViewBrowser = SandboxedWebViewBrowser(context)
+
+    @Provides
+    @Singleton
+    fun provideAgentBrowserController(impl: SandboxedWebViewBrowser): AgentBrowserController = impl
 
     @Provides
     @Singleton

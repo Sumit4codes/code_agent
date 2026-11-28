@@ -23,7 +23,8 @@ data class TaskSummary(
     val runtimeSeconds: Long,
     val silenceSeconds: Long,
     val isStalled: Boolean,
-    val isDaemon: Boolean
+    val isDaemon: Boolean,
+    val detectedUrls: List<String> = emptyList()
 )
 
 /**
@@ -37,7 +38,8 @@ data class TaskStatusInfo(
     val runtimeSeconds: Long,
     val silenceSeconds: Long,
     val isStalled: Boolean,
-    val recentOutput: String
+    val recentOutput: String,
+    val detectedUrls: List<String> = emptyList()
 )
 
 /**
@@ -54,7 +56,8 @@ sealed class TaskLaunchResult {
         val taskId: String,
         val command: String,
         val initialOutput: String,
-        val waitSeconds: Int
+        val waitSeconds: Int,
+        val detectedUrls: List<String> = emptyList()
     ) : TaskLaunchResult()
 
     data class Error(
@@ -115,7 +118,8 @@ data class ManagedTask(
     val job: Job,
     val lastOutputTimeMs: AtomicLong = AtomicLong(System.currentTimeMillis()),
     @Volatile var isKilled: Boolean = false,
-    @Volatile var exitCode: Int? = null
+    @Volatile var exitCode: Int? = null,
+    private val detectedUrls: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
 ) {
     val isAlive: Boolean
         get() = process.isAlive && !isKilled
@@ -128,6 +132,35 @@ data class ManagedTask(
 
     val isStalled: Boolean
         get() = isAlive && silenceSeconds >= ManagedTaskManager.STALL_THRESHOLD_SECONDS
+
+    fun recordCommand(command: String) {
+        val urls = DevServerUrlDetector.extractUrlsFromCommand(command)
+        if (urls.isEmpty()) return
+        synchronized(detectedUrls) {
+            for (url in urls) {
+                if (url !in detectedUrls) {
+                    detectedUrls.add(url)
+                }
+            }
+        }
+    }
+
+    fun recordOutputLine(line: String): Boolean {
+        val urls = DevServerUrlDetector.extractUrls(line)
+        if (urls.isEmpty()) return false
+        var added = false
+        synchronized(detectedUrls) {
+            for (url in urls) {
+                if (url !in detectedUrls) {
+                    detectedUrls.add(url)
+                    added = true
+                }
+            }
+        }
+        return added
+    }
+
+    fun snapshotUrls(): List<String> = synchronized(detectedUrls) { detectedUrls.toList() }
 }
 
 /**
@@ -203,7 +236,8 @@ class ManagedTaskManager @Inject constructor(
                     runtimeSeconds = task.runtimeSeconds,
                     silenceSeconds = task.silenceSeconds,
                     isStalled = task.isStalled,
-                    isDaemon = task.isDaemon
+                    isDaemon = task.isDaemon,
+                    detectedUrls = task.snapshotUrls()
                 )
             }
         _activeTasksFlow.value = current
@@ -254,13 +288,16 @@ class ManagedTaskManager @Inject constructor(
 
         var currentTaskRef: ManagedTask? = null
 
-        val readerJob = coroutineScope.launch {
+        val readerJob = coroutineScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val reader = BufferedReader(InputStreamReader(process.inputStream))
                 var line = reader.readLine()
                 while (line != null && isActive) {
                     lastOutputTime.set(System.currentTimeMillis())
                     outputBuffer.append(line)
+                    if (currentTaskRef?.recordOutputLine(line) == true) {
+                        updateActiveTasksFlow()
+                    }
                     onOutputChunk?.invoke(line)
                     line = reader.readLine()
                 }
@@ -289,8 +326,10 @@ class ManagedTaskManager @Inject constructor(
             lastOutputTimeMs = lastOutputTime
         )
         currentTaskRef = task
+        task.recordCommand(trimmed)
         tasks[taskId] = task
         updateActiveTasksFlow()
+        readerJob.start()
 
         // 2. If explicitly requested as background daemon, return immediately
         if (isBackground) {
@@ -334,7 +373,8 @@ class ManagedTaskManager @Inject constructor(
             taskId = taskId,
             command = trimmed,
             initialOutput = recentTail,
-            waitSeconds = waitSeconds
+            waitSeconds = waitSeconds,
+            detectedUrls = task.snapshotUrls()
         )
     }
 
@@ -349,7 +389,8 @@ class ManagedTaskManager @Inject constructor(
             runtimeSeconds = task.runtimeSeconds,
             silenceSeconds = task.silenceSeconds,
             isStalled = task.isStalled,
-            recentOutput = recent
+            recentOutput = recent,
+            detectedUrls = task.snapshotUrls()
         )
     }
 
@@ -391,7 +432,8 @@ class ManagedTaskManager @Inject constructor(
                 runtimeSeconds = task.runtimeSeconds,
                 silenceSeconds = task.silenceSeconds,
                 isStalled = task.isStalled,
-                isDaemon = task.isDaemon
+                isDaemon = task.isDaemon,
+                detectedUrls = task.snapshotUrls()
             )
         }
     }

@@ -161,4 +161,32 @@ class ManagedTaskManagerTest {
         assertTrue(recent.last().contains("30"))
         assertTrue(buffer.getFullText().lines().size <= 10)
     }
+
+    @Test
+    fun `detects normalized dev server urls in background task output`() = runTest {
+        val result = taskManager.launch(
+            command = "echo 'Local: http://0.0.0.0:5173/' && sleep 5",
+            waitSeconds = 1,
+            isBackground = false
+        )
+        assertTrue(result is TaskLaunchResult.Running)
+        val running = result as TaskLaunchResult.Running
+
+        // Allow async stdout reader on Dispatchers.IO to flush under parallel test load
+        var detected: List<String> = emptyList()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            repeat(30) {
+                detected = taskManager.getStatus(running.taskId)?.detectedUrls.orEmpty()
+                if (detected.isNotEmpty()) return@withContext
+                kotlinx.coroutines.delay(100)
+            }
+        }
+
+        assertEquals(listOf("http://127.0.0.1:5173/"), detected)
+        assertTrue(taskManager.activeTasksFlow.value.any {
+            it.taskId == running.taskId && it.detectedUrls == listOf("http://127.0.0.1:5173/")
+        })
+
+        taskManager.kill(running.taskId)
+    }
 }
