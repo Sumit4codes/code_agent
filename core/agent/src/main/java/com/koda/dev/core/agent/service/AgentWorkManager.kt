@@ -9,6 +9,7 @@ import com.koda.dev.core.agent.AgentOrchestrator
 import com.koda.dev.core.agent.PendingChangeManager
 import com.koda.dev.core.agent.ToolExecutor
 import com.koda.dev.core.ai.ChatMessage
+import com.koda.dev.core.ai.ImageAttachment
 import com.koda.dev.core.data.MessageDao
 import com.koda.dev.core.data.MessageEntity
 import com.koda.dev.core.data.PendingChangeDao
@@ -16,8 +17,10 @@ import com.koda.dev.core.data.PendingChangeEntity
 import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.data.SessionDao
 import com.koda.dev.core.files.ProjectFileSystem
+import com.koda.dev.core.model.AttachmentType
 import com.koda.dev.core.model.ChangeStatus
 import com.koda.dev.core.model.ChangeType
+import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.PendingChange
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -53,6 +56,7 @@ data class AgentTaskState(
     val isGoalMode: Boolean = false,
     val stepCount: Int = 0,
     val currentAction: String = "Initializing...",
+    val streamingThinking: String = "",
     val streamingDelta: String = "",
     val isRunning: Boolean = true,
     val isCancelled: Boolean = false,
@@ -60,7 +64,8 @@ data class AgentTaskState(
     val error: String? = null,
     val startTimeMs: Long = System.currentTimeMillis(),
     val durationMs: Long = 0L,
-    val pendingChanges: List<PendingChange> = emptyList()
+    val pendingChanges: List<PendingChange> = emptyList(),
+    val attachments: List<ChatAttachment> = emptyList()
 )
 
 @Singleton
@@ -99,7 +104,8 @@ class AgentWorkManager @Inject constructor(
         userMessageId: String? = null,
         isGoalMode: Boolean = false,
         systemPrompt: String? = null,
-        temperature: Float = 0.7f
+        temperature: Float = 0.7f,
+        attachments: List<ChatAttachment> = emptyList()
     ): String {
         // Cancel in-flight job if any, but do not send stop intent to service since we are starting a new task
         activeJob?.cancel()
@@ -118,7 +124,8 @@ class AgentWorkManager @Inject constructor(
             stepCount = 0,
             currentAction = if (isGoalMode) "Starting autonomous goal..." else "Thinking...",
             isRunning = true,
-            startTimeMs = System.currentTimeMillis()
+            startTimeMs = System.currentTimeMillis(),
+            attachments = attachments
         )
         _activeTaskState.value = initialTask
 
@@ -206,6 +213,12 @@ class AgentWorkManager @Inject constructor(
 
             val rawHistory = historyEntities.map { entity ->
                 val toolCalls = parseToolCalls(entity.toolCallsJson)
+                val entityAttachments = parseAttachments(entity.attachmentsJson)
+                val entityContent = if (entity.role == "USER" && entityAttachments.isNotEmpty()) {
+                    formatPromptWithAttachments(entity.content, entityAttachments)
+                } else {
+                    entity.content
+                }
                 ChatMessage(
                     role = when (entity.role) {
                         "USER" -> ChatMessage.Role.USER
@@ -214,7 +227,7 @@ class AgentWorkManager @Inject constructor(
                         "SYSTEM" -> ChatMessage.Role.SYSTEM
                         else -> ChatMessage.Role.USER
                     },
-                    content = entity.content,
+                    content = entityContent,
                     toolCalls = toolCalls,
                     toolCallId = entity.toolCallId
                 )
@@ -245,6 +258,7 @@ class AgentWorkManager @Inject constructor(
                     sessionId = task.sessionId,
                     role = "USER",
                     content = task.userPrompt,
+                    attachmentsJson = serializeAttachments(task.attachments),
                     toolCallsJson = null,
                     toolCallId = null,
                     timestamp = System.currentTimeMillis()
@@ -262,16 +276,21 @@ class AgentWorkManager @Inject constructor(
                 history = history
             )
 
+            val promptForAgent = formatPromptWithAttachments(task.userPrompt, task.attachments)
+            val userImagesForTurn = loadImagesForTurn(task.attachments)
+
             var stepCounter = 0
             val insertJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
+            val thinkingBuffer = StringBuilder()
 
             val result = agentOrchestrator.run(
-                userMessage = task.userPrompt,
+                userMessage = promptForAgent,
                 context = contextObj,
                 model = model,
                 temperature = temperature,
                 systemPrompt = systemPrompt,
                 isGoalMode = task.isGoalMode,
+                userImages = userImagesForTurn,
                 steeringInbox = steeringInbox,
                 onDelta = { delta ->
                     streamBuffer.append(delta)
@@ -281,7 +300,13 @@ class AgentWorkManager @Inject constructor(
                 onEvent = { event ->
                     _liveEvents.tryEmit(event)
                     when (event) {
+                        is AgentEvent.ThinkingDelta -> {
+                            thinkingBuffer.append(event.text)
+                            val currentThinking = thinkingBuffer.toString()
+                            _activeTaskState.update { it?.copy(streamingThinking = currentThinking) }
+                        }
                         is AgentEvent.ToolCallStart -> {
+                            thinkingBuffer.clear()
                             streamBuffer.clear()
                             stepCounter++
                             val actionDesc = formatToolAction(event.toolName, event.arguments)
@@ -289,6 +314,7 @@ class AgentWorkManager @Inject constructor(
                                 current?.copy(
                                     stepCount = stepCounter,
                                     currentAction = actionDesc,
+                                    streamingThinking = "",
                                     streamingDelta = ""
                                 )
                             }
@@ -299,9 +325,10 @@ class AgentWorkManager @Inject constructor(
                             }
                         }
                         is AgentEvent.MessageAdded -> {
+                            thinkingBuffer.clear()
                             streamBuffer.clear()
                             _activeTaskState.update { current ->
-                                current?.copy(streamingDelta = "")
+                                current?.copy(streamingThinking = "", streamingDelta = "")
                             }
                             val msg = event.message
                             val entity = MessageEntity(
@@ -314,6 +341,7 @@ class AgentWorkManager @Inject constructor(
                                     ChatMessage.Role.SYSTEM -> "SYSTEM"
                                 },
                                 content = msg.content,
+                                thinking = msg.thinking,
                                 toolCallsJson = serializeToolCalls(msg.toolCalls),
                                 toolCallId = msg.toolCallId,
                                 timestamp = System.currentTimeMillis()
@@ -328,9 +356,10 @@ class AgentWorkManager @Inject constructor(
                             insertJobs.add(job)
                         }
                         is AgentEvent.ContextCompacted -> {
+                            thinkingBuffer.clear()
                             streamBuffer.clear()
                             _activeTaskState.update { current ->
-                                current?.copy(streamingDelta = "")
+                                current?.copy(streamingThinking = "", streamingDelta = "")
                             }
                             val msg = event.noticeMessage
                             val entity = MessageEntity(
@@ -532,5 +561,67 @@ class AgentWorkManager @Inject constructor(
         val mins = totalSecs / 60
         val secs = totalSecs % 60
         return if (mins > 0) "${mins}m ${secs}s" else "${secs}s"
+    }
+
+    private fun serializeAttachments(attachments: List<ChatAttachment>): String? {
+        if (attachments.isEmpty()) return null
+        return try {
+            Json.encodeToString(attachments)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseAttachments(rawJson: String?): List<ChatAttachment> {
+        if (rawJson.isNullOrBlank()) return emptyList()
+        return try {
+            Json.decodeFromString<List<ChatAttachment>>(rawJson)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun loadImagesForTurn(attachments: List<ChatAttachment>): List<ImageAttachment> {
+        val imageAttachments = attachments.filter { it.type == AttachmentType.IMAGE && !it.localFilePath.isNullOrBlank() }
+        if (imageAttachments.isEmpty()) return emptyList()
+        return imageAttachments.mapNotNull { att ->
+            try {
+                val file = java.io.File(att.localFilePath!!)
+                if (!file.exists() || !file.isFile) return@mapNotNull null
+                val bytes = file.readBytes()
+                val b64 = java.util.Base64.getEncoder().encodeToString(bytes)
+                ImageAttachment(
+                    mimeType = att.mimeType.ifBlank { "image/jpeg" },
+                    base64Data = b64,
+                    name = att.name
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    companion object {
+        fun formatPromptWithAttachments(prompt: String, attachments: List<ChatAttachment>): String {
+            val textAttachments = attachments.filter { it.type == AttachmentType.TEXT_FILE && it.textContent != null }
+            val hasImages = attachments.any { it.type == AttachmentType.IMAGE }
+            val basePrompt = prompt.ifBlank {
+                if (hasImages) "Please analyze the attached image(s)." else "Please analyze the attached file(s)."
+            }
+            if (textAttachments.isEmpty()) return basePrompt
+
+            return buildString {
+                append(basePrompt)
+                append("\n\n<attached_files>\n")
+                for (att in textAttachments) {
+                    append("""<file name="${att.name.replace("\"", "'")}" size="${att.sizeBytes}" truncated="${att.isTruncated}">""")
+                    append('\n')
+                    append(att.textContent)
+                    if (!att.textContent!!.endsWith('\n')) append('\n')
+                    append("</file>\n")
+                }
+                append("</attached_files>")
+            }
+        }
     }
 }

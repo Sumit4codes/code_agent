@@ -35,6 +35,11 @@ object ToolNames {
     const val MANAGE_TASK = "manage_task"
     const val WEB_SEARCH = "web_search"
     const val FETCH_WEB_PAGE = "fetch_web_page"
+    const val BROWSER_NAVIGATE = "browser_navigate"
+    const val BROWSER_SNAPSHOT = "browser_snapshot"
+    const val BROWSER_ACT = "browser_act"
+    const val BROWSER_SCREENSHOT = "browser_screenshot"
+    const val BROWSER_RESET = "browser_reset"
 
     val ALL = listOf(
         LIST_FILES,
@@ -47,7 +52,12 @@ object ToolNames {
         EXECUTE_COMMAND,
         MANAGE_TASK,
         WEB_SEARCH,
-        FETCH_WEB_PAGE
+        FETCH_WEB_PAGE,
+        BROWSER_NAVIGATE,
+        BROWSER_SNAPSHOT,
+        BROWSER_ACT,
+        BROWSER_SCREENSHOT,
+        BROWSER_RESET
     )
 
     fun normalize(rawName: String?): String {

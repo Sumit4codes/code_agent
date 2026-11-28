@@ -1,6 +1,7 @@
 package com.koda.dev.core.agent
 
 import com.koda.dev.core.ai.ChatMessage
+import com.koda.dev.core.ai.ImageAttachment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -86,5 +87,30 @@ class ContextHygieneTest {
         )
         val sliced = ContextHygiene.sliceAfterCompaction(messages)
         assertEquals(messages, sliced)
+    }
+
+    @Test
+    fun shrinkToolResultsStripsOlderScreenshotObservationImagesKeepingLatest() {
+        val img1 = ImageAttachment(mimeType = "image/jpeg", base64Data = "b2xk", name = "old.jpg")
+        val img2 = ImageAttachment(mimeType = "image/jpeg", base64Data = "bmV3", name = "new.jpg")
+        val messages = listOf(
+            ChatMessage(
+                role = ChatMessage.Role.USER,
+                content = "${ContextHygiene.SCREENSHOT_OBSERVATION_PREFIX} 1]",
+                images = listOf(img1)
+            ),
+            ChatMessage(role = ChatMessage.Role.ASSISTANT, content = "Checked first screen."),
+            ChatMessage(
+                role = ChatMessage.Role.USER,
+                content = "${ContextHygiene.SCREENSHOT_OBSERVATION_PREFIX} 2]",
+                images = listOf(img2)
+            )
+        )
+
+        val pruned = ContextHygiene.shrinkToolResults(messages)
+        assertEquals(3, pruned.size)
+        assertTrue(pruned[0].images.isEmpty())
+        assertTrue(pruned[0].content.contains("pruned", ignoreCase = true))
+        assertEquals(listOf(img2), pruned[2].images)
     }
 }

@@ -182,6 +182,71 @@ object ToolRegistry {
             ),
             readOnly = true
         )
+        register(
+            ToolSpec(
+                name = ToolNames.BROWSER_NAVIGATE,
+                description = "Open a local dev server URL (http://localhost:..., http://127.0.0.1:...) or public HTTPS website inside Koda Dev's sandboxed in-app WebView browser. Executes JavaScript and returns page title, URL, and JS console/HTTP errors.",
+                parameters = ToolParameters(
+                    properties = mapOf(
+                        "url" to PropertyDef("string", "Target URL to open (e.g. 'http://127.0.0.1:5173/' or 'https://example.com').")
+                    ),
+                    required = listOf("url")
+                )
+            ),
+            readOnly = false
+        )
+        register(
+            ToolSpec(
+                name = ToolNames.BROWSER_SNAPSHOT,
+                description = "Inspect the live rendered page inside the sandboxed browser. Returns visible text, JS console/HTTP errors, and interactive DOM elements tagged with `ref` handles (e.g. e1, e2) for use with browser_act.",
+                parameters = ToolParameters(
+                    properties = mapOf(
+                        "include_html" to PropertyDef("boolean", "Optional. Set true to include a truncated outerHTML excerpt.")
+                    ),
+                    required = emptyList()
+                )
+            ),
+            readOnly = true
+        )
+        register(
+            ToolSpec(
+                name = ToolNames.BROWSER_ACT,
+                description = "Interact with elements inside the sandboxed browser: click buttons/links, type into inputs, select dropdown options, scroll, or navigate history (back/forward/reload).",
+                parameters = ToolParameters(
+                    properties = mapOf(
+                        "action" to PropertyDef("string", "Action to perform: 'click', 'type', 'select', 'scroll', 'back', 'forward', or 'reload'."),
+                        "ref" to PropertyDef("string", "Element ref handle returned by browser_snapshot (e.g. 'e1'). Preferred for click/type/select."),
+                        "selector" to PropertyDef("string", "Optional CSS selector fallback if ref is not used."),
+                        "text" to PropertyDef("string", "Text to type or option value/label to select."),
+                        "direction" to PropertyDef("string", "For scroll: 'down', 'up', 'top', or 'bottom'.")
+                    ),
+                    required = listOf("action")
+                )
+            ),
+            readOnly = false
+        )
+        register(
+            ToolSpec(
+                name = ToolNames.BROWSER_SCREENSHOT,
+                description = "Capture a visual screenshot of the current sandboxed browser viewport so you can inspect layout, styling, or rendering visually.",
+                parameters = ToolParameters(
+                    properties = emptyMap(),
+                    required = emptyList()
+                )
+            ),
+            readOnly = true
+        )
+        register(
+            ToolSpec(
+                name = ToolNames.BROWSER_RESET,
+                description = "Reset the sandboxed browser session by clearing cookies, localStorage/WebStorage, cache, and navigating to blank.",
+                parameters = ToolParameters(
+                    properties = emptyMap(),
+                    required = emptyList()
+                )
+            ),
+            readOnly = false
+        )
     }
 
     init {

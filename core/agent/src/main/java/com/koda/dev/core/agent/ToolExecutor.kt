@@ -1,6 +1,7 @@
 package com.koda.dev.core.agent
 
 import android.net.Uri
+import com.koda.dev.core.ai.ImageAttachment
 import com.koda.dev.core.files.ProjectFileSystem
 import com.koda.dev.core.files.PathSafety
 import com.koda.dev.core.model.PendingChange
@@ -9,6 +10,15 @@ import com.koda.dev.core.model.ToolNames
 import com.koda.dev.core.terminal.TerminalExecutor
 import com.koda.dev.core.terminal.DefaultTerminalExecutor
 import com.koda.dev.core.terminal.TerminalResult
+import com.koda.dev.core.terminal.browser.AgentBrowserController
+import com.koda.dev.core.terminal.browser.BrowserActionResult
+import com.koda.dev.core.terminal.browser.BrowserNavigateResult
+import com.koda.dev.core.terminal.browser.BrowserScreenshotResult
+import com.koda.dev.core.terminal.browser.BrowserSandboxMode
+import com.koda.dev.core.terminal.browser.BrowserSessionState
+import com.koda.dev.core.terminal.browser.BrowserSnapshotResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -22,7 +32,8 @@ import javax.inject.Singleton
 data class ToolResult(
     val success: Boolean,
     val output: String,
-    val pendingChange: PendingChange? = null
+    val pendingChange: PendingChange? = null,
+    val attachedImages: List<ImageAttachment> = emptyList()
 )
 
 @Singleton
@@ -30,20 +41,23 @@ class ToolExecutor @Inject constructor(
     private val terminalExecutor: TerminalExecutor,
     private val taskManager: com.koda.dev.core.terminal.TaskManager,
     private val webSearchClient: com.koda.dev.core.data.web.WebSearchClient,
-    private val webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher
+    private val webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher,
+    private val browserController: AgentBrowserController
 ) {
     // Secondary constructor with shared terminal executor for tests/lightweight usage
     constructor(
         terminalExecutor: TerminalExecutor = DefaultTerminalExecutor(),
         webSearchClient: com.koda.dev.core.data.web.WebSearchClient = com.koda.dev.core.data.web.DefaultWebSearchClient(),
-        webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher = com.koda.dev.core.data.web.DefaultWebPageFetcher()
+        webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher = com.koda.dev.core.data.web.DefaultWebPageFetcher(),
+        browserController: AgentBrowserController = NoOpAgentBrowserController()
     ) : this(
         terminalExecutor,
         (terminalExecutor as? com.koda.dev.core.terminal.PosixTerminalExecutor)?.let {
             com.koda.dev.core.terminal.ManagedTaskManager(it)
         } ?: com.koda.dev.core.terminal.ManagedTaskManager(DefaultTerminalExecutor()),
         webSearchClient,
-        webPageFetcher
+        webPageFetcher,
+        browserController
     )
 
     private var fileSystem: ProjectFileSystem? = null
@@ -109,6 +123,21 @@ class ToolExecutor @Inject constructor(
             }
             if (cleanName == ToolNames.MANAGE_TASK) {
                 return@withContext executeManageTask(args)
+            }
+            if (cleanName == ToolNames.BROWSER_NAVIGATE) {
+                return@withContext executeBrowserNavigate(args)
+            }
+            if (cleanName == ToolNames.BROWSER_SNAPSHOT) {
+                return@withContext executeBrowserSnapshot(args)
+            }
+            if (cleanName == ToolNames.BROWSER_ACT) {
+                return@withContext executeBrowserAct(args)
+            }
+            if (cleanName == ToolNames.BROWSER_SCREENSHOT) {
+                return@withContext executeBrowserScreenshot()
+            }
+            if (cleanName == ToolNames.BROWSER_RESET) {
+                return@withContext executeBrowserReset()
             }
 
             val fs = fileSystem
@@ -710,6 +739,9 @@ class ToolExecutor @Inject constructor(
                     } else {
                         append("Status: Started as background daemon.\n")
                     }
+                    if (res.detectedUrls.isNotEmpty()) {
+                        append("[PREVIEW AVAILABLE] Local dev server detected at: ${res.detectedUrls.joinToString(", ")}\n")
+                    }
                     if (res.initialOutput.isNotBlank()) {
                         append("\nInitial Output:\n")
                         append(res.initialOutput.trimEnd())
@@ -739,7 +771,8 @@ class ToolExecutor @Inject constructor(
                     for (t in list) {
                         val stateStr = if (t.isAlive) "RUNNING" else "EXITED (code: ${t.exitCode})"
                         val stallStr = if (t.isStalled) " [STALL WARNING]" else ""
-                        sb.append("• [${t.taskId}] '${t.command}' — $stateStr (${t.runtimeSeconds}s elapsed)$stallStr\n")
+                        val previewStr = if (t.detectedUrls.isNotEmpty()) " [Preview: ${t.detectedUrls.joinToString(", ")}]" else ""
+                        sb.append("• [${t.taskId}] '${t.command}' — $stateStr (${t.runtimeSeconds}s elapsed)$stallStr$previewStr\n")
                     }
                     ToolResult(true, sb.toString().trimEnd())
                 }
@@ -756,6 +789,9 @@ class ToolExecutor @Inject constructor(
                 sb.append("Status: ${if (status.isAlive) "RUNNING" else "EXITED (code: ${status.exitCode})"}\n")
                 sb.append("Runtime: ${status.runtimeSeconds}s\n")
                 sb.append("Silence: ${status.silenceSeconds}s since last output\n")
+                if (status.detectedUrls.isNotEmpty()) {
+                    sb.append("[PREVIEW AVAILABLE] Local dev server URL(s): ${status.detectedUrls.joinToString(", ")}\n")
+                }
 
                 if (status.isStalled) {
                     val isPipedToTailOrHead = Regex("""\|\s*(tail|head)\b""").containsMatchIn(status.command)
@@ -797,6 +833,134 @@ class ToolExecutor @Inject constructor(
                 ToolResult(false, "Unknown action '$action'. Supported actions are: 'status', 'kill', 'send_input', 'list'.")
             }
         }
+    }
+
+    private suspend fun executeBrowserNavigate(args: JsonObject): ToolResult {
+        val url = argString(args, "url")?.trim()
+        if (url.isNullOrBlank()) {
+            return ToolResult(false, "Missing 'url' parameter")
+        }
+        val res = browserController.navigate(url, fromAgent = true)
+        val out = buildString {
+            appendLine(res.message)
+            if (res.finalUrl.isNotBlank()) appendLine("URL: ${res.finalUrl}")
+            if (res.title.isNotBlank()) appendLine("Title: ${res.title}")
+            if (res.consoleErrors.isNotEmpty()) {
+                appendLine("Console Errors:")
+                res.consoleErrors.forEach { appendLine("- $it") }
+            }
+        }.trimEnd()
+        return ToolResult(res.success, out)
+    }
+
+    private suspend fun executeBrowserSnapshot(args: JsonObject): ToolResult {
+        val includeHtml = args["include_html"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+        val snap = browserController.snapshot(includeHtml = includeHtml)
+        if (!snap.success) {
+            return ToolResult(false, snap.message.ifBlank { "Browser snapshot failed" })
+        }
+        val out = buildString {
+            appendLine("URL: ${snap.url}")
+            if (snap.title.isNotBlank()) appendLine("Title: ${snap.title}")
+            if (snap.consoleErrors.isNotEmpty()) {
+                appendLine("\nConsole/HTTP Errors (${snap.consoleErrors.size}):")
+                snap.consoleErrors.forEach { appendLine("- $it") }
+            }
+            if (snap.interactiveElements.isNotEmpty()) {
+                appendLine("\nInteractive Elements (${snap.interactiveElements.size}):")
+                for (el in snap.interactiveElements) {
+                    val attrs = buildList {
+                        if (el.type.isNotBlank()) add("type=${el.type}")
+                        if (el.value.isNotBlank()) add("value=\"${el.value}\"")
+                        if (el.href.isNotBlank()) add("href=\"${el.href}\"")
+                        if (el.disabled) add("disabled")
+                    }.joinToString(" ")
+                    val attrPart = if (attrs.isNotBlank()) " ($attrs)" else ""
+                    val labelPart = if (el.label.isNotBlank()) " \"${el.label}\"" else ""
+                    appendLine("[${el.ref}] <${el.tag}>$labelPart$attrPart")
+                }
+            }
+            if (snap.visibleText.isNotBlank()) {
+                appendLine("\nVisible Text:")
+                appendLine(snap.visibleText)
+            }
+            if (!snap.rawHtmlExcerpt.isNullOrBlank()) {
+                appendLine("\nHTML Excerpt:")
+                appendLine(snap.rawHtmlExcerpt)
+            }
+        }.trimEnd()
+        return ToolResult(true, out)
+    }
+
+    private suspend fun executeBrowserAct(args: JsonObject): ToolResult {
+        val action = argString(args, "action")?.trim()
+        if (action.isNullOrBlank()) {
+            return ToolResult(false, "Missing 'action' parameter")
+        }
+        val res = browserController.act(
+            action = action,
+            ref = argString(args, "ref"),
+            selector = argString(args, "selector"),
+            text = argString(args, "text"),
+            direction = argString(args, "direction")
+        )
+        val out = buildString {
+            if (res.actionSummary.isNotBlank()) appendLine(res.actionSummary)
+            if (res.message.isNotBlank()) appendLine(res.message)
+            if (res.finalUrl.isNotBlank()) appendLine("URL: ${res.finalUrl}")
+            if (res.title.isNotBlank()) appendLine("Title: ${res.title}")
+            if (res.consoleErrors.isNotEmpty()) {
+                appendLine("Console Errors:")
+                res.consoleErrors.forEach { appendLine("- $it") }
+            }
+        }.trimEnd()
+        return ToolResult(res.success, out.ifBlank { if (res.success) "Action completed" else "Action failed" })
+    }
+
+    private suspend fun executeBrowserScreenshot(): ToolResult {
+        val shot = browserController.captureScreenshot()
+        if (!shot.success || shot.base64Data.isBlank()) {
+            return ToolResult(false, shot.message.ifBlank { "Browser screenshot failed" })
+        }
+        return ToolResult(
+            success = true,
+            output = shot.message,
+            attachedImages = listOf(
+                ImageAttachment(
+                    mimeType = shot.mimeType,
+                    base64Data = shot.base64Data,
+                    name = "browser_screenshot.jpg"
+                )
+            )
+        )
+    }
+
+    private suspend fun executeBrowserReset(): ToolResult {
+        val ok = browserController.resetSandbox()
+        return ToolResult(
+            success = ok,
+            output = if (ok) "Sandboxed browser reset: cookies, storage, cache, and history cleared." else "Failed to reset browser."
+        )
+    }
+
+    private class NoOpAgentBrowserController : AgentBrowserController {
+        override val state: StateFlow<BrowserSessionState> = MutableStateFlow(BrowserSessionState())
+        override fun setSandboxMode(mode: BrowserSandboxMode) = Unit
+        override fun clearConsoleLogs() = Unit
+        override fun clearErrorBanner() = Unit
+        override fun setViewportSizePx(widthPx: Int, heightPx: Int) = Unit
+        override suspend fun navigate(url: String, fromAgent: Boolean) =
+            BrowserNavigateResult(false, "", "", emptyList(), "Sandboxed browser is unavailable in this environment.")
+        override suspend fun goBack() = false
+        override suspend fun goForward() = false
+        override suspend fun reload() = false
+        override suspend fun snapshot(includeHtml: Boolean) =
+            BrowserSnapshotResult(false, "", "", "", emptyList(), null, emptyList(), "Sandboxed browser unavailable.")
+        override suspend fun act(action: String, ref: String?, selector: String?, text: String?, direction: String?) =
+            BrowserActionResult(false, "", "", "", emptyList(), "Sandboxed browser unavailable.")
+        override suspend fun captureScreenshot() =
+            BrowserScreenshotResult(false, "", message = "Sandboxed browser unavailable.")
+        override suspend fun resetSandbox() = false
     }
 
     companion object {

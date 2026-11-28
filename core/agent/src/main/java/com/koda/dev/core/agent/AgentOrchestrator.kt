@@ -27,6 +27,7 @@ data class AgentRunResult(
 )
 
 sealed class AgentEvent {
+    data class ThinkingDelta(val text: String) : AgentEvent()
     data class TextDelta(val text: String) : AgentEvent()
     data class ToolCallStart(
         val toolCallId: String,
@@ -79,6 +80,7 @@ class AgentOrchestrator @Inject constructor(
         maxTokens: Int = 4096,
         systemPrompt: String? = null,
         isGoalMode: Boolean = false,
+        userImages: List<com.koda.dev.core.ai.ImageAttachment> = emptyList(),
         steeringInbox: SteeringInbox? = null,
         onEvent: ((AgentEvent) -> Unit)? = null,
         onDelta: ((String) -> Unit)? = null
@@ -94,8 +96,10 @@ class AgentOrchestrator @Inject constructor(
                 append("\n\n")
             }
             append("""
-                ONLINE RESEARCH & LIVE WEB ACCESS:
-                You have access to `web_search(query)` and `fetch_web_page(url)`. When answering queries requiring up-to-date documentation, external libraries, framework changes, or troubleshooting unfamiliar errors, search the web for authoritative sources and read documentation pages before writing or editing code.
+                ONLINE RESEARCH & SANDBOXED BROWSER:
+                - Use `web_search(query)` and `fetch_web_page(url)` for fast static documentation lookups.
+                - Use `browser_navigate`, `browser_snapshot`, `browser_act`, `browser_screenshot`, and `browser_reset` to open and interact with JavaScript web apps, localhost dev servers, or public HTTPS websites in Koda Dev's sandboxed in-app browser (shared live with Web Preview).
+                - When running a local dev server (`python3 -m http.server`, `npm run dev`, Vite, Flask, etc.), start it with `execute_command(..., is_background=true)` and share direct clickable `http://127.0.0.1:<port>/...` or `http://localhost:<port>/...` links so the user can open it in Web Preview.
             """.trimIndent())
             append("\n\n")
             append("""
@@ -156,7 +160,7 @@ class AgentOrchestrator @Inject constructor(
         val slicedHistory = ContextHygiene.sliceAfterCompaction(sanitizedHistory)
         val prunedHistory = pruneStatusHistory(slicedHistory)
         messages.addAll(prunedHistory)
-        messages.add(ChatMessage(role = ChatMessage.Role.USER, content = userMessage))
+        messages.add(ChatMessage(role = ChatMessage.Role.USER, content = userMessage, images = userImages))
 
         var iteration = 0
         var lastAssistantContent = ""
@@ -257,6 +261,7 @@ class AgentOrchestrator @Inject constructor(
                 tools = toolRegistry.allSpecs()
             )
 
+            val currentThinking = StringBuilder()
             val currentContent = StringBuilder()
             val toolCalls = mutableListOf<com.koda.dev.core.ai.ToolCall>()
             var currentToolCallId: String? = null
@@ -267,6 +272,10 @@ class AgentOrchestrator @Inject constructor(
                 val stream = aiProvider.streamChat(request)
                 stream.collect { event ->
                     when (event) {
+                        is ChatStreamEvent.ThinkingDelta -> {
+                            currentThinking.append(event.text)
+                            onEvent?.invoke(AgentEvent.ThinkingDelta(event.text))
+                        }
                         is ChatStreamEvent.TextDelta -> {
                             currentContent.append(event.text)
                             onDelta?.invoke(event.text)
@@ -336,11 +345,13 @@ class AgentOrchestrator @Inject constructor(
             }
 
             lastAssistantContent = currentContent.toString()
+            val lastThinkingContent = currentThinking.toString().trim().ifBlank { null }
 
             // Add assistant message to history
             val assistantMessage = ChatMessage(
                 role = ChatMessage.Role.ASSISTANT,
                 content = lastAssistantContent,
+                thinking = lastThinkingContent,
                 toolCalls = toolCalls
             )
             messages.add(assistantMessage)
@@ -488,6 +499,15 @@ class AgentOrchestrator @Inject constructor(
                 messages.add(toolMsg)
                 newMessages.add(toolMsg)
                 onEvent?.invoke(AgentEvent.MessageAdded(toolMsg))
+
+                if (result.attachedImages.isNotEmpty()) {
+                    val obsMsg = ChatMessage(
+                        role = ChatMessage.Role.USER,
+                        content = "${ContextHygiene.SCREENSHOT_OBSERVATION_PREFIX} captured from $cleanName]",
+                        images = result.attachedImages
+                    )
+                    messages.add(obsMsg)
+                }
             }
 
             // Drain any user steering directives submitted during tool execution

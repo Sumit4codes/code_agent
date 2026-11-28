@@ -39,6 +39,7 @@ object ContextEstimator {
         var msgChars = 0
         for (m in messages) {
             msgChars += m.content.length
+            msgChars += m.images.size * 2_400
             for (tc in m.toolCalls) {
                 msgChars += tc.arguments.length + tc.name.length
             }

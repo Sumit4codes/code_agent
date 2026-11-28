@@ -60,21 +60,47 @@ object ContextHygiene {
             }
         }
 
-        if (toolIndices.size <= RECENT_FULL_TOOLS) {
+        // Indices of tools that must be kept 100% intact (the newest RECENT_FULL_TOOLS)
+        val hasStaleTools = toolIndices.size > RECENT_FULL_TOOLS
+        val protectedIndices = if (hasStaleTools) {
+            toolIndices.takeLast(RECENT_FULL_TOOLS).toSet()
+        } else {
+            emptySet()
+        }
+
+        val lastImageMsgIdx = messages.indexOfLast {
+            it.role == ChatMessage.Role.USER &&
+                it.images.isNotEmpty() &&
+                it.content.startsWith(SCREENSHOT_OBSERVATION_PREFIX)
+        }
+        val hasOlderScreenshots = lastImageMsgIdx > 0 && messages.take(lastImageMsgIdx).any {
+            it.role == ChatMessage.Role.USER &&
+                it.images.isNotEmpty() &&
+                it.content.startsWith(SCREENSHOT_OBSERVATION_PREFIX)
+        }
+
+        if (!hasStaleTools && !hasOlderScreenshots) {
             return messages
         }
 
-        // Indices of tools that must be kept 100% intact (the newest RECENT_FULL_TOOLS)
-        val protectedIndices = toolIndices.takeLast(RECENT_FULL_TOOLS).toSet()
-
         return messages.mapIndexed { idx, msg ->
-            if (msg.role == ChatMessage.Role.TOOL && !protectedIndices.contains(idx)) {
-                truncateStaleToolOutput(msg)
-            } else {
-                msg
+            when {
+                hasStaleTools && msg.role == ChatMessage.Role.TOOL && !protectedIndices.contains(idx) -> truncateStaleToolOutput(msg)
+                idx != lastImageMsgIdx &&
+                    msg.role == ChatMessage.Role.USER &&
+                    msg.images.isNotEmpty() &&
+                    msg.content.startsWith(SCREENSHOT_OBSERVATION_PREFIX) -> {
+                    msg.copy(
+                        content = "[Earlier browser screenshot pruned from context]",
+                        images = emptyList()
+                    )
+                }
+                else -> msg
             }
         }
     }
+
+    const val SCREENSHOT_OBSERVATION_PREFIX = "[Browser screenshot observation"
 
     private fun truncateStaleToolOutput(msg: ChatMessage): ChatMessage {
         val text = msg.content
