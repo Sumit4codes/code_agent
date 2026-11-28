@@ -11,6 +11,7 @@
 #   -b, --bundle       Build Android App Bundle (.aab)
 #   -c, --clean        Run clean task before building
 #   -i, --install      Install APK to connected device/emulator via adb
+#   -t, --with-tests   Run unit tests (testDebugUnitTest) alongside build
 #   -a, --all          Build all variants (assemble)
 #   -o, --offline      Execute Gradle in offline mode
 #   -v, --verbose      Run Gradle with --info
@@ -72,6 +73,7 @@ Options:
   -b, --bundle       Build Android App Bundle (.aab)
   -c, --clean        Run Gradle clean before building
   -i, --install      Install debug/release APK to connected device via adb
+  -t, --with-tests   Run testDebugUnitTest alongside build in one Gradle run
   -a, --all          Build all build variants (assemble)
   -k, --check        Run on-device environment diagnostics check and exit
   --aapt2 <path>     Explicit path to custom AAPT2 binary (e.g. for ARM64)
@@ -293,6 +295,7 @@ BUILD_VARIANT="debug"
 BUILD_TYPE="apk"     # apk, bundle, or all
 DO_CLEAN=false
 DO_INSTALL=false
+WITH_TESTS=false
 GRADLE_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -328,6 +331,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         -i|--install)
             DO_INSTALL=true
+            shift
+            ;;
+        -t|--with-tests)
+            WITH_TESTS=true
             shift
             ;;
         -o|--offline)
@@ -381,6 +388,10 @@ TASKS=()
 
 if [ "$DO_CLEAN" = true ]; then
     TASKS+=("clean")
+fi
+
+if [ "$WITH_TESTS" = true ]; then
+    TASKS+=("testDebugUnitTest")
 fi
 
 if [ "$DO_INSTALL" = true ]; then

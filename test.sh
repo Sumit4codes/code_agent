@@ -10,6 +10,7 @@
 #   -c, --class <filter>  Run specific test class or method pattern (e.g. PathSafetyTest)
 #   -t, --test <filter>   Alias for -c, --class
 #   -C, --clean           Clean test results before running
+#   -a, --all-variants    Run both Debug and Release unit tests (default: Debug only)
 #   -f, --fail-fast       Stop execution after first test failure
 #   -r, --report          Display paths to generated HTML reports
 #   -v, --verbose         Run Gradle with --info
@@ -70,6 +71,7 @@ Options:
   -c, --class <filter>  Run specific test class or method (e.g. PathSafetyTest, EditResolverTest)
   -t, --test <filter>   Alias for -c, --class
   -C, --clean           Run clean task before running tests
+  -a, --all-variants    Run both Debug and Release unit tests (default: Debug only)
   -f, --fail-fast       Stop running tests after the first failure
   -r, --report          Display paths to HTML test reports
   -v, --verbose         Run Gradle with --info
@@ -229,6 +231,7 @@ find_module_for_test() {
 TARGET_MODULE=""
 TARGET_CLASS=""
 DO_CLEAN=false
+ALL_VARIANTS=false
 SHOW_REPORTS=false
 GRADLE_ARGS=()
 
@@ -244,6 +247,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         -C|--clean)
             DO_CLEAN=true
+            shift
+            ;;
+        -a|--all-variants)
+            ALL_VARIANTS=true
             shift
             ;;
         -f|--fail-fast)
@@ -291,6 +298,22 @@ echo -e "${COLOR_BOLD}======================================================${CO
 
 setup_jdk
 
+# Memory Safety for ARM64 On-Device Runs (LMK prevention when gradle.properties enables parallel=true)
+HOST_ARCH="$(uname -m)"
+if [ "$HOST_ARCH" = "aarch64" ] || [ "$HOST_ARCH" = "arm64" ]; then
+    HAS_NO_DAEMON=false
+    for arg in "${GRADLE_ARGS[@]:-}"; do
+        if [ "$arg" = "--no-daemon" ]; then
+            HAS_NO_DAEMON=true
+            break
+        fi
+    done
+    if [ "$HAS_NO_DAEMON" = false ]; then
+        GRADLE_ARGS+=("--no-daemon" "-Dorg.gradle.parallel=false" "-Dorg.gradle.workers.max=2")
+        log_info "Auto-enabled on-device memory protection: ${COLOR_CYAN}--no-daemon, max-workers=2${COLOR_RESET}"
+    fi
+fi
+
 if [ ! -f "./gradlew" ]; then
     log_error "Gradle wrapper ./gradlew not found in $SCRIPT_DIR"
     exit 1
@@ -306,6 +329,10 @@ if [ "$DO_CLEAN" = true ]; then
 fi
 
 RESOLVED_MOD_DIR=""
+UNIT_TEST_TASK="testDebugUnitTest"
+if [ "$ALL_VARIANTS" = true ]; then
+    UNIT_TEST_TASK="test"
+fi
 
 if [ -n "$TARGET_CLASS" ]; then
     test_filter="*$TARGET_CLASS*"
@@ -334,9 +361,9 @@ elif [ -n "$TARGET_MODULE" ]; then
     resolved_module="$(normalize_module "$TARGET_MODULE")"
     RESOLVED_MOD_DIR="${resolved_module#:}"
     RESOLVED_MOD_DIR="${RESOLVED_MOD_DIR//://}"
-    TASKS+=("${resolved_module}:test")
+    TASKS+=("${resolved_module}:${UNIT_TEST_TASK}")
 else
-    TASKS+=("test")
+    TASKS+=("${UNIT_TEST_TASK}")
 fi
 
 log_info "Running tasks: ${COLOR_BOLD}${TASKS[*]}${COLOR_RESET} ${GRADLE_ARGS[*]:-}"

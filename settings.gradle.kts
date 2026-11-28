@@ -23,6 +23,19 @@ dependencyResolutionManagement {
 
 rootProject.name = "KodaDev"
 
+buildCache {
+    local {
+        isEnabled = true
+    }
+    val remoteCacheUrl = providers.environmentVariable("GRADLE_REMOTE_CACHE_URL").orNull
+    if (!remoteCacheUrl.isNullOrBlank()) {
+        remote(org.gradle.caching.http.HttpBuildCache::class.java) {
+            url = uri(remoteCacheUrl)
+            isPush = providers.environmentVariable("GRADLE_REMOTE_CACHE_PUSH").orNull == "true"
+        }
+    }
+}
+
 // On-device ARM64 build support: If running on an aarch64/arm64 host and a local ARM64 aapt2
 // binary is present, automatically configure android.aapt2FromMavenOverride so AGP doesn't download
 // the incompatible x86_64 aapt2 from Maven.
