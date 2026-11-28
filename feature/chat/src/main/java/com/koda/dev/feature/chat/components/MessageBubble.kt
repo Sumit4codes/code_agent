@@ -1,12 +1,15 @@
 package com.koda.dev.feature.chat.components
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +21,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,17 +47,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.koda.dev.core.model.AttachmentType
+import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.Message
 import com.koda.dev.core.model.MessageRole
 import com.koda.dev.core.model.PendingChange
 import com.koda.dev.core.ui.components.MarkdownText
 import com.koda.dev.core.ui.glass.springPressClickable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun MessageItem(
@@ -204,15 +219,90 @@ fun UserMessageBubble(
                     }
                 }
 
-                Text(
-                    text = displayContent,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 14.5.sp,
-                        lineHeight = 21.sp
-                    ),
-                    color = Color(0xFFF0F6FC)
-                )
+                if (message.attachments.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = if (displayContent.isNotBlank()) 8.dp else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        message.attachments.forEach { attachment ->
+                            SentAttachmentChip(attachment = attachment)
+                        }
+                    }
+                }
+
+                if (displayContent.isNotBlank()) {
+                    Text(
+                        text = displayContent,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.5.sp,
+                            lineHeight = 21.sp
+                        ),
+                        color = Color(0xFFF0F6FC)
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun SentAttachmentChip(attachment: ChatAttachment) {
+    val thumbBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, attachment.localFilePath) {
+        value = if (attachment.type == AttachmentType.IMAGE && !attachment.localFilePath.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(attachment.localFilePath!!)
+                    if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                }.getOrNull()
+            }
+        } else null
+    }
+
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(Color(0x280D1117))
+            .border(0.75.dp, Color(0x36FFFFFF), shape)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (thumbBitmap != null) {
+            Image(
+                bitmap = thumbBitmap!!.asImageBitmap(),
+                contentDescription = attachment.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+            )
+        } else {
+            Icon(
+                imageVector = if (attachment.type == AttachmentType.IMAGE) Icons.Default.Image else Icons.Default.Description,
+                contentDescription = null,
+                tint = if (attachment.type == AttachmentType.IMAGE) Color(0xFFD2A8FF) else Color(0xFF56D364),
+                modifier = Modifier.size(15.dp)
+            )
+        }
+
+        Column(modifier = Modifier.widthIn(max = 160.dp)) {
+            Text(
+                text = attachment.name,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFFF0F6FC),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = formatAttachmentBytes(attachment.sizeBytes),
+                fontSize = 9.5.sp,
+                color = Color(0xFF8B949E),
+                maxLines = 1
+            )
         }
     }
 }
@@ -256,6 +346,16 @@ fun AssistantMessageBubble(
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // 0. Collapsible Model Thought Process (when model supports/emitted reasoning)
+        if (!message.thinking.isNullOrBlank()) {
+            ThinkingProcessCard(
+                thinkingText = message.thinking.orEmpty(),
+                isLive = false,
+                autoCollapse = true,
+                blockKey = "thinking_${message.id}"
+            )
+        }
+
         // 1. Collapsible Activity Timeline ("Worked for 1m ⌄")
         if (message.toolCalls.isNotEmpty()) {
             AgentTimelineView(

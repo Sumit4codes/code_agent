@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.koda.dev.core.terminal.DevServerUrlDetector
 import com.koda.dev.core.terminal.TaskStatusInfo
 import com.koda.dev.core.terminal.TaskSummary
 import com.koda.dev.core.ui.glass.springPressClickable
@@ -70,6 +72,7 @@ fun ActiveTasksStrip(
     onKillTask: (String) -> Unit,
     onSendInput: ((String, String) -> Unit)? = null,
     onGetTaskDetails: ((String) -> TaskStatusInfo?)? = null,
+    onOpenPreview: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (tasks.isEmpty()) return
@@ -161,7 +164,8 @@ fun ActiveTasksStrip(
                     TaskChip(
                         task = task,
                         onClick = { selectedTask = task },
-                        onKill = { onKillTask(task.taskId) }
+                        onKill = { onKillTask(task.taskId) },
+                        onOpenPreview = onOpenPreview
                     )
                 }
             }
@@ -179,6 +183,12 @@ fun ActiveTasksStrip(
             onSendInput = { input ->
                 onSendInput?.invoke(task.taskId, input)
             },
+            onOpenPreview = onOpenPreview?.let { callback ->
+                { url ->
+                    selectedTask = null
+                    callback(url)
+                }
+            },
             onDismiss = { selectedTask = null }
         )
     }
@@ -188,7 +198,8 @@ fun ActiveTasksStrip(
 private fun TaskChip(
     task: TaskSummary,
     onClick: () -> Unit,
-    onKill: () -> Unit
+    onKill: () -> Unit,
+    onOpenPreview: ((String) -> Unit)? = null
 ) {
     val isStalled = task.isStalled
     val chipShape = RoundedCornerShape(10.dp)
@@ -264,6 +275,26 @@ private fun TaskChip(
                 )
             }
 
+            val previewUrl = task.detectedUrls.firstOrNull()
+            if (previewUrl != null && onOpenPreview != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0x283FB950))
+                        .border(0.75.dp, Color(0x663FB950), RoundedCornerShape(6.dp))
+                        .springPressClickable { onOpenPreview(previewUrl) }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${DevServerUrlDetector.formatPortLabel(previewUrl)} ↗",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF56D364)
+                    )
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .size(20.dp)
@@ -288,6 +319,7 @@ private fun TaskDetailsDialog(
     details: TaskStatusInfo?,
     onKill: () -> Unit,
     onSendInput: (String) -> Unit,
+    onOpenPreview: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var inputMessage by remember { mutableStateOf("") }
@@ -495,6 +527,38 @@ private fun TaskDetailsDialog(
                             contentDescription = "Send stdin",
                             tint = if (inputMessage.isNotEmpty()) Color(0xFF58A6FF) else Color(0xFF6E7681),
                             modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                val detectedUrl = (details?.detectedUrls?.firstOrNull() ?: task.detectedUrls.firstOrNull())
+                if (detectedUrl != null && onOpenPreview != null) {
+                    val previewShape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .clip(previewShape)
+                            .background(Color(0x263FB950))
+                            .border(0.75.dp, Color(0x803FB950), previewShape)
+                            .springPressClickable { onOpenPreview(detectedUrl) }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Public,
+                            contentDescription = null,
+                            tint = Color(0xFF56D364),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Open Web Preview ($detectedUrl)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFF56D364),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

@@ -1,6 +1,8 @@
 package com.koda.dev.feature.chat
 
 import android.content.ContextWrapper
+import android.net.FakeUri
+import android.net.Uri
 import com.koda.dev.core.agent.AgentOrchestrator
 import com.koda.dev.core.agent.PendingChangeManager
 import com.koda.dev.core.agent.ToolExecutor
@@ -16,12 +18,21 @@ import com.koda.dev.core.data.ProviderConfigEntity
 import com.koda.dev.core.data.SessionDao
 import com.koda.dev.core.data.SessionEntity
 import com.koda.dev.core.data.SettingsRepository
+import com.koda.dev.core.model.AttachmentType
+import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.Message
 import com.koda.dev.core.model.MessageRole
 import com.koda.dev.core.terminal.TaskLaunchResult
 import com.koda.dev.core.terminal.TaskManager
 import com.koda.dev.core.terminal.TaskStatusInfo
 import com.koda.dev.core.terminal.TaskSummary
+import com.koda.dev.core.terminal.browser.AgentBrowserController
+import com.koda.dev.core.terminal.browser.BrowserActionResult
+import com.koda.dev.core.terminal.browser.BrowserNavigateResult
+import com.koda.dev.core.terminal.browser.BrowserSandboxMode
+import com.koda.dev.core.terminal.browser.BrowserScreenshotResult
+import com.koda.dev.core.terminal.browser.BrowserSessionState
+import com.koda.dev.core.terminal.browser.BrowserSnapshotResult
 import com.koda.dev.core.testing.FakeAiProvider
 import com.koda.dev.core.testing.FakePendingChangeDao
 import com.koda.dev.core.testing.FakeProjectFileSystem
@@ -173,6 +184,7 @@ class ChatViewModelTest {
     private lateinit var messageDao: ChatTestMessageDao
     private lateinit var providerConfigDao: ChatTestProviderConfigDao
     private lateinit var viewModel: ChatViewModel
+    private lateinit var attachmentOutcomes: MutableMap<Uri, AttachmentReadOutcome>
 
     @Before
     fun setUp() {
@@ -207,19 +219,55 @@ class ChatViewModelTest {
 
         this.messageDao = messageDao
         this.providerConfigDao = providerConfigDao
+        this.attachmentOutcomes = mutableMapOf()
+        val fakeAttachmentReader = object : ChatAttachmentReader {
+            override suspend fun readUri(
+                uri: Uri,
+                existingAttachments: List<ChatAttachment>
+            ): AttachmentReadOutcome {
+                return attachmentOutcomes[uri]
+                    ?: AttachmentReadOutcome.Rejected(uri.lastPathSegment ?: "file", "Unsupported")
+            }
+        }
+        val fakeBrowserController = object : AgentBrowserController {
+            override val state: StateFlow<BrowserSessionState> = MutableStateFlow(BrowserSessionState())
+            override fun setSandboxMode(mode: BrowserSandboxMode) {}
+            override fun clearConsoleLogs() {}
+            override fun clearErrorBanner() {}
+            override fun setViewportSizePx(widthPx: Int, heightPx: Int) {}
+            override suspend fun navigate(url: String, fromAgent: Boolean) =
+                BrowserNavigateResult(true, url, "Test", emptyList(), "Loaded")
+            override suspend fun goBack() = false
+            override suspend fun goForward() = false
+            override suspend fun reload() = false
+            override suspend fun snapshot(includeHtml: Boolean) =
+                BrowserSnapshotResult(true, "", "", "")
+            override suspend fun act(
+                action: String,
+                ref: String?,
+                selector: String?,
+                text: String?,
+                direction: String?
+            ) = BrowserActionResult(true, "", "", action)
+            override suspend fun captureScreenshot() =
+                BrowserScreenshotResult(false, "", message = "Unavailable")
+            override suspend fun resetSandbox() = true
+        }
         viewModel = ChatViewModel(
             agentOrchestrator = orchestrator,
             agentWorkManager = workManager,
             aiProvider = aiProvider,
             toolExecutor = toolExecutor,
             taskManager = ChatTestTaskManager(),
+            browserController = fakeBrowserController,
             pendingChangeManager = pendingChangeManager,
             projectDao = projectDao,
             sessionDao = sessionDao,
             messageDao = messageDao,
             pendingChangeDao = pendingChangeDao,
             settingsRepository = settingsRepository,
-            fileSystem = fileSystem
+            fileSystem = fileSystem,
+            attachmentReader = fakeAttachmentReader
         )
     }
 
@@ -287,5 +335,66 @@ class ChatViewModelTest {
 
             assertNull(viewModel.state.value.activeProvider)
             assertEquals("", viewModel.state.value.model)
+        }
+
+    @Test
+    fun `attachUris adds valid attachments, surfaces rejections, and removes pending attachment`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+
+            val okUri = FakeUri("content://docs/notes.kt")
+            val badUri = FakeUri("content://docs/archive.zip")
+            val okAttachment = ChatAttachment(
+                id = "att-1",
+                name = "notes.kt",
+                mimeType = "text/plain",
+                sizeBytes = 32,
+                type = AttachmentType.TEXT_FILE,
+                textContent = "fun main() {}"
+            )
+            attachmentOutcomes[okUri] = AttachmentReadOutcome.Added(okAttachment)
+            attachmentOutcomes[badUri] = AttachmentReadOutcome.Rejected(
+                "archive.zip",
+                "Compressed archives are not supported"
+            )
+
+            viewModel.attachUris(listOf(okUri, badUri))
+            advanceUntilIdle()
+
+            assertEquals(1, viewModel.state.value.pendingAttachments.size)
+            assertEquals("notes.kt", viewModel.state.value.pendingAttachments.first().name)
+            assertTrue(viewModel.state.value.error?.contains("archive.zip") == true)
+
+            viewModel.removePendingAttachment("att-1")
+            assertTrue(viewModel.state.value.pendingAttachments.isEmpty())
+        }
+
+    @Test
+    fun `persistMessage saves attachmentsJson on MessageEntity`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+
+            val attachment = ChatAttachment(
+                id = "att-2",
+                name = "screen.png",
+                mimeType = "image/jpeg",
+                sizeBytes = 2048,
+                type = AttachmentType.IMAGE,
+                localFilePath = "/tmp/att-2.jpg"
+            )
+            val message = Message(
+                id = "message-att",
+                sessionId = "s-att",
+                role = MessageRole.USER,
+                content = "See screenshot",
+                attachments = listOf(attachment),
+                timestamp = 10L
+            )
+
+            viewModel.persistMessage(message)
+
+            val saved = messageDao.snapshot().single { it.id == "message-att" }
+            assertTrue(saved.attachmentsJson?.contains("screen.png") == true)
+            assertTrue(saved.attachmentsJson?.contains("IMAGE") == true)
         }
 }

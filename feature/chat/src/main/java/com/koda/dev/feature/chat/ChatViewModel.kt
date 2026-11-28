@@ -28,7 +28,9 @@ import com.koda.dev.core.data.SessionEntity
 import com.koda.dev.core.data.SettingsRepository
 import com.koda.dev.core.files.ProjectFileSystem
 import com.koda.dev.core.model.ActiveToolExecution
+import com.koda.dev.core.model.AttachmentType
 import com.koda.dev.core.model.ChangeStatus
+import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.ChatSession
 import com.koda.dev.core.model.Message
 import com.koda.dev.core.model.MessageRole
@@ -36,6 +38,8 @@ import com.koda.dev.core.model.PendingChange
 import com.koda.dev.core.model.ProviderConfig
 import com.koda.dev.core.model.ToolCallData
 import com.koda.dev.core.model.ToolExecutionStatus
+import com.koda.dev.core.terminal.browser.AgentBrowserController
+import com.koda.dev.core.terminal.browser.BrowserSessionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,6 +65,7 @@ data class ChatState(
     val messages: List<Message> = emptyList(),
     val isStreaming: Boolean = false,
     val streamingText: String = "",
+    val streamingThinking: String = "",
     val activeTool: ActiveToolExecution? = null,
     val pendingChanges: List<PendingChange> = emptyList(),
     val error: String? = null,
@@ -73,7 +78,9 @@ data class ChatState(
     val activeBackgroundTasks: List<com.koda.dev.core.terminal.TaskSummary> = emptyList(),
     val availableProviders: List<ProviderConfig> = emptyList(),
     val activeProvider: ProviderConfig? = null,
-    val contextUsage: ContextUsageState = ContextUsageState()
+    val contextUsage: ContextUsageState = ContextUsageState(),
+    val pendingAttachments: List<ChatAttachment> = emptyList(),
+    val browserState: BrowserSessionState = BrowserSessionState()
 )
 
 @HiltViewModel
@@ -83,13 +90,15 @@ class ChatViewModel @Inject constructor(
     private val aiProvider: AiProvider,
     private val toolExecutor: ToolExecutor,
     private val taskManager: com.koda.dev.core.terminal.TaskManager,
+    private val browserController: AgentBrowserController,
     private val pendingChangeManager: PendingChangeManager,
     private val projectDao: ProjectDao,
     private val sessionDao: SessionDao,
     private val messageDao: MessageDao,
     private val pendingChangeDao: PendingChangeDao,
     private val settingsRepository: SettingsRepository,
-    private val fileSystem: ProjectFileSystem
+    private val fileSystem: ProjectFileSystem,
+    private val attachmentReader: ChatAttachmentReader
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatState())
@@ -105,6 +114,11 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             taskManager.activeTasksFlow.collect { tasks ->
                 _state.update { it.copy(activeBackgroundTasks = tasks) }
+            }
+        }
+        viewModelScope.launch {
+            browserController.state.collect { bState ->
+                _state.update { it.copy(browserState = bState) }
             }
         }
         viewModelScope.launch {
@@ -165,6 +179,7 @@ class ChatViewModel @Inject constructor(
                                 isStreaming = true,
                                 isGoalMode = taskState.isGoalMode,
                                 activeStepCount = taskState.stepCount,
+                                streamingThinking = if (taskState.streamingThinking.isNotBlank()) taskState.streamingThinking else current.streamingThinking,
                                 streamingText = if (taskState.streamingDelta.isNotBlank()) taskState.streamingDelta else current.streamingText
                             )
                         }
@@ -189,6 +204,7 @@ class ChatViewModel @Inject constructor(
                                 isStreaming = false,
                                 isGoalMode = false,
                                 activeStepCount = taskState.stepCount,
+                                streamingThinking = "",
                                 streamingText = "",
                                 activeTool = null,
                                 error = if (taskState.completedSuccessfully == false) taskState.error else current.error,
@@ -213,11 +229,20 @@ class ChatViewModel @Inject constructor(
 
         // Observe live events from background work manager
         viewModelScope.launch {
+            val thinkingBuffer = StringBuilder()
+            var lastThinkingDeltaTime = 0L
             val streamBuffer = StringBuilder()
             var lastDeltaTime = 0L
             val toolOutputBuffer = StringBuilder()
             var lastToolChunkTime = 0L
             val maxToolOutputPreview = 24_000
+
+            fun flushThinkingBuffer() {
+                if (thinkingBuffer.isNotEmpty()) {
+                    val flushed = thinkingBuffer.toString()
+                    _state.update { it.copy(streamingThinking = flushed) }
+                }
+            }
 
             fun flushStreamBuffer() {
                 if (streamBuffer.isNotEmpty()) {
@@ -232,7 +257,17 @@ class ChatViewModel @Inject constructor(
                 if (activeTask != null && activeTask.sessionId != currentSessionId) return@collect
 
                 when (event) {
+                    is AgentEvent.ThinkingDelta -> {
+                        thinkingBuffer.append(event.text)
+                        val now = System.currentTimeMillis()
+                        if (now - lastThinkingDeltaTime >= 40L) {
+                            lastThinkingDeltaTime = now
+                            val thinkingSnapshot = thinkingBuffer.toString()
+                            _state.update { it.copy(streamingThinking = thinkingSnapshot) }
+                        }
+                    }
                     is AgentEvent.TextDelta -> {
+                        flushThinkingBuffer()
                         streamBuffer.append(event.text)
                         val now = System.currentTimeMillis()
                         if (now - lastDeltaTime >= 40L) {
@@ -242,7 +277,9 @@ class ChatViewModel @Inject constructor(
                         }
                     }
                     is AgentEvent.ToolCallStart -> {
+                        flushThinkingBuffer()
                         flushStreamBuffer()
+                        thinkingBuffer.clear()
                         streamBuffer.clear()
                         toolOutputBuffer.clear()
                         _state.update {
@@ -255,6 +292,7 @@ class ChatViewModel @Inject constructor(
                                     output = "",
                                     startTime = System.currentTimeMillis()
                                 ),
+                                streamingThinking = "",
                                 streamingText = ""
                             )
                         }
@@ -296,7 +334,9 @@ class ChatViewModel @Inject constructor(
                         _state.update { it.copy(contextUsage = event.usage) }
                     }
                     is AgentEvent.ContextCompacted -> {
+                        flushThinkingBuffer()
                         flushStreamBuffer()
+                        thinkingBuffer.clear()
                         streamBuffer.clear()
                         toolOutputBuffer.clear()
                         val noticeMsg = Message(
@@ -312,6 +352,7 @@ class ChatViewModel @Inject constructor(
                             } else {
                                 state.copy(
                                     messages = state.messages + noticeMsg,
+                                    streamingThinking = "",
                                     streamingText = ""
                                 )
                             }
@@ -323,7 +364,9 @@ class ChatViewModel @Inject constructor(
                         recalculateContextUsage()
                     }
                     is AgentEvent.MessageAdded -> {
+                        flushThinkingBuffer()
                         flushStreamBuffer()
+                        thinkingBuffer.clear()
                         streamBuffer.clear()
                         toolOutputBuffer.clear()
                         val msg = event.message
@@ -337,6 +380,7 @@ class ChatViewModel @Inject constructor(
                                 ChatMessage.Role.SYSTEM -> MessageRole.SYSTEM
                             },
                             content = msg.content,
+                            thinking = msg.thinking,
                             toolCalls = msg.toolCalls.map { tc ->
                                 ToolCallData(
                                     id = tc.id,
@@ -373,6 +417,7 @@ class ChatViewModel @Inject constructor(
                             state.copy(
                                 messages = updatedMessages,
                                 activeTool = if (uiMsg.role == MessageRole.TOOL) null else state.activeTool,
+                                streamingThinking = "",
                                 streamingText = ""
                             )
                         }
@@ -481,6 +526,8 @@ class ChatViewModel @Inject constructor(
                     sessionId = entity.sessionId,
                     role = try { MessageRole.valueOf(entity.role) } catch (_: Exception) { MessageRole.ASSISTANT },
                     content = entity.content,
+                    thinking = entity.thinking,
+                    attachments = parseAttachments(entity.attachmentsJson),
                     toolCalls = toolCalls,
                     toolCallId = entity.toolCallId,
                     timestamp = entity.timestamp
@@ -503,6 +550,11 @@ class ChatViewModel @Inject constructor(
             }
 
             val fullChatHistory = linkedMessages.map { msg ->
+                val historyContent = if (msg.role == MessageRole.USER && msg.attachments.isNotEmpty()) {
+                    AgentWorkManager.formatPromptWithAttachments(msg.content, msg.attachments)
+                } else {
+                    msg.content
+                }
                 ChatMessage(
                     role = when (msg.role) {
                         MessageRole.SYSTEM -> ChatMessage.Role.SYSTEM
@@ -510,7 +562,7 @@ class ChatViewModel @Inject constructor(
                         MessageRole.ASSISTANT -> ChatMessage.Role.ASSISTANT
                         MessageRole.TOOL -> ChatMessage.Role.TOOL
                     },
-                    content = msg.content,
+                    content = historyContent,
                     toolCalls = msg.toolCalls.map { tc ->
                         com.koda.dev.core.ai.ToolCall(id = tc.id, name = tc.name, arguments = tc.arguments)
                     },
@@ -534,7 +586,17 @@ class ChatViewModel @Inject constructor(
         val maxTokens = ModelCatalogResolver.resolveContextLimit(currentModel)
         val activeWorkingHistory = ContextHygiene.sliceAfterCompaction(chatHistory)
         chatHistory = activeWorkingHistory
-        val hygieneMessages = ContextHygiene.shrinkToolResults(activeWorkingHistory)
+        val pendingDraft = _state.value.pendingAttachments
+        val draftMessages = if (pendingDraft.isNotEmpty()) {
+            val draftText = AgentWorkManager.formatPromptWithAttachments("", pendingDraft)
+            val draftImgs = pendingDraft.filter { it.type == AttachmentType.IMAGE }.map {
+                com.koda.dev.core.ai.ImageAttachment(it.mimeType, "", it.name)
+            }
+            listOf(ChatMessage(role = ChatMessage.Role.USER, content = draftText, images = draftImgs))
+        } else {
+            emptyList()
+        }
+        val hygieneMessages = ContextHygiene.shrinkToolResults(activeWorkingHistory) + draftMessages
         val estimate = ContextEstimator.estimate(
             messages = hygieneMessages,
             systemPrompt = buildSystemPrompt(_state.value.projectName, null),
@@ -665,6 +727,7 @@ class ChatViewModel @Inject constructor(
             isStreaming = isThisTaskRunning,
             isGoalMode = isThisTaskRunning && activeTask.isGoalMode,
             activeStepCount = if (isThisTaskRunning) activeTask.stepCount else 0,
+            streamingThinking = if (isThisTaskRunning) activeTask.streamingThinking else "",
             streamingText = if (isThisTaskRunning) activeTask.streamingDelta else ""
         )
     }
@@ -703,8 +766,37 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun attachUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val currentList = _state.value.pendingAttachments.toMutableList()
+            val rejectionMessages = mutableListOf<String>()
+            for (uri in uris) {
+                when (val outcome = attachmentReader.readUri(uri, currentList)) {
+                    is AttachmentReadOutcome.Added -> currentList.add(outcome.attachment)
+                    is AttachmentReadOutcome.Rejected -> rejectionMessages.add("${outcome.fileName}: ${outcome.reason}")
+                }
+            }
+            _state.update { state ->
+                state.copy(
+                    pendingAttachments = currentList,
+                    error = if (rejectionMessages.isNotEmpty()) rejectionMessages.joinToString("\n") else state.error
+                )
+            }
+            recalculateContextUsage()
+        }
+    }
+
+    fun removePendingAttachment(attachmentId: String) {
+        _state.update { state ->
+            state.copy(pendingAttachments = state.pendingAttachments.filterNot { it.id == attachmentId })
+        }
+        recalculateContextUsage()
+    }
+
     fun sendMessage(text: String) {
-        if (text.isBlank()) return
+        val attachments = _state.value.pendingAttachments
+        if (text.isBlank() && attachments.isEmpty()) return
         if (_state.value.isStreaming) {
             steerCurrentTask(text)
             return
@@ -724,7 +816,9 @@ class ChatViewModel @Inject constructor(
         val currentSessionId = _state.value.sessionId ?: UUID.randomUUID().toString()
         val isFirstMessage = _state.value.messages.isEmpty()
         val currentTitle = _state.value.sessionTitle
-        val generatedTitle = displayPrompt.lines().firstOrNull()?.take(40)?.trimEnd() ?: "New Chat"
+        val generatedTitle = displayPrompt.lines().firstOrNull()?.take(40)?.trimEnd()?.ifBlank { null }
+            ?: attachments.firstOrNull()?.name
+            ?: "New Chat"
         val shouldAutoTitle = isFirstMessage && (currentTitle.isBlank() || currentTitle == "New Chat" || currentTitle.startsWith("Chat with "))
         val activeTitle = if (shouldAutoTitle) generatedTitle else currentTitle.ifBlank { "New Chat" }
 
@@ -733,6 +827,7 @@ class ChatViewModel @Inject constructor(
             sessionId = currentSessionId,
             role = MessageRole.USER,
             content = text,
+            attachments = attachments,
             timestamp = System.currentTimeMillis()
         )
 
@@ -761,6 +856,7 @@ class ChatViewModel @Inject constructor(
                     messages = it.messages + userMsg + helpMsg,
                     isStreaming = false,
                     isGoalMode = false,
+                    streamingThinking = "",
                     streamingText = "",
                     activeTool = null,
                     error = null
@@ -793,7 +889,9 @@ class ChatViewModel @Inject constructor(
                 messages = it.messages + userMsg,
                 isStreaming = true,
                 isGoalMode = isGoal,
+                streamingThinking = "",
                 streamingText = "",
+                pendingAttachments = emptyList(),
                 activeTool = null,
                 error = null
             )
@@ -825,10 +923,11 @@ class ChatViewModel @Inject constructor(
         val projectUri = _state.value.projectUri
 
         val promptToSend = if (isGoal) cleanGoalPrompt else text
+        val historyPrompt = AgentWorkManager.formatPromptWithAttachments(promptToSend, attachments)
         agentJob?.cancel()
         agentJob = null
         persistMessageAsync(userMsg)
-        chatHistory = chatHistory + ChatMessage(ChatMessage.Role.USER, promptToSend)
+        chatHistory = chatHistory + ChatMessage(ChatMessage.Role.USER, historyPrompt)
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -846,7 +945,8 @@ class ChatViewModel @Inject constructor(
                     model = currentModel,
                     userMessageId = userMsg.id,
                     isGoalMode = isGoal,
-                    systemPrompt = effectiveSystemPrompt
+                    systemPrompt = effectiveSystemPrompt,
+                    attachments = attachments
                 )
                 activeTaskId = taskId
             } catch (e: Exception) {
@@ -896,6 +996,12 @@ class ChatViewModel @Inject constructor(
             append("  * `list`: View all currently active background tasks.\n")
             append("- NO BUSY-WAIT POLLING: Do NOT poll `manage_task(action=\"status\")` in a loop while waiting for a background task to complete. Background tasks are already monitored live in the Background Tasks strip in the UI. When a long task (build, test, daemon) is running: check status once to confirm it started cleanly, then provide a concise update to the user and END YOUR TURN (do not execute any more tools). The user can steer you or let you know when to proceed. Never loop calling manage_task(status).\n")
             append("- Concurrency cap: At most 5 background tasks can run simultaneously to avoid Low Memory Killer (LMK).\n")
+            append("\nSANDBOXED BROWSER & IN-APP WEB PREVIEW:\n")
+            append("- You have a persistent, sandboxed in-app browser shared live with the Web Preview sheet (`browser_navigate`, `browser_snapshot`, `browser_act`, `browser_screenshot`, `browser_reset`).\n")
+            append("- By default it can browse BOTH public `https://` websites (docs, search, web apps) AND loopback dev servers (`http://127.0.0.1` / `http://localhost`). Non-loopback cleartext `http://`, `file://`, `content://`, `javascript:`, private LAN IPs (`10.*`, `192.168.*`, `172.16-31.*`), and metadata IPs (`169.254.*`) are blocked by policy.\n")
+            append("- Prefer `browser_snapshot` after navigation or actions: it returns interactive `[ref]` IDs, visible text, and recent JS console/page errors cleanly.\n")
+            append("- Call `browser_screenshot` when layout, styling, responsiveness, or visual rendering matters.\n")
+            append("- Use `browser_reset` to clear isolated sandbox cookies, DOM storage, and history between tasks.\n")
             if (custom != null) {
                 append("\nUser Instructions:\n$custom\n")
             }
@@ -927,6 +1033,7 @@ class ChatViewModel @Inject constructor(
             it.copy(
                 isStreaming = false,
                 isGoalMode = false,
+                streamingThinking = "",
                 streamingText = "",
                 activeTool = null,
                 error = "Generation cancelled"
@@ -1134,6 +1241,8 @@ class ChatViewModel @Inject constructor(
                     sessionId = sessionId,
                     role = message.role.name,
                     content = message.content,
+                    thinking = message.thinking,
+                    attachmentsJson = serializeAttachments(message.attachments),
                     toolCallsJson = toolCallsJson,
                     toolCallId = message.toolCallId,
                     timestamp = message.timestamp
@@ -1141,6 +1250,24 @@ class ChatViewModel @Inject constructor(
             )
         } catch (e: Exception) {
             Log.w("ChatViewModel", "Could not persist message", e)
+        }
+    }
+
+    private fun serializeAttachments(attachments: List<ChatAttachment>): String? {
+        if (attachments.isEmpty()) return null
+        return try {
+            Json.encodeToString(attachments)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseAttachments(json: String?): List<ChatAttachment> {
+        if (json.isNullOrBlank()) return emptyList()
+        return try {
+            Json.decodeFromString<List<ChatAttachment>>(json)
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

@@ -274,4 +274,72 @@ class ChatTurnUtilsTest {
         assertEquals("./gradlew assembleDebug", action.commandLine)
         assertEquals("Ran commands", action.category)
     }
+
+    @Test
+    fun groupMessagesIntoTurnsPreservesAndMergesThinking() {
+        val raw = listOf(
+            Message(id = "u1", sessionId = "s1", role = MessageRole.USER, content = "Explain this", timestamp = 1L),
+            Message(
+                id = "a1",
+                sessionId = "s1",
+                role = MessageRole.ASSISTANT,
+                content = "",
+                thinking = "Checking codebase structure.",
+                toolCalls = listOf(ToolCallData("t1", "list_files", "{}")),
+                timestamp = 2L
+            ),
+            Message(
+                id = "a2",
+                sessionId = "s1",
+                role = MessageRole.ASSISTANT,
+                content = "Here is the summary.",
+                thinking = "Synthesizing findings.",
+                timestamp = 3L
+            )
+        )
+
+        val grouped = groupMessagesIntoTurns(raw)
+        assertEquals(2, grouped.size)
+        assertEquals("Here is the summary.", grouped[1].content)
+        assertEquals("Checking codebase structure.\n\nSynthesizing findings.", grouped[1].thinking)
+    }
+
+    @Test
+    fun toHumanActionFormatsBrowserToolsCleanly() {
+        val nav = com.koda.dev.feature.chat.components.toHumanAction(
+            ToolCallData(
+                id = "b1",
+                name = "browser_navigate",
+                arguments = """{"url":"https://example.com/docs"}""",
+                result = "Loaded Example",
+                success = true
+            )
+        )
+        assertEquals("Browser", nav.category)
+        assertEquals("Opened https://example.com/docs", nav.title)
+
+        val act = com.koda.dev.feature.chat.components.toHumanAction(
+            ToolCallData(
+                id = "b2",
+                name = "browser_act",
+                arguments = """{"action":"click","ref":"e3"}""",
+                result = "Clicked button",
+                success = true
+            )
+        )
+        assertEquals("Browser", act.category)
+        assertEquals("Browser click [e3]", act.title)
+
+        val shot = com.koda.dev.feature.chat.components.toHumanAction(
+            ToolCallData(
+                id = "b3",
+                name = "browser_screenshot",
+                arguments = "{}",
+                result = "Captured screenshot",
+                success = true
+            )
+        )
+        assertEquals("Browser", shot.category)
+        assertEquals("Captured browser screenshot", shot.title)
+    }
 }

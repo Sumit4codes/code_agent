@@ -55,14 +55,23 @@ fun groupMessagesIntoTurns(rawMessages: List<Message>): List<Message> {
 
             val combinedContent = compactedContents.joinToString("\n\n")
 
+            val distinctThinkings = mutableListOf<String>()
+            for (t in currentAssistantBatch.mapNotNull { it.thinking?.trim()?.ifBlank { null } }) {
+                if (distinctThinkings.isEmpty() || distinctThinkings.last() != t) {
+                    distinctThinkings.add(t)
+                }
+            }
+            val combinedThinking = distinctThinkings.joinToString("\n\n").ifBlank { null }
+
             val firstMsg = currentAssistantBatch.first()
             val lastMsg = currentAssistantBatch.last()
 
             // Use firstMsg.id for stable compose identity across streaming steps,
-            // while updating toolCalls, content, and timestamp to reflect the full turn.
+            // while updating toolCalls, content, thinking, and timestamp to reflect the full turn.
             result.add(
                 firstMsg.copy(
                     content = combinedContent,
+                    thinking = combinedThinking,
                     toolCalls = allToolCalls,
                     timestamp = lastMsg.timestamp
                 )
@@ -413,6 +422,71 @@ fun toHumanAction(toolCall: ToolCallData, workingDirectory: String = "~/code_age
                 id = toolCall.id,
                 category = "Web research",
                 title = title,
+                commandLine = null,
+                output = rawResult,
+                isTerminal = false,
+                isError = isErr,
+                durationMs = toolCall.durationMs
+            )
+        }
+        ToolNames.BROWSER_NAVIGATE -> {
+            val url = argsJson?.get("url")?.jsonPrimitive?.content ?: ""
+            val title = if (url.isNotBlank()) "Opened ${url.take(38)}" else "Opened page in sandboxed browser"
+            HumanAction(
+                id = toolCall.id,
+                category = "Browser",
+                title = title,
+                commandLine = null,
+                output = rawResult,
+                isTerminal = false,
+                isError = isErr,
+                durationMs = toolCall.durationMs
+            )
+        }
+        ToolNames.BROWSER_SNAPSHOT -> {
+            HumanAction(
+                id = toolCall.id,
+                category = "Browser",
+                title = "Inspected interactive DOM & console",
+                commandLine = null,
+                output = rawResult,
+                isTerminal = false,
+                isError = isErr,
+                durationMs = toolCall.durationMs
+            )
+        }
+        ToolNames.BROWSER_ACT -> {
+            val action = argsJson?.get("action")?.jsonPrimitive?.content ?: "act"
+            val ref = argsJson?.get("ref")?.jsonPrimitive?.content
+            val detail = listOfNotNull(action, ref?.let { "[$it]" }).joinToString(" ")
+            HumanAction(
+                id = toolCall.id,
+                category = "Browser",
+                title = "Browser $detail",
+                commandLine = null,
+                output = rawResult,
+                isTerminal = false,
+                isError = isErr,
+                durationMs = toolCall.durationMs
+            )
+        }
+        ToolNames.BROWSER_SCREENSHOT -> {
+            HumanAction(
+                id = toolCall.id,
+                category = "Browser",
+                title = "Captured browser screenshot",
+                commandLine = null,
+                output = rawResult,
+                isTerminal = false,
+                isError = isErr,
+                durationMs = toolCall.durationMs
+            )
+        }
+        ToolNames.BROWSER_RESET -> {
+            HumanAction(
+                id = toolCall.id,
+                category = "Browser",
+                title = "Reset sandboxed browser session",
                 commandLine = null,
                 output = rawResult,
                 isTerminal = false,

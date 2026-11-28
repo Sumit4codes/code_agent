@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +45,8 @@ import androidx.compose.ui.unit.sp
 fun ChatActionOptionsSheet(
     onDismiss: () -> Unit,
     onSelectGoal: () -> Unit,
+    onAttachFile: () -> Unit = {},
+    onAttachImage: () -> Unit = {},
     backdropState: BackdropState? = null,
     modifier: Modifier = Modifier
 ) {
@@ -199,6 +203,112 @@ fun ChatActionOptionsSheet(
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = "Autonomous multi-step execution: formulate plan, edit files, and verify with tests",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF8B949E),
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Attach Text File Card
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
+                        .border(
+                            width = 0.75.dp,
+                            brush = GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f),
+                            shape = cardShape
+                        )
+                        .springPressClickable {
+                            onDismiss()
+                            onAttachFile()
+                        }
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(GlassDesign.microGlassBackground(topAlpha = 0.28f, bottomAlpha = 0.12f))
+                            .border(0.75.dp, Color(0x403FB950), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AttachFile,
+                            contentDescription = "Attach File",
+                            tint = Color(0xFF56D364),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Attach Text File",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFFF0F6FC)
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Source code, logs, JSON, or config files (max 50 KB each, 150 KB total)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF8B949E),
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Attach Image Card
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
+                        .border(
+                            width = 0.75.dp,
+                            brush = GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f),
+                            shape = cardShape
+                        )
+                        .springPressClickable {
+                            onDismiss()
+                            onAttachImage()
+                        }
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(GlassDesign.microGlassBackground(topAlpha = 0.28f, bottomAlpha = 0.12f))
+                            .border(0.75.dp, Color(0x40A371F7), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Image,
+                            contentDescription = "Attach Image",
+                            tint = Color(0xFFD2A8FF),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Attach Image",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFFF0F6FC)
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Screenshots or UI mockups (PNG/JPEG, resized to max 1024px)",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF8B949E),
                             lineHeight = 16.sp

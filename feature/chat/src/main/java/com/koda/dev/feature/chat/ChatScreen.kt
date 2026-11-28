@@ -4,16 +4,23 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.runtime.CompositionLocalProvider
+import com.koda.dev.core.terminal.DevServerUrlDetector
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -31,8 +38,10 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Terminal
+import com.koda.dev.feature.terminal.WebPreviewSheet
 import com.koda.dev.feature.terminal.WorkspaceTerminalSheet
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -105,6 +114,22 @@ fun ChatScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    val attachFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.attachUris(uris)
+        }
+    }
+
+    val attachImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.attachUris(uris)
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val hasPermission = ContextCompat.checkSelfPermission(
@@ -121,6 +146,8 @@ fun ChatScreen(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showDiffBottomSheet by remember { mutableStateOf(false) }
     var showTerminalSheet by remember { mutableStateOf(false) }
+    var showWebPreviewSheet by remember { mutableStateOf(false) }
+    var webPreviewInitialUrl by remember { mutableStateOf<String?>(null) }
     var showContextDialog by remember { mutableStateOf(false) }
     var selectedDiffChange by remember { mutableStateOf<PendingChange?>(null) }
     val listState = rememberLazyListState()
@@ -204,7 +231,7 @@ fun ChatScreen(
     }
 
     // While streaming text or updating active tool, gently keep viewport pinned to bottom without locking scroll mutex
-    LaunchedEffect(state.streamingText, state.activeTool?.output) {
+    LaunchedEffect(state.streamingThinking, state.streamingText, state.activeTool?.output) {
         if (state.isStreaming && !userScrolledUp && !listState.isScrollInProgress && totalItemsCount > 0) {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()
             if (lastVisible != null && lastVisible.index == totalItemsCount - 1) {
@@ -284,6 +311,21 @@ fun ChatScreen(
                     } else {
                         val layoutDirection = LocalLayoutDirection.current
                         val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
+                        val systemUriHandler = LocalUriHandler.current
+                        val chatUriHandler = remember(systemUriHandler) {
+                            object : UriHandler {
+                                override fun openUri(uri: String) {
+                                    val loopback = DevServerUrlDetector.normalizeLoopbackUrl(uri)
+                                    if (loopback != null) {
+                                        webPreviewInitialUrl = loopback
+                                        showWebPreviewSheet = true
+                                    } else {
+                                        systemUriHandler.openUri(uri)
+                                    }
+                                }
+                            }
+                        }
+                        CompositionLocalProvider(LocalUriHandler provides chatUriHandler) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -322,12 +364,14 @@ fun ChatScreen(
                             item(key = "streaming_bubble") {
                                 StreamingBubble(
                                     streamingText = state.streamingText,
+                                    streamingThinking = state.streamingThinking,
                                     activeTool = state.activeTool,
                                     modelName = state.model
                                 )
                             }
                         }
                     }
+                        }
                 }
             }
 
@@ -527,6 +571,62 @@ fun ChatScreen(
                                     }
                                 }
 
+                                val activePreviewUrl = state.activeBackgroundTasks
+                                    .firstOrNull { it.detectedUrls.isNotEmpty() }
+                                    ?.detectedUrls
+                                    ?.firstOrNull()
+                                val browserState = state.browserState
+                                val isBrowserLive = browserState.isAgentActive ||
+                                    browserState.currentUrl.isNotBlank() ||
+                                    activePreviewUrl != null
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                browserState.isAgentActive -> GlassDesign.microGlassBackground(topAlpha = 0.28f, bottomAlpha = 0.14f)
+                                                isBrowserLive -> GlassDesign.microGlassBackground(topAlpha = 0.24f, bottomAlpha = 0.10f)
+                                                else -> GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f)
+                                            }
+                                        )
+                                        .border(
+                                            0.75.dp,
+                                            if (isBrowserLive) {
+                                                GlassDesign.microGlassBorder(topAlpha = 0.55f, bottomAlpha = 0.20f)
+                                            } else {
+                                                GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f)
+                                            },
+                                            CircleShape
+                                        )
+                                        .springPressClickable {
+                                            webPreviewInitialUrl = if (browserState.currentUrl.isBlank()) activePreviewUrl else null
+                                            showWebPreviewSheet = true
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Public,
+                                        contentDescription = "Web Preview",
+                                        tint = when {
+                                            browserState.isAgentActive -> Color(0xFF58A6FF)
+                                            isBrowserLive -> Color(0xFF56D364)
+                                            else -> Color(0xFFC9D1D9)
+                                        },
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    if (browserState.isAgentActive) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(4.dp)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF58A6FF))
+                                        )
+                                    }
+                                }
+
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
@@ -596,19 +696,71 @@ fun ChatScreen(
                         inputBarHeightPx = coords.size.height.toFloat()
                     }
             ) {
+                if (state.browserState.isAgentActive) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xE6132238),
+                        border = BorderStroke(1.dp, Color(0xFF58A6FF).copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .fillMaxWidth()
+                            .springPressClickable {
+                                webPreviewInitialUrl = null
+                                showWebPreviewSheet = true
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Public,
+                                    contentDescription = null,
+                                    tint = Color(0xFF58A6FF),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = state.browserState.lastAgentAction ?: "Agent controlling sandboxed browser...",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFFF0F6FC),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "Watch",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF79C0FF),
+                                modifier = Modifier.padding(start = 10.dp)
+                            )
+                        }
+                    }
+                }
                 if (state.activeBackgroundTasks.isNotEmpty()) {
                     ActiveTasksStrip(
                         tasks = state.activeBackgroundTasks,
                         onKillTask = { viewModel.killBackgroundTask(it) },
                         onSendInput = { taskId, input -> viewModel.sendInputToBackgroundTask(taskId, input) },
-                        onGetTaskDetails = { taskId -> viewModel.getTaskStatus(taskId) }
+                        onGetTaskDetails = { taskId -> viewModel.getTaskStatus(taskId) },
+                        onOpenPreview = { url ->
+                            webPreviewInitialUrl = url
+                            showWebPreviewSheet = true
+                        }
                     )
                 }
                 ChatInputBar(
                     inputText = inputText,
                     onInputChange = { inputText = it },
                     onSend = {
-                        if (inputText.isNotBlank()) {
+                        if (inputText.isNotBlank() || state.pendingAttachments.isNotEmpty()) {
                             val textToSend = inputText
                             inputText = ""
                             userScrolledUp = false
@@ -631,6 +783,16 @@ fun ChatScreen(
                     availableProviders = state.availableProviders,
                     activeProvider = state.activeProvider,
                     onSelectProvider = { providerId -> viewModel.selectProvider(providerId) },
+                    pendingAttachments = state.pendingAttachments,
+                    onRemoveAttachment = { viewModel.removePendingAttachment(it) },
+                    onAttachFile = {
+                        attachFileLauncher.launch(arrayOf("*/*"))
+                    },
+                    onAttachImage = {
+                        attachImageLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
                     contextUsage = state.contextUsage,
                     onCompact = { viewModel.compactHistory() },
                     onOpenDetails = { showContextDialog = true },
@@ -745,6 +907,21 @@ fun ChatScreen(
             projectId = effectiveProjectId.ifBlank { null },
             projectName = state.projectName.ifBlank { null },
             onDismiss = { showTerminalSheet = false }
+        )
+    }
+
+    if (showWebPreviewSheet) {
+        val effectiveProjectId = if (state.projectId.isNotBlank()) state.projectId else projectId
+        WebPreviewSheet(
+            initialUrl = webPreviewInitialUrl,
+            projectId = effectiveProjectId.ifBlank { null },
+            onDismiss = {
+                showWebPreviewSheet = false
+                webPreviewInitialUrl = null
+            },
+            onSendLogsToChat = { logs ->
+                inputText = if (inputText.isBlank()) logs else "$inputText\n\n$logs"
+            }
         )
     }
 

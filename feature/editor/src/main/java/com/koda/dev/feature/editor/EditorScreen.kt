@@ -53,6 +53,7 @@ import com.koda.dev.core.ui.glass.captureBackdrop
 import com.koda.dev.core.ui.glass.liquidGlassBackdrop
 import com.koda.dev.core.ui.glass.rememberBackdropState
 import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.feature.terminal.WebPreviewSheet
 import com.koda.dev.feature.terminal.WorkspaceTerminalSheet
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -77,6 +78,8 @@ fun EditorScreen(
     var userSplitPreference by remember { mutableStateOf<Boolean?>(null) }
     var showTerminalSheet by remember { mutableStateOf(false) }
     var terminalInitialCommand by remember { mutableStateOf<String?>(null) }
+    var showWebPreviewSheet by remember { mutableStateOf(false) }
+    var previewEntryRelativePath by remember { mutableStateOf<String?>(null) }
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
     val backdropState = rememberBackdropState()
     val density = LocalDensity.current
@@ -362,6 +365,19 @@ fun EditorScreen(
                             terminalInitialCommand = null
                             showTerminalSheet = true
                         },
+                        onOpenWebPreview = {
+                            val activeTab = state.activeTab
+                            if (activeTab?.isDirty == true) {
+                                viewModel.saveActiveFile()
+                            }
+                            val ext = activeTab?.name?.substringAfterLast('.', "")?.lowercase()
+                            previewEntryRelativePath = if (ext == "html" || ext == "htm") {
+                                activeTab.relativePath
+                            } else {
+                                null
+                            }
+                            showWebPreviewSheet = true
+                        },
                         onOpenChat = onOpenChat,
                         onCopyContent = {
                             state.activeTab?.currentContent?.let { content ->
@@ -424,6 +440,17 @@ fun EditorScreen(
                 }
             )
         }
+
+        if (showWebPreviewSheet) {
+            WebPreviewSheet(
+                projectId = projectId.ifBlank { null },
+                entryRelativePath = previewEntryRelativePath,
+                onDismiss = {
+                    showWebPreviewSheet = false
+                    previewEntryRelativePath = null
+                }
+            )
+        }
     }
 }
 
@@ -441,6 +468,7 @@ private fun EditorTopAppBar(
     onSave: () -> Unit,
     onRunInTerminal: () -> Unit,
     onOpenTerminal: () -> Unit,
+    onOpenWebPreview: () -> Unit,
     onOpenChat: (() -> Unit)? = null,
     onCopyContent: () -> Unit,
     modifier: Modifier = Modifier
@@ -590,6 +618,27 @@ private fun EditorTopAppBar(
                         }
                     }
 
+                    // Quick Web Preview action when editing web files
+                    val activeExt = activeTab?.name?.substringAfterLast('.', "")?.lowercase()
+                    if (activeExt in setOf("html", "htm", "css", "js", "jsx", "ts", "tsx")) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.06f))
+                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), CircleShape)
+                                .springPressClickable(onClick = onOpenWebPreview),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Public,
+                                contentDescription = "Web Preview",
+                                tint = Color(0xFF3FB950),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
                     // Run in Terminal Button (Save lives prominently in ProgrammingAccessoryBar + More menu)
                     if (activeTab != null) {
                         Box(
@@ -705,6 +754,23 @@ private fun EditorTopAppBar(
                                 onClick = {
                                     moreMenuExpanded = false
                                     onOpenTerminal()
+                                }
+                            )
+
+                            // Open In-App Web Preview Sheet
+                            DropdownMenuItem(
+                                text = { Text("Web Preview", color = Color(0xFFF0F6FC)) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Public,
+                                        contentDescription = null,
+                                        tint = Color(0xFF3FB950),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    moreMenuExpanded = false
+                                    onOpenWebPreview()
                                 }
                             )
 

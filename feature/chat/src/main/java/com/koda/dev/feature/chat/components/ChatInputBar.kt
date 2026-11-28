@@ -22,6 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -29,6 +33,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,13 +56,20 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.koda.dev.core.agent.ContextUsageState
+import com.koda.dev.core.model.AttachmentType
+import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.ProviderConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Modern unified capsule bottom input bar matching the reference design:
@@ -82,6 +96,10 @@ fun ChatInputBar(
     activeProvider: ProviderConfig? = null,
     onSelectProvider: ((String) -> Unit)? = null,
     onSelectGoal: () -> Unit = {},
+    pendingAttachments: List<ChatAttachment> = emptyList(),
+    onRemoveAttachment: (String) -> Unit = {},
+    onAttachFile: () -> Unit = {},
+    onAttachImage: () -> Unit = {},
     onSteer: (() -> Unit)? = null,
     contextUsage: ContextUsageState = ContextUsageState(),
     onCompact: () -> Unit = {},
@@ -99,6 +117,8 @@ fun ChatInputBar(
                 onSelectGoal()
                 showOptionsSheet = false
             },
+            onAttachFile = onAttachFile,
+            onAttachImage = onAttachImage,
             backdropState = backdropState
         )
     }
@@ -222,6 +242,14 @@ fun ChatInputBar(
                         .fillMaxWidth()
                         .padding(top = 12.dp, bottom = 8.dp, start = 12.dp, end = 12.dp)
                 ) {
+                    if (pendingAttachments.isNotEmpty()) {
+                        PendingAttachmentsRow(
+                            attachments = pendingAttachments,
+                            onRemove = onRemoveAttachment,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+
                     // Top Multi-line Prompt Input Area
                     Box(
                         modifier = Modifier
@@ -390,7 +418,7 @@ fun ChatInputBar(
                                     }
                                 }
                             } else {
-                                val isEnabled = inputText.isNotBlank() && hasProject
+                                val isEnabled = (inputText.isNotBlank() || pendingAttachments.isNotEmpty()) && hasProject
                                 val sendShape = CircleShape
 
                                 Box(
@@ -456,4 +484,113 @@ fun ChatInputBar(
             }
         }
     }
+}
+
+@Composable
+private fun PendingAttachmentsRow(
+    attachments: List<ChatAttachment>,
+    onRemove: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(attachments, key = { it.id }) { attachment ->
+            PendingAttachmentChip(
+                attachment = attachment,
+                onRemove = { onRemove(attachment.id) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PendingAttachmentChip(
+    attachment: ChatAttachment,
+    onRemove: () -> Unit
+) {
+    val chipShape = RoundedCornerShape(12.dp)
+    val thumbBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, attachment.localFilePath) {
+        value = if (attachment.type == AttachmentType.IMAGE && !attachment.localFilePath.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = File(attachment.localFilePath!!)
+                    if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+                }.getOrNull()
+            }
+        } else null
+    }
+
+    Row(
+        modifier = Modifier
+            .clip(chipShape)
+            .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.10f))
+            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.14f), chipShape)
+            .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (thumbBitmap != null) {
+            Image(
+                bitmap = thumbBitmap!!.asImageBitmap(),
+                contentDescription = attachment.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+            )
+        } else {
+            Icon(
+                imageVector = if (attachment.type == AttachmentType.IMAGE) Icons.Default.Image else Icons.Default.Description,
+                contentDescription = null,
+                tint = if (attachment.type == AttachmentType.IMAGE) Color(0xFFD2A8FF) else Color(0xFF56D364),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+
+        Column(modifier = Modifier.width(120.dp)) {
+            Text(
+                text = attachment.name,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFFF0F6FC),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val meta = buildString {
+                append(formatAttachmentBytes(attachment.sizeBytes))
+                if (attachment.isTruncated) append(" · truncated")
+            }
+            Text(
+                text = meta,
+                fontSize = 9.5.sp,
+                color = Color(0xFF8B949E),
+                maxLines = 1
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(Color(0x28FFFFFF))
+                .springPressClickable(onClick = onRemove),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Remove attachment",
+                tint = Color(0xFFC9D1D9),
+                modifier = Modifier.size(11.dp)
+            )
+        }
+    }
+}
+
+internal fun formatAttachmentBytes(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(java.util.Locale.US, "%.1f KB", kb)
+    return String.format(java.util.Locale.US, "%.1f MB", kb / 1024.0)
 }

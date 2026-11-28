@@ -75,6 +75,7 @@ import kotlinx.serialization.json.jsonPrimitive
 @Composable
 fun StreamingBubble(
     streamingText: String,
+    streamingThinking: String = "",
     activeTool: ActiveToolExecution? = null,
     modelName: String = "",
     modifier: Modifier = Modifier
@@ -90,6 +91,16 @@ fun StreamingBubble(
             .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Collapsible live reasoning/thinking block when model emits thinking tokens
+        if (streamingThinking.isNotBlank()) {
+            ThinkingProcessCard(
+                thinkingText = streamingThinking,
+                isLive = true,
+                autoCollapse = streamingText.isNotBlank() || activeTool != null,
+                blockKey = "streaming_thinking"
+            )
+        }
+
         // Active runtime tool execution
         if (activeTool != null) {
             ActiveToolRuntimeCard(activeTool = activeTool)
@@ -105,7 +116,7 @@ fun StreamingBubble(
                 ),
                 color = Color(0xFFF0F6FC)
             )
-        } else if (activeTool == null) {
+        } else if (activeTool == null && streamingThinking.isBlank()) {
             ThinkingAnimation()
         }
     }
