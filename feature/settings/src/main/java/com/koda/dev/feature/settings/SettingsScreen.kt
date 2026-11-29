@@ -382,6 +382,9 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 subtitle = "Identity, PATs, SSH keypair & repos",
                 onDismiss = { activeSheet = null }
             ) {
+                LaunchedEffect(Unit) {
+                    viewModel.refreshSelectedRepoStatus()
+                }
                 GitConfigDialogContent(
                     gitState = state.git,
                     syncAccount = state.syncAccount,
@@ -397,6 +400,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     },
                     onGenerateSshKey = { viewModel.generateSshKeyPair() },
                     onRemoveSshKey = { viewModel.removeSshKeyPair() },
+                    onInstallSshClient = { viewModel.installSshClient() },
                     onCopySshPublicKey = { publicKey ->
                         clipboardManager.setText(AnnotatedString(publicKey))
                         coroutineScope.launch {

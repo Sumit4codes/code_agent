@@ -1,6 +1,8 @@
 package com.koda.dev.feature.settings
 
+import android.net.Uri
 import com.koda.dev.core.ai.ModelFetcher
+import com.koda.dev.core.files.ProjectFileSystem
 import com.koda.dev.core.data.ApiKeyStorage
 import com.koda.dev.core.data.GitConfigPreferencesRepository
 import com.koda.dev.core.data.ProjectDao
@@ -16,6 +18,8 @@ import com.koda.dev.core.model.PopularProviders
 import com.koda.dev.core.model.ProviderConfig
 import com.koda.dev.core.model.ProviderType
 import com.koda.dev.core.terminal.GitEnvironmentManager
+import com.koda.dev.core.terminal.TerminalExecutor
+import com.koda.dev.core.terminal.TerminalResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -610,6 +614,130 @@ class SettingsViewModelTest {
         assertEquals("Repo User", status?.localUserName)
         assertEquals("repo@example.com", status?.localUserEmail)
     }
+
+    @Test
+    fun `git action error resets isBusy and host strips embedded userinfo`() = runTest {
+        val gitRepo = FakeGitConfigPreferencesRepository()
+        val gitEnv = GitEnvironmentManager(
+            filesRootDir = tempFolder.newFolder("files4"),
+            ubuntuDir = tempFolder.newFolder("ubuntu4"),
+            alpineDir = tempFolder.newFolder("alpine4"),
+            alpinePublicDir = tempFolder.newFolder("alpine_pub4")
+        )
+        val viewModel = SettingsViewModel(
+            settingsRepository = repository,
+            modelFetcher = modelFetcher,
+            ioDispatcher = testDispatcher,
+            cloudSyncManager = FakeCloudSyncManager(),
+            gitConfigRepository = gitRepo,
+            gitEnvironmentManager = gitEnv,
+            projectDao = null
+        )
+        advanceUntilIdle()
+
+        viewModel.saveGitHostCredential("https://bob@git.corp.local/org", "alice", "tok")
+        advanceUntilIdle()
+        assertEquals("git.corp.local", viewModel.state.value.git.credentials.single().host)
+
+        gitRepo.saveCredentialError = IllegalStateException("Keystore locked")
+        viewModel.saveGitHostCredential("github.com", "alice", "tok2")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.git.isBusy)
+        assertTrue(viewModel.state.value.isErrorMessage)
+        assertEquals("Keystore locked", viewModel.state.value.userMessage)
+    }
+
+    @Test
+    fun `git state detects missing openssh client in ubuntu rootfs`() = runTest {
+        val gitRepo = FakeGitConfigPreferencesRepository()
+        val ubuntuDir = tempFolder.newFolder("ubuntu5").apply {
+            File(this, "bin").mkdirs()
+            File(this, "bin/bash").writeText("#!/bin/sh\n")
+        }
+        val gitEnv = GitEnvironmentManager(
+            filesRootDir = tempFolder.newFolder("files5"),
+            ubuntuDir = ubuntuDir,
+            alpineDir = tempFolder.newFolder("alpine5"),
+            alpinePublicDir = tempFolder.newFolder("alpine_pub5")
+        )
+        val viewModel = SettingsViewModel(
+            settingsRepository = repository,
+            modelFetcher = modelFetcher,
+            ioDispatcher = testDispatcher,
+            cloudSyncManager = FakeCloudSyncManager(),
+            gitConfigRepository = gitRepo,
+            gitEnvironmentManager = gitEnv,
+            projectDao = null
+        )
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.git.isSshClientInstalled)
+    }
+
+    @Test
+    fun `installSshClient updates state on success and resets busy on failure`() = runTest {
+        val gitRepo = FakeGitConfigPreferencesRepository()
+        val ubuntuDir = tempFolder.newFolder("ubuntu6").apply {
+            File(this, "bin").mkdirs()
+            File(this, "bin/bash").writeText("#!/bin/sh\n")
+        }
+        var shouldFail = true
+        val fakeExec = object : TerminalExecutor {
+            override var isEnabled: Boolean = true
+            override fun bind(fileSystem: ProjectFileSystem, rootUri: Uri?, localWorkDir: File?) = Unit
+            override fun unbind() = Unit
+            override suspend fun execute(command: String, onOutput: ((String) -> Unit)?): TerminalResult {
+                onOutput?.invoke("Fetching package list...")
+                return if (shouldFail) {
+                    TerminalResult.Error("Network unreachable", 1)
+                } else {
+                    File(ubuntuDir, "usr/bin").mkdirs()
+                    File(ubuntuDir, "usr/bin/ssh").writeText("#!/bin/sh\n")
+                    TerminalResult.Success("Installed openssh-client", 0)
+                }
+            }
+        }
+        val gitEnv = GitEnvironmentManager(
+            filesRootDir = tempFolder.newFolder("files6"),
+            ubuntuDir = ubuntuDir,
+            alpineDir = tempFolder.newFolder("alpine6"),
+            alpinePublicDir = tempFolder.newFolder("alpine_pub6"),
+            terminalExecutor = fakeExec
+        )
+        val viewModel = SettingsViewModel(
+            settingsRepository = repository,
+            modelFetcher = modelFetcher,
+            ioDispatcher = testDispatcher,
+            cloudSyncManager = FakeCloudSyncManager(),
+            gitConfigRepository = gitRepo,
+            gitEnvironmentManager = gitEnv,
+            projectDao = null
+        )
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.git.isSshClientInstalled)
+
+        // Failure case resets busy/progress flags and keeps isSshClientInstalled = false
+        viewModel.installSshClient()
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.git.isBusy)
+        assertFalse(viewModel.state.value.git.isInstallingSshClient)
+        assertEquals(null, viewModel.state.value.git.sshInstallStatus)
+        assertFalse(viewModel.state.value.git.isSshClientInstalled)
+        assertTrue(viewModel.state.value.isErrorMessage)
+        assertEquals("Network unreachable", viewModel.state.value.userMessage)
+
+        // Success case marks isSshClientInstalled = true
+        shouldFail = false
+        viewModel.installSshClient()
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.git.isBusy)
+        assertFalse(viewModel.state.value.git.isInstallingSshClient)
+        assertEquals(null, viewModel.state.value.git.sshInstallStatus)
+        assertTrue(viewModel.state.value.git.isSshClientInstalled)
+        assertFalse(viewModel.state.value.isErrorMessage)
+        assertEquals("Installed OpenSSH client", viewModel.state.value.userMessage)
+    }
 }
 
 private class FakeCloudSyncManager : com.koda.dev.core.data.sync.CloudSyncManager {
@@ -728,6 +856,7 @@ private class FakeGitConfigPreferencesRepository : GitConfigPreferencesRepositor
     private val _sshInfo = MutableStateFlow<GitSshKeyInfo?>(null)
     private val tokens = mutableMapOf<String, String>()
     private var privateKey: String? = null
+    var saveCredentialError: Throwable? = null
 
     override val globalConfigFlow: StateFlow<GitGlobalConfig> = _global.asStateFlow()
     override val credentialsFlow: StateFlow<List<GitHostCredentialMeta>> = _creds.asStateFlow()
@@ -748,6 +877,7 @@ private class FakeGitConfigPreferencesRepository : GitConfigPreferencesRepositor
     }
 
     override suspend fun saveHostCredential(host: String, username: String, token: String) {
+        saveCredentialError?.let { throw it }
         val normalized = host.trim().lowercase()
         tokens[normalized] = token
         _creds.value = _creds.value.filterNot { it.host == normalized } + GitHostCredentialMeta(normalized, username)

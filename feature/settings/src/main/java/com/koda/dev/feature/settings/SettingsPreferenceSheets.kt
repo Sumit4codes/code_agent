@@ -37,6 +37,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.koda.dev.core.data.sync.SyncAccountInfo
 import com.koda.dev.core.model.GitHostPreset
 import com.koda.dev.core.model.WebSearchEngine
+import com.koda.dev.core.terminal.GitEnvironmentManager
 import com.koda.dev.core.ui.glass.GlassDesign
 import com.koda.dev.core.ui.glass.springPressClickable
 
@@ -926,6 +927,7 @@ internal fun GitConfigDialogContent(
     onRemoveHostCredential: (host: String) -> Unit,
     onGenerateSshKey: () -> Unit,
     onRemoveSshKey: () -> Unit,
+    onInstallSshClient: () -> Unit,
     onCopySshPublicKey: (String) -> Unit,
     onSelectProject: (String) -> Unit,
     onRefreshProject: () -> Unit,
@@ -973,6 +975,7 @@ internal fun GitConfigDialogContent(
                     onRemoveHostCredential = onRemoveHostCredential,
                     onGenerateSshKey = onGenerateSshKey,
                     onRemoveSshKey = onRemoveSshKey,
+                    onInstallSshClient = onInstallSshClient,
                     onCopySshPublicKey = onCopySshPublicKey
                 )
             } else {
@@ -1062,6 +1065,7 @@ private fun GitGlobalTabContent(
     onRemoveHostCredential: (String) -> Unit,
     onGenerateSshKey: () -> Unit,
     onRemoveSshKey: () -> Unit,
+    onInstallSshClient: () -> Unit,
     onCopySshPublicKey: (String) -> Unit
 ) {
     val cfg = gitState.globalConfig
@@ -1485,6 +1489,59 @@ private fun GitGlobalTabContent(
                     }
                 }
             }
+
+            if (!gitState.isSshClientInstalled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFD29922).copy(alpha = 0.14f))
+                        .border(0.75.dp, Color(0xFFD29922).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "OpenSSH client (ssh) is not installed in your Linux terminal yet. Install it to clone and push via git@ SSH remotes.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFE3B341)
+                        )
+                        if (gitState.isInstallingSshClient) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                                color = Color(0xFFE3B341),
+                                trackColor = Color(0xFF30363D)
+                            )
+                            gitState.sshInstallStatus?.takeIf { it.isNotBlank() }?.let { statusLine ->
+                                Text(
+                                    text = statusLine,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = Color(0xFFC9D1D9),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = onInstallSshClient,
+                                enabled = !gitState.isBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFD29922),
+                                    contentColor = Color(0xFF0D1117)
+                                )
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Install OpenSSH Client", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1680,6 +1737,45 @@ private fun GitProjectsTabContent(
                         Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Save Origin Remote", maxLines = 1, softWrap = false)
+                    }
+
+                    val sshRemoteCandidate = remember(status.originUrl, gitState.sshKeyInfo) {
+                        if (gitState.sshKeyInfo != null) {
+                            GitEnvironmentManager.convertHttpsRemoteToSsh(status.originUrl)
+                        } else {
+                            null
+                        }
+                    }
+                    if (sshRemoteCandidate != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF1F6FEB).copy(alpha = 0.12f))
+                                .border(0.75.dp, Color(0xFF388BFD).copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Origin currently uses HTTPS, so Git will use HTTPS/PAT instead of your SSH key.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFC9D1D9)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        originUrl = sshRemoteCandidate
+                                        onSaveProjectOrigin(sshRemoteCandidate)
+                                    },
+                                    enabled = !gitState.isBusy,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Switch Origin to SSH ($sshRemoteCandidate)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.6f))

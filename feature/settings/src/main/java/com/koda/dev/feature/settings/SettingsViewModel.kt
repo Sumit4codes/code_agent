@@ -3,6 +3,7 @@ package com.koda.dev.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.koda.dev.core.ai.ModelFetcher
+import com.koda.dev.core.data.DefaultGitConfigPreferencesRepository
 import com.koda.dev.core.data.GitConfigPreferencesRepository
 import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.data.SettingsRepository
@@ -34,7 +35,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class ProviderUiModel(
@@ -95,6 +98,9 @@ data class GitSettingsUiState(
     val projects: List<GitProjectOption> = emptyList(),
     val selectedProjectId: String? = null,
     val selectedRepoStatus: GitRepoStatus? = null,
+    val isSshClientInstalled: Boolean = true,
+    val isInstallingSshClient: Boolean = false,
+    val sshInstallStatus: String? = null,
     val isBusy: Boolean = false
 )
 
@@ -1123,18 +1129,28 @@ class SettingsViewModel @Inject constructor(
         if (repo != null) {
             viewModelScope.launch {
                 repo.globalConfigFlow.collect { cfg ->
-                    _state.value = _state.value.copy(git = _state.value.git.copy(globalConfig = cfg))
+                    _state.update { it.copy(git = it.git.copy(globalConfig = cfg)) }
                 }
             }
             viewModelScope.launch {
                 repo.credentialsFlow.collect { creds ->
-                    _state.value = _state.value.copy(git = _state.value.git.copy(credentials = creds))
+                    _state.update { it.copy(git = it.git.copy(credentials = creds)) }
                 }
             }
             viewModelScope.launch {
                 repo.sshKeyInfoFlow.collect { sshInfo ->
-                    _state.value = _state.value.copy(git = _state.value.git.copy(sshKeyInfo = sshInfo))
+                    _state.update { it.copy(git = it.git.copy(sshKeyInfo = sshInfo)) }
                 }
+            }
+        }
+
+        val env = gitEnvironmentManager
+        if (env != null) {
+            viewModelScope.launch {
+                val sshReady = withContext(ioDispatcher) {
+                    runCatching { env.isSshClientAvailable() }.getOrDefault(true)
+                }
+                _state.update { it.copy(git = it.git.copy(isSshClientInstalled = sshReady)) }
             }
         }
 
@@ -1154,22 +1170,30 @@ class SettingsViewModel @Inject constructor(
                         currentSelectedId != null && options.any { it.id == currentSelectedId } -> currentSelectedId
                         else -> options.firstOrNull()?.id
                     }
-                    val inspected = kotlinx.coroutines.withContext(ioDispatcher) {
-                        val env = gitEnvironmentManager
-                        val option = nextSelectedId?.let { id -> options.firstOrNull { it.id == id } }
-                        if (env != null && option != null) {
-                            env.inspectRepository(projectId = option.id, projectName = option.name, projectDir = File(option.path))
-                        } else {
-                            null
+                    val inspected = runCatching {
+                        withContext(ioDispatcher) {
+                            val env = gitEnvironmentManager
+                            val option = nextSelectedId?.let { id -> options.firstOrNull { it.id == id } }
+                            if (env != null && option != null) {
+                                env.inspectRepository(
+                                    projectId = option.id,
+                                    projectName = option.name,
+                                    projectDir = File(option.path)
+                                )
+                            } else {
+                                null
+                            }
                         }
-                    }
-                    _state.value = _state.value.copy(
-                        git = _state.value.git.copy(
-                            projects = options,
-                            selectedProjectId = nextSelectedId,
-                            selectedRepoStatus = inspected
+                    }.getOrNull()
+                    _state.update {
+                        it.copy(
+                            git = it.git.copy(
+                                projects = options,
+                                selectedProjectId = nextSelectedId,
+                                selectedRepoStatus = inspected
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -1182,8 +1206,7 @@ class SettingsViewModel @Inject constructor(
         pullRebase: Boolean
     ) {
         val repo = gitConfigRepository ?: return
-        viewModelScope.launch(ioDispatcher) {
-            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+        launchGitAction("Failed to save global Git config") {
             val sanitized = GitGlobalConfig(
                 userName = userName.trim(),
                 userEmail = userEmail.trim(),
@@ -1192,11 +1215,7 @@ class SettingsViewModel @Inject constructor(
             )
             repo.saveGlobalConfig(sanitized)
             syncGitEnvironmentInternal()
-            _state.value = _state.value.copy(
-                git = _state.value.git.copy(isBusy = false),
-                userMessage = "Saved global Git config & synced terminals",
-                isErrorMessage = false
-            )
+            "Saved global Git config & synced terminals" to false
         }
     }
 
@@ -1207,10 +1226,12 @@ class SettingsViewModel @Inject constructor(
         val nextName = account.username?.takeIf { it.isNotBlank() } ?: current.userName
         val nextEmail = account.email?.takeIf { it.isNotBlank() } ?: current.userEmail
         if (nextName.isBlank() && nextEmail.isBlank()) {
-            _state.value = _state.value.copy(
-                userMessage = "Cloud Sync account has no username or email set",
-                isErrorMessage = true
-            )
+            _state.update {
+                it.copy(
+                    userMessage = "Cloud Sync account has no username or email set",
+                    isErrorMessage = true
+                )
+            }
             return
         }
         saveGitGlobalConfig(
@@ -1223,144 +1244,171 @@ class SettingsViewModel @Inject constructor(
 
     fun saveGitHostCredential(host: String, username: String, token: String) {
         val repo = gitConfigRepository ?: return
-        val cleanHost = host.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').lowercase()
+        val cleanHost = DefaultGitConfigPreferencesRepository.normalizeHost(host)
         val cleanUser = username.trim()
         val cleanToken = token.trim()
         if (cleanHost.isBlank() || cleanUser.isBlank() || cleanToken.isBlank()) {
-            _state.value = _state.value.copy(
-                userMessage = "Host, username, and token are all required",
-                isErrorMessage = true
-            )
+            _state.update {
+                it.copy(
+                    userMessage = "Host, username, and token are all required",
+                    isErrorMessage = true
+                )
+            }
             return
         }
-        viewModelScope.launch(ioDispatcher) {
-            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+        launchGitAction("Failed to save HTTPS credentials") {
             repo.saveHostCredential(cleanHost, cleanUser, cleanToken)
             syncGitEnvironmentInternal()
-            _state.value = _state.value.copy(
-                git = _state.value.git.copy(isBusy = false),
-                userMessage = "Saved HTTPS credentials for $cleanHost",
-                isErrorMessage = false
-            )
+            "Saved HTTPS credentials for $cleanHost" to false
         }
     }
 
     fun removeGitHostCredential(host: String) {
         val repo = gitConfigRepository ?: return
-        viewModelScope.launch(ioDispatcher) {
-            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+        launchGitAction("Failed to remove HTTPS credentials") {
             repo.removeHostCredential(host)
             syncGitEnvironmentInternal()
-            _state.value = _state.value.copy(
-                git = _state.value.git.copy(isBusy = false),
-                userMessage = "Removed credentials for $host",
-                isErrorMessage = false
-            )
+            "Removed credentials for $host" to false
         }
     }
 
     fun generateSshKeyPair() {
         val repo = gitConfigRepository ?: return
-        viewModelScope.launch(ioDispatcher) {
-            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+        launchGitAction("Failed to generate SSH keypair") {
             val global = repo.getGlobalConfig()
             val comment = global.userEmail.ifBlank { global.userName }.ifBlank { "koda-dev@android" }
-            val result = runCatching {
-                val generated = SshKeyGenerator.generateKeyPair(comment = comment)
-                repo.saveSshKeyPair(generated.info, generated.privateKeyPem)
-                syncGitEnvironmentInternal()
-                generated
-            }
-            result.fold(
-                onSuccess = { generated ->
-                    _state.value = _state.value.copy(
-                        git = _state.value.git.copy(isBusy = false),
-                        userMessage = "Generated ${generated.info.algorithm} SSH keypair",
-                        isErrorMessage = false
-                    )
-                },
-                onFailure = { error ->
-                    _state.value = _state.value.copy(
-                        git = _state.value.git.copy(isBusy = false),
-                        userMessage = error.message ?: "Failed to generate SSH keypair",
-                        isErrorMessage = true
-                    )
-                }
-            )
+            val generated = SshKeyGenerator.generateKeyPair(comment = comment)
+            repo.saveSshKeyPair(generated.info, generated.privateKeyPem)
+            syncGitEnvironmentInternal()
+            "Generated ${generated.info.algorithm} SSH keypair" to false
         }
     }
 
     fun removeSshKeyPair() {
         val repo = gitConfigRepository ?: return
-        viewModelScope.launch(ioDispatcher) {
-            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+        launchGitAction("Failed to remove SSH keypair") {
             repo.removeSshKeyPair()
             syncGitEnvironmentInternal()
-            _state.value = _state.value.copy(
-                git = _state.value.git.copy(isBusy = false),
-                userMessage = "Removed SSH keypair",
-                isErrorMessage = false
-            )
+            "Removed SSH keypair" to false
+        }
+    }
+
+    fun installSshClient() {
+        val env = gitEnvironmentManager ?: return
+        if (_state.value.git.isBusy) return
+        viewModelScope.launch(ioDispatcher) {
+            _state.update {
+                it.copy(
+                    git = it.git.copy(
+                        isBusy = true,
+                        isInstallingSshClient = true,
+                        sshInstallStatus = "Installing openssh-client..."
+                    )
+                )
+            }
+            val result = runCatching {
+                env.installSshClient { line ->
+                    val cleaned = line.trim()
+                    if (cleaned.isNotEmpty()) {
+                        _state.update {
+                            it.copy(git = it.git.copy(sshInstallStatus = cleaned.take(120)))
+                        }
+                    }
+                }
+            }.getOrElse { Result.failure(it) }
+
+            val sshReady = runCatching { env.isSshClientAvailable() }.getOrDefault(_state.value.git.isSshClientInstalled)
+            val msg = result.getOrElse { it.message ?: "Failed to install OpenSSH client" }
+            _state.update {
+                it.copy(
+                    git = it.git.copy(
+                        isBusy = false,
+                        isInstallingSshClient = false,
+                        sshInstallStatus = null,
+                        isSshClientInstalled = sshReady
+                    ),
+                    userMessage = msg,
+                    isErrorMessage = result.isFailure
+                )
+            }
         }
     }
 
     fun selectGitProject(projectId: String) {
-        _state.value = _state.value.copy(
-            git = _state.value.git.copy(selectedProjectId = projectId)
-        )
+        _state.update { it.copy(git = it.git.copy(selectedProjectId = projectId)) }
         viewModelScope.launch(ioDispatcher) {
-            inspectProjectInternal(projectId, _state.value.git.projects)
+            runCatching { inspectProjectInternal(projectId, _state.value.git.projects) }
         }
     }
 
     fun refreshSelectedRepoStatus() {
         viewModelScope.launch(ioDispatcher) {
-            inspectProjectInternal(_state.value.git.selectedProjectId, _state.value.git.projects)
+            runCatching {
+                inspectProjectInternal(_state.value.git.selectedProjectId, _state.value.git.projects)
+            }
         }
     }
 
     fun initSelectedProjectGit() {
         val env = gitEnvironmentManager ?: return
         val option = selectedGitProjectOption() ?: return
-        viewModelScope.launch(ioDispatcher) {
-            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+        launchGitAction("Failed to initialize Git repository") {
             val defaultBranch = _state.value.git.globalConfig.defaultBranch.ifBlank { "main" }
             val result = env.initRepository(File(option.path), defaultBranch)
             inspectProjectInternal(option.id, _state.value.git.projects)
-            _state.value = _state.value.copy(
-                git = _state.value.git.copy(isBusy = false),
-                userMessage = result.getOrElse { it.message ?: "Failed to initialize Git repository" },
-                isErrorMessage = result.isFailure
-            )
+            val msg = result.getOrElse { it.message ?: "Failed to initialize Git repository" }
+            msg to result.isFailure
         }
     }
 
     fun saveSelectedProjectOrigin(originUrl: String) {
         val env = gitEnvironmentManager ?: return
         val option = selectedGitProjectOption() ?: return
-        viewModelScope.launch(ioDispatcher) {
-            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+        launchGitAction("Failed to update origin remote") {
             val result = env.setOriginRemote(File(option.path), originUrl.trim())
             inspectProjectInternal(option.id, _state.value.git.projects)
-            _state.value = _state.value.copy(
-                git = _state.value.git.copy(isBusy = false),
-                userMessage = result.getOrElse { it.message ?: "Failed to update origin remote" },
-                isErrorMessage = result.isFailure
-            )
+            val msg = result.getOrElse { it.message ?: "Failed to update origin remote" }
+            msg to result.isFailure
         }
     }
 
     fun saveSelectedProjectLocalIdentity(name: String, email: String) {
         val env = gitEnvironmentManager ?: return
         val option = selectedGitProjectOption() ?: return
-        viewModelScope.launch(ioDispatcher) {
-            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+        launchGitAction("Failed to update repo identity") {
             val result = env.setLocalIdentity(File(option.path), name.trim(), email.trim())
             inspectProjectInternal(option.id, _state.value.git.projects)
-            _state.value = _state.value.copy(
-                git = _state.value.git.copy(isBusy = false),
-                userMessage = result.getOrElse { it.message ?: "Failed to update repo identity" },
-                isErrorMessage = result.isFailure
+            val msg = result.getOrElse { it.message ?: "Failed to update repo identity" }
+            msg to result.isFailure
+        }
+    }
+
+    private fun launchGitAction(
+        defaultErrorMessage: String,
+        action: suspend () -> Pair<String, Boolean>
+    ) {
+        viewModelScope.launch(ioDispatcher) {
+            _state.update { it.copy(git = it.git.copy(isBusy = true)) }
+            val outcome = runCatching { action() }
+            outcome.fold(
+                onSuccess = { (message, isError) ->
+                    _state.update {
+                        it.copy(
+                            git = it.git.copy(isBusy = false),
+                            userMessage = message,
+                            isErrorMessage = isError
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _state.update {
+                        it.copy(
+                            git = it.git.copy(isBusy = false),
+                            userMessage = error.message ?: defaultErrorMessage,
+                            isErrorMessage = true
+                        )
+                    }
+                }
             )
         }
     }
@@ -1376,9 +1424,15 @@ class SettingsViewModel @Inject constructor(
         val status = option?.let {
             env.inspectRepository(projectId = it.id, projectName = it.name, projectDir = File(it.path))
         }
-        _state.value = _state.value.copy(
-            git = _state.value.git.copy(selectedRepoStatus = status)
-        )
+        val sshReady = runCatching { env.isSshClientAvailable() }.getOrDefault(true)
+        _state.update {
+            it.copy(
+                git = it.git.copy(
+                    selectedRepoStatus = status,
+                    isSshClientInstalled = sshReady
+                )
+            )
+        }
     }
 
     private fun syncGitEnvironmentInternal() {
@@ -1405,8 +1459,8 @@ class SettingsViewModel @Inject constructor(
         } catch (_: RuntimeException) {
             null
         }
-        if (!parsedPath.isNullOrBlank()) {
-            return FileProjectFileSystem.uriToFile(parsed!!)
+        if (parsed != null && !parsedPath.isNullOrBlank()) {
+            return FileProjectFileSystem.uriToFile(parsed)
         }
         return File(trimmed.removePrefix("file://"))
     }
