@@ -16,7 +16,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -53,7 +52,6 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
@@ -61,7 +59,6 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.TabletMac
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -93,7 +90,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -102,16 +98,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.koda.dev.core.terminal.DevServerUrlDetector
 import com.koda.dev.core.terminal.browser.BrowserConsoleEntry
 import com.koda.dev.core.terminal.browser.BrowserConsoleLevel
-import com.koda.dev.core.terminal.browser.BrowserSandboxMode
 import com.koda.dev.core.terminal.browser.BrowserUserAgentMode
 import com.koda.dev.core.ui.glass.GlassDesign
 import com.koda.dev.core.ui.glass.springPressClickable
-
-enum class PreviewViewportMode(val label: String, val maxWidthDp: Dp?) {
-    FULL("Full", null),
-    PHONE("Phone", 390.dp),
-    TABLET("Tablet", 768.dp)
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -136,7 +125,6 @@ fun WebPreviewSheet(
     val isKeyboardOpen = WindowInsets.isImeVisible
 
     var isFullScreen by remember { mutableStateOf(false) }
-    var viewportMode by remember { mutableStateOf(PreviewViewportMode.FULL) }
     var showConsoleDrawer by remember { mutableStateOf(false) }
     var errorsOnlyFilter by remember { mutableStateOf(false) }
 
@@ -224,7 +212,6 @@ fun WebPreviewSheet(
 
     val consoleLogs = browserState.consoleLogs
     val errorCount = consoleLogs.count { it.level == BrowserConsoleLevel.ERROR }
-    val isInternetEnabled = browserState.sandboxMode == BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK
 
     val urlBadgeLabel = remember(activeUrl) {
         if (activeUrl.isBlank()) {
@@ -370,22 +357,6 @@ fun WebPreviewSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        // Sandbox Mode Toggle (Internet + Local vs Local Only)
-                        PreviewIconPill(
-                            icon = if (isInternetEnabled) Icons.Default.Public else Icons.Default.Lock,
-                            label = if (isInternetEnabled) "Internet" else "Local",
-                            tint = if (isInternetEnabled) Color(0xFF56D364) else Color(0xFFD29922),
-                            highlighted = isInternetEnabled,
-                            onClick = {
-                                val nextMode = if (isInternetEnabled) {
-                                    BrowserSandboxMode.LOOPBACK_ONLY
-                                } else {
-                                    BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK
-                                }
-                                viewModel.setSandboxMode(nextMode)
-                            }
-                        )
-
                         // Mobile / Desktop User-Agent Toggle
                         val isDesktopUa = browserState.userAgentMode == BrowserUserAgentMode.DESKTOP
                         PreviewIconPill(
@@ -400,21 +371,6 @@ fun WebPreviewSheet(
                                     BrowserUserAgentMode.DESKTOP
                                 }
                                 viewModel.setUserAgentMode(nextUa)
-                            }
-                        )
-
-                        // Viewport Mode Pill Cycle
-                        PreviewIconPill(
-                            icon = when (viewportMode) {
-                                PreviewViewportMode.FULL -> Icons.Default.DesktopWindows
-                                PreviewViewportMode.PHONE -> Icons.Default.Smartphone
-                                PreviewViewportMode.TABLET -> Icons.Default.TabletMac
-                            },
-                            label = viewportMode.label,
-                            tint = Color(0xFF79C0FF),
-                            onClick = {
-                                val all = PreviewViewportMode.entries
-                                viewportMode = all[(viewportMode.ordinal + 1) % all.size]
                             }
                         )
 
@@ -610,11 +566,7 @@ fun WebPreviewSheet(
                         ) { innerTextField ->
                             if (urlInput.isEmpty()) {
                                 Text(
-                                    text = if (isInternetEnabled) {
-                                        "https://example.com or http://127.0.0.1:5173/"
-                                    } else {
-                                        "http://127.0.0.1:5173/"
-                                    },
+                                    text = "https://example.com or http://127.0.0.1:5173/",
                                     color = Color(0xFF6E7681),
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp,
@@ -651,117 +603,96 @@ fun WebPreviewSheet(
                     HorizontalDivider(color = Color(0xFF30363D), thickness = 0.5.dp)
                 }
 
-                // Shared Sandboxed WebView Viewport (respecting Mobile / Tablet / Full presets)
-                BoxWithConstraints(
+                // Shared Sandboxed WebView Viewport
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .background(Color(0xFF090D12)),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    val constrainedWidth = viewportMode.maxWidthDp?.let { targetWidth ->
-                        minOf(targetWidth, maxWidth)
-                    }
-
-                    val viewportModifier = if (constrainedWidth != null) {
-                        Modifier
-                            .width(constrainedWidth)
-                            .fillMaxHeight()
-                            .border(1.dp, Color(0xFF30363D))
-                    } else {
-                        Modifier.fillMaxSize()
-                    }
-
-                    Box(
-                        modifier = viewportModifier.onGloballyPositioned { coords ->
+                        .background(Color(0xFF090D12))
+                        .onGloballyPositioned { coords ->
                             viewModel.setViewportSizePx(coords.size.width, coords.size.height)
                         }
-                    ) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                FrameLayout(ctx).also { frame ->
-                                    webViewHost = frame
-                                    viewModel.attachWebView(frame)
-                                }
-                            },
-                            update = { frame ->
-                                if (webViewHost !== frame) {
-                                    webViewHost = frame
-                                }
+                ) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            FrameLayout(ctx).also { frame ->
+                                webViewHost = frame
+                                viewModel.attachWebView(frame)
                             }
-                        )
-
-                        if (activeUrl.isBlank() && !browserState.isLoading && !browserState.isAgentActive) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color(0xFF090D12))
-                                    .padding(24.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "Sandboxed Agent Browser",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color(0xFFF0F6FC)
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = if (isInternetEnabled) {
-                                        "Enter any https:// URL or localhost server above, or ask the agent to browse, click, type, or inspect visually."
-                                    } else {
-                                        "Local Only mode: enter a localhost URL above, run a dev server in Terminal/Chat, or open a static HTML project."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF8B949E)
-                                )
+                        },
+                        update = { frame ->
+                            if (webViewHost !== frame) {
+                                webViewHost = frame
                             }
                         }
+                    )
 
-                        browserState.errorBanner?.let { err ->
-                            Surface(
-                                color = Color(0xE6161B22),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, Color(0xFFF85149).copy(alpha = 0.5f)),
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(12.dp)
-                                    .fillMaxWidth()
+                    if (activeUrl.isBlank() && !browserState.isLoading && !browserState.isAgentActive) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xFF090D12))
+                                .padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "Sandboxed Agent Browser",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFFF0F6FC)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Enter any https:// URL or localhost server above, or ask the agent to browse, click, type, or inspect visually.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF8B949E)
+                            )
+                        }
+                    }
+
+                    browserState.errorBanner?.let { err ->
+                        Surface(
+                            color = Color(0xE6161B22),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFFF85149).copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(12.dp)
+                                .fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                                Text(
+                                    text = err,
+                                    color = Color(0xFFFF7B72),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "Dismiss",
+                                    color = Color(0xFF8B949E),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier
+                                        .padding(start = 10.dp)
+                                        .clickable { viewModel.clearErrorBanner() }
+                                )
+                                if (activeUrl.isNotBlank()) {
                                     Text(
-                                        text = err,
-                                        color = Color(0xFFFF7B72),
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "Dismiss",
-                                        color = Color(0xFF8B949E),
+                                        text = "Retry",
+                                        color = Color(0xFF58A6FF),
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp,
                                         modifier = Modifier
-                                            .padding(start = 10.dp)
-                                            .clickable { viewModel.clearErrorBanner() }
+                                            .padding(start = 12.dp)
+                                            .clickable {
+                                                viewModel.clearErrorBanner()
+                                                viewModel.reload()
+                                            }
                                     )
-                                    if (activeUrl.isNotBlank()) {
-                                        Text(
-                                            text = "Retry",
-                                            color = Color(0xFF58A6FF),
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier
-                                                .padding(start = 12.dp)
-                                                .clickable {
-                                                    viewModel.clearErrorBanner()
-                                                    viewModel.reload()
-                                                }
-                                        )
-                                    }
                                 }
                             }
                         }
