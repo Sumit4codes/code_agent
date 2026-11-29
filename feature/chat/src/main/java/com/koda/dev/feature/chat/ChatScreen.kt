@@ -729,55 +729,7 @@ fun ChatScreen(
                         inputBarHeightPx = coords.size.height.toFloat()
                     }
             ) {
-                if (state.browserState.isAgentActive) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xE6132238),
-                        border = BorderStroke(1.dp, Color(0xFF58A6FF).copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .fillMaxWidth()
-                            .springPressClickable {
-                                webPreviewInitialUrl = null
-                                showWebPreviewSheet = true
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Public,
-                                    contentDescription = null,
-                                    tint = Color(0xFF58A6FF),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = state.browserState.lastAgentAction ?: "Agent controlling sandboxed browser...",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFF0F6FC),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                text = "Watch",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF79C0FF),
-                                modifier = Modifier.padding(start = 10.dp)
-                            )
-                        }
-                    }
-                }
-                if (state.activeBackgroundTasks.isNotEmpty()) {
+                if (state.activeBackgroundTasks.isNotEmpty() || state.browserState.isAgentActive) {
                     ActiveTasksStrip(
                         tasks = state.activeBackgroundTasks,
                         onKillTask = { viewModel.killBackgroundTask(it) },
@@ -785,6 +737,12 @@ fun ChatScreen(
                         onGetTaskDetails = { taskId -> viewModel.getTaskStatus(taskId) },
                         onOpenPreview = { url ->
                             webPreviewInitialUrl = url
+                            showWebPreviewSheet = true
+                        },
+                        browserActive = state.browserState.isAgentActive,
+                        browserActionLabel = state.browserState.lastAgentAction,
+                        onWatchBrowser = {
+                            webPreviewInitialUrl = null
                             showWebPreviewSheet = true
                         }
                     )

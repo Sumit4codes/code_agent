@@ -96,47 +96,40 @@ fun PendingChangesBanner(
                 .background(GlassDesign.internalGlassSheen())
         )
 
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Header row
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            // Compact single-row header with inline quick actions
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { expanded = !expanded }
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Difference,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp),
-                            tint = Color(0xFFD29922)
-                        )
-                    }
-
-                    Column {
-                        Text(
-                            text = "${changes.size} Pending Change${if (changes.size != 1) "s" else ""}",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF0F6FC)
-                        )
-                        Text(
-                            text = if (expanded) "Tap to collapse" else "Tap to inspect files",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF8B949E)
-                        )
-                    }
+                            .background(Color(0xFFD29922))
+                    )
+                    Text(
+                        text = "${changes.size} pending change${if (changes.size != 1) "s" else ""}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFFF0F6FC),
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        modifier = Modifier.size(16.dp),
+                        tint = Color(0xFF8B949E)
+                    )
                 }
 
                 Row(
@@ -151,7 +144,7 @@ fun PendingChangesBanner(
                                 .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
                                 .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), reviewBtnShape)
                                 .springPressClickable(onClick = onReviewDiffs)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -161,46 +154,40 @@ fun PendingChangesBanner(
                             )
                         }
                     }
-                    Icon(
-                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = Color(0xFF8B949E)
-                    )
-                }
-            }
 
-            // Quick Actions Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val btnShape = RoundedCornerShape(10.dp)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(btnShape)
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF238636), Color(0xFF2EA043))))
-                        .border(1.dp, GlassDesign.liquidGlassBorder(0.70f, 0.35f), btnShape)
-                        .springPressClickable(onClick = onApproveAll),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Apply All", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                }
+                    val applyShape = RoundedCornerShape(8.dp)
+                    Box(
+                        modifier = Modifier
+                            .clip(applyShape)
+                            .background(Brush.horizontalGradient(listOf(Color(0xFF238636), Color(0xFF2EA043))))
+                            .border(0.75.dp, GlassDesign.liquidGlassBorder(0.65f, 0.30f), applyShape)
+                            .springPressClickable(onClick = onApproveAll)
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Apply",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
+                    }
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(btnShape)
-                        .background(Color(0x22F85149))
-                        .border(0.75.dp, Color(0x44F85149), btnShape)
-                        .springPressClickable(onClick = onRejectAll),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Reject All", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFFFF7B72))
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x22F85149))
+                            .border(0.75.dp, Color(0x44F85149), RoundedCornerShape(8.dp))
+                            .springPressClickable(onClick = onRejectAll),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Reject All",
+                            tint = Color(0xFFFF7B72),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
 

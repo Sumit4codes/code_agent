@@ -73,9 +73,12 @@ fun ActiveTasksStrip(
     onSendInput: ((String, String) -> Unit)? = null,
     onGetTaskDetails: ((String) -> TaskStatusInfo?)? = null,
     onOpenPreview: ((String) -> Unit)? = null,
+    browserActive: Boolean = false,
+    browserActionLabel: String? = null,
+    onWatchBrowser: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    if (tasks.isEmpty()) return
+    if (tasks.isEmpty() && !browserActive) return
 
     var selectedTask by remember { mutableStateOf<TaskSummary?>(null) }
     val hasStalled = remember(tasks) { tasks.any { it.isStalled } }
@@ -99,74 +102,150 @@ fun ActiveTasksStrip(
                 shape = stripShape
             )
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // Header Row
+        if (tasks.isEmpty() && browserActive) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .springPressClickable { onWatchBrowser?.invoke() }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Terminal,
+                        imageVector = Icons.Default.Public,
                         contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = Color(0xFF58A6FF),
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "BACKGROUND TASKS (${tasks.size}/5)",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = browserActionLabel ?: "Agent controlling sandboxed browser...",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFF0F6FC),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                if (hasStalled) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(4.dp)
+                Text(
+                    text = "Watch",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF79C0FF),
+                    modifier = Modifier.padding(start = 10.dp)
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Header Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Icon(
+                            imageVector = Icons.Default.Terminal,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "BACKGROUND TASKS (${tasks.size}/5)",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    if (hasStalled) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = null,
-                                modifier = Modifier.size(11.dp),
-                                tint = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Text(
-                                text = "STALLED TASK DETECTED",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(11.dp),
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = "STALLED TASK DETECTED",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // Chips list
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(vertical = 2.dp)
-            ) {
-                items(tasks, key = { it.taskId }) { task ->
-                    TaskChip(
-                        task = task,
-                        onClick = { selectedTask = task },
-                        onKill = { onKillTask(task.taskId) },
-                        onOpenPreview = onOpenPreview
-                    )
+                // Chips list (live browser chip + active background tasks in one horizontal row)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp)
+                ) {
+                    if (browserActive && onWatchBrowser != null) {
+                        item(key = "live_browser_chip") {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xE6132238))
+                                    .border(0.75.dp, Color(0xFF58A6FF).copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .springPressClickable { onWatchBrowser() }
+                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Public,
+                                        contentDescription = null,
+                                        tint = Color(0xFF58A6FF),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = browserActionLabel?.take(22) ?: "Browser",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFFF0F6FC),
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "Watch",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF79C0FF)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(tasks, key = { it.taskId }) { task ->
+                        TaskChip(
+                            task = task,
+                            onClick = { selectedTask = task },
+                            onKill = { onKillTask(task.taskId) },
+                            onOpenPreview = onOpenPreview
+                        )
+                    }
                 }
             }
         }

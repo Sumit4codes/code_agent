@@ -189,36 +189,34 @@ fun ProjectsScreen(
                             )
                         }
 
-                        // Storage status badge
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.05f))
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.08f),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .clickable {
-                                    if (!hasPermission) {
-                                        requestFullStoragePermission(context)
-                                    }
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Box(
+                        // Only surface actionable warning badge when full storage permission is missing
+                        if (!hasPermission) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (hasPermission) Color(0xFF238636) else Color(0xFFD29922))
-                            )
-                            Text(
-                                text = if (hasPermission) "Storage Active" else "Grant Storage",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = if (hasPermission) Color(0xFF3FB950) else Color(0xFFE3B341)
-                            )
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.05f))
+                                    .border(
+                                        width = 0.75.dp,
+                                        brush = GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.08f),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { requestFullStoragePermission(context) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFD29922))
+                                )
+                                Text(
+                                    text = "Grant Storage",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = Color(0xFFE3B341)
+                                )
+                            }
                         }
                     }
                 }
