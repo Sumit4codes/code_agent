@@ -7,6 +7,11 @@ enum class BrowserSandboxMode {
     LOOPBACK_ONLY
 }
 
+enum class BrowserUserAgentMode {
+    MOBILE_CLEAN,
+    DESKTOP
+}
+
 enum class BrowserConsoleLevel {
     LOG,
     WARNING,
@@ -29,6 +34,7 @@ data class BrowserSessionState(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val sandboxMode: BrowserSandboxMode = BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK,
+    val userAgentMode: BrowserUserAgentMode = BrowserUserAgentMode.MOBILE_CLEAN,
     val isAgentActive: Boolean = false,
     val lastAgentAction: String? = null,
     val consoleLogs: List<BrowserConsoleEntry> = emptyList(),
@@ -46,11 +52,15 @@ data class BrowserNavigateResult(
 data class BrowserDomElement(
     val ref: String,
     val tag: String,
+    val role: String = "",
     val type: String = "",
     val label: String = "",
     val value: String = "",
     val href: String = "",
-    val disabled: Boolean = false
+    val disabled: Boolean = false,
+    val inViewport: Boolean = true,
+    val normX: Int = -1,
+    val normY: Int = -1
 )
 
 data class BrowserSnapshotResult(
@@ -61,6 +71,8 @@ data class BrowserSnapshotResult(
     val interactiveElements: List<BrowserDomElement> = emptyList(),
     val rawHtmlExcerpt: String? = null,
     val consoleErrors: List<String> = emptyList(),
+    val hasAuthOrCaptchaChallenge: Boolean = false,
+    val challengeReason: String = "",
     val message: String = ""
 )
 
@@ -88,6 +100,7 @@ interface AgentBrowserController {
     val state: StateFlow<BrowserSessionState>
 
     fun setSandboxMode(mode: BrowserSandboxMode)
+    fun setUserAgentMode(mode: BrowserUserAgentMode)
     fun clearConsoleLogs()
     fun clearErrorBanner()
     fun setViewportSizePx(widthPx: Int, heightPx: Int)
@@ -102,7 +115,12 @@ interface AgentBrowserController {
         ref: String? = null,
         selector: String? = null,
         text: String? = null,
-        direction: String? = null
+        direction: String? = null,
+        key: String? = null,
+        x: Int? = null,
+        y: Int? = null,
+        submit: Boolean = false,
+        waitMs: Long? = null
     ): BrowserActionResult
 
     suspend fun captureScreenshot(): BrowserScreenshotResult

@@ -5,6 +5,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -17,6 +23,8 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -31,12 +39,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -59,9 +69,27 @@ class SandboxedWebViewBrowser @Inject constructor(
     private var activeLoadDeferred: CompletableDeferred<Unit>? = null
     private var viewportWidthPx: Int = DEFAULT_VIEWPORT_WIDTH_PX
     private var viewportHeightPx: Int = DEFAULT_VIEWPORT_HEIGHT_PX
+    private val cleanMobileUserAgent: String by lazy {
+        runCatching {
+            WebSettings.getDefaultUserAgent(context)
+                .replace("; wv)", ")")
+                .replace("; wv", "")
+        }.getOrElse { FALLBACK_MOBILE_USER_AGENT }
+    }
 
     override fun setSandboxMode(mode: BrowserSandboxMode) {
         _state.update { it.copy(sandboxMode = mode) }
+    }
+
+    override fun setUserAgentMode(mode: BrowserUserAgentMode) {
+        _state.update { it.copy(userAgentMode = mode) }
+        Handler(Looper.getMainLooper()).post {
+            val wv = webView ?: return@post
+            applyUserAgentSettings(wv, mode)
+            if (!wv.url.isNullOrBlank() && wv.url != "about:blank") {
+                wv.reload()
+            }
+        }
     }
 
     override fun clearConsoleLogs() {
@@ -143,8 +171,8 @@ class SandboxedWebViewBrowser @Inject constructor(
                 deferred.await()
             }
             activeLoadDeferred = null
-            // Brief settle for SPA JS hydration / initial fetches
-            delay(350)
+            // Wait for SPA React/Polymer DOM settling rather than blind fixed sleep
+            waitForDomSettle(maxWaitMs = DEFAULT_SETTLE_MAX_MS)
 
             val snapState = withContext(Dispatchers.Main) {
                 val wv = webView
@@ -235,10 +263,16 @@ class SandboxedWebViewBrowser @Inject constructor(
         ref: String?,
         selector: String?,
         text: String?,
-        direction: String?
+        direction: String?,
+        key: String?,
+        x: Int?,
+        y: Int?,
+        submit: Boolean,
+        waitMs: Long?
     ): BrowserActionResult = opMutex.withLock {
         val cleanAction = action.lowercase().trim()
-        _state.update { it.copy(isAgentActive = true, lastAgentAction = "Browser $cleanAction ${ref ?: selector ?: direction.orEmpty()}".trim()) }
+        val labelSuffix = ref ?: selector ?: key ?: direction ?: x?.let { "($it,$y)" }.orEmpty()
+        _state.update { it.copy(isAgentActive = true, lastAgentAction = "Browser $cleanAction $labelSuffix".trim()) }
         try {
             if (cleanAction == "back" || cleanAction == "forward" || cleanAction == "reload") {
                 val moved = when (cleanAction) {
@@ -246,15 +280,111 @@ class SandboxedWebViewBrowser @Inject constructor(
                     "forward" -> goForward()
                     else -> reload()
                 }
-                delay(400)
+                if (moved) {
+                    waitForDomSettle(maxWaitMs = DEFAULT_SETTLE_MAX_MS)
+                }
                 val info = withContext(Dispatchers.Main) {
                     Pair(webView?.url.orEmpty(), webView?.title.orEmpty())
                 }
+                _state.update { it.copy(currentUrl = info.first.ifBlank { it.currentUrl }, pageTitle = info.second.ifBlank { it.pageTitle }) }
                 return@withLock BrowserActionResult(
                     success = moved,
                     finalUrl = info.first,
                     title = info.second,
                     actionSummary = if (moved) "Executed $cleanAction" else "Cannot $cleanAction right now",
+                    consoleErrors = recentErrors()
+                )
+            }
+
+            if (cleanAction == "wait") {
+                val targetDelay = (waitMs ?: 1_500L).coerceIn(100L, MAX_EXPLICIT_WAIT_MS)
+                delay(targetDelay)
+                waitForDomSettle(maxWaitMs = 2_000L)
+                val info = withContext(Dispatchers.Main) {
+                    Pair(webView?.url.orEmpty(), webView?.title.orEmpty())
+                }
+                _state.update { it.copy(currentUrl = info.first.ifBlank { it.currentUrl }, pageTitle = info.second.ifBlank { it.pageTitle }) }
+                return@withLock BrowserActionResult(
+                    success = true,
+                    finalUrl = info.first,
+                    title = info.second,
+                    actionSummary = "Waited ${targetDelay}ms and settled DOM",
+                    consoleErrors = recentErrors()
+                )
+            }
+
+            if (cleanAction == "press_key") {
+                val rawKey = key ?: text ?: return@withLock BrowserActionResult(
+                    success = false,
+                    finalUrl = _state.value.currentUrl,
+                    title = _state.value.pageTitle,
+                    actionSummary = "",
+                    consoleErrors = recentErrors(),
+                    message = "Missing 'key' parameter for press_key action."
+                )
+                val dispatched = dispatchNativeKey(rawKey)
+                if (!dispatched) {
+                    return@withLock BrowserActionResult(
+                        success = false,
+                        finalUrl = _state.value.currentUrl,
+                        title = _state.value.pageTitle,
+                        actionSummary = "",
+                        consoleErrors = recentErrors(),
+                        message = "Unsupported key '$rawKey'. Supported: Enter, Escape, Tab, Backspace, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Space."
+                    )
+                }
+                waitForDomSettle(maxWaitMs = DEFAULT_SETTLE_MAX_MS)
+                activeLoadDeferred?.let { deferred ->
+                    withTimeoutOrNull(4_000) { deferred.await() }
+                }
+                val info = withContext(Dispatchers.Main) {
+                    Pair(webView?.url.orEmpty(), webView?.title.orEmpty())
+                }
+                _state.update { it.copy(currentUrl = info.first.ifBlank { it.currentUrl }, pageTitle = info.second.ifBlank { it.pageTitle }) }
+                return@withLock BrowserActionResult(
+                    success = true,
+                    finalUrl = info.first,
+                    title = info.second,
+                    actionSummary = "Pressed key '$rawKey'",
+                    consoleErrors = recentErrors()
+                )
+            }
+
+            if (cleanAction == "tap_at") {
+                if (x == null || y == null) {
+                    return@withLock BrowserActionResult(
+                        success = false,
+                        finalUrl = _state.value.currentUrl,
+                        title = _state.value.pageTitle,
+                        actionSummary = "",
+                        consoleErrors = recentErrors(),
+                        message = "Missing normalized viewport coordinates 'x' and 'y' (0..1000) for tap_at."
+                    )
+                }
+                val tapped = dispatchNativeTap(x, y)
+                if (!tapped) {
+                    return@withLock BrowserActionResult(
+                        success = false,
+                        finalUrl = _state.value.currentUrl,
+                        title = _state.value.pageTitle,
+                        actionSummary = "",
+                        consoleErrors = recentErrors(),
+                        message = "No page loaded. Call browser_navigate first."
+                    )
+                }
+                waitForDomSettle(maxWaitMs = DEFAULT_SETTLE_MAX_MS)
+                activeLoadDeferred?.let { deferred ->
+                    withTimeoutOrNull(4_000) { deferred.await() }
+                }
+                val info = withContext(Dispatchers.Main) {
+                    Pair(webView?.url.orEmpty(), webView?.title.orEmpty())
+                }
+                _state.update { it.copy(currentUrl = info.first.ifBlank { it.currentUrl }, pageTitle = info.second.ifBlank { it.pageTitle }) }
+                return@withLock BrowserActionResult(
+                    success = true,
+                    finalUrl = info.first,
+                    title = info.second,
+                    actionSummary = "Tapped viewport coordinates @($x,$y)",
                     consoleErrors = recentErrors()
                 )
             }
@@ -275,13 +405,29 @@ class SandboxedWebViewBrowser @Inject constructor(
                 message = "No page loaded. Call browser_navigate first."
             )
 
-            // Wait briefly for SPA state updates or triggered route navigation
-            delay(350)
+            var parsed = parseActResponse(rawResult)
+            if (parsed.success && cleanAction == "type" && submit) {
+                delay(60)
+                if (dispatchNativeKey("Enter")) {
+                    parsed = parsed.copy(actionSummary = "${parsed.actionSummary} + Enter")
+                }
+            }
+
+            waitForDomSettle(maxWaitMs = DEFAULT_SETTLE_MAX_MS)
             activeLoadDeferred?.let { deferred ->
                 withTimeoutOrNull(4_000) { deferred.await() }
             }
 
-            parseActResponse(rawResult)
+            val latestInfo = withContext(Dispatchers.Main) {
+                Pair(webView?.url.orEmpty(), webView?.title.orEmpty())
+            }
+            if (latestInfo.first.isNotBlank()) {
+                _state.update { it.copy(currentUrl = latestInfo.first, pageTitle = latestInfo.second.ifBlank { it.pageTitle }) }
+                if (parsed.success) {
+                    parsed = parsed.copy(finalUrl = latestInfo.first, title = latestInfo.second.ifBlank { parsed.title })
+                }
+            }
+            parsed
         } finally {
             _state.update { it.copy(isAgentActive = false) }
         }
@@ -361,7 +507,10 @@ class SandboxedWebViewBrowser @Inject constructor(
                 wv.loadUrl("about:blank")
             }
             _state.update { current ->
-                BrowserSessionState(sandboxMode = current.sandboxMode)
+                BrowserSessionState(
+                    sandboxMode = current.sandboxMode,
+                    userAgentMode = current.userAgentMode
+                )
             }
             true
         }
@@ -374,6 +523,9 @@ class SandboxedWebViewBrowser @Inject constructor(
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                databaseEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                setSupportMultipleWindows(true)
                 allowFileAccess = false
                 allowContentAccess = false
                 @Suppress("DEPRECATION")
@@ -388,6 +540,8 @@ class SandboxedWebViewBrowser @Inject constructor(
                 builtInZoomControls = true
                 displayZoomControls = false
             }
+            applyUserAgentSettings(this, _state.value.userAgentMode)
+            configureWebViewCompatBridge(this)
 
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -401,6 +555,38 @@ class SandboxedWebViewBrowser @Inject constructor(
                             canGoForward = view?.canGoForward() == true
                         )
                     }
+                }
+
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?
+                ): Boolean {
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    val popupShim = WebView(context)
+                    popupShim.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            shimView: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean {
+                            val popupUrl = request?.url?.toString()
+                            if (!popupUrl.isNullOrBlank()) {
+                                when (val res = BrowserSecurityPolicy.validateNavigationUrl(popupUrl, _state.value.sandboxMode)) {
+                                    is BrowserSecurityPolicy.UrlCheckResult.Allowed -> view?.loadUrl(res.normalizedUrl)
+                                    is BrowserSecurityPolicy.UrlCheckResult.Blocked -> {
+                                        appendConsole(BrowserConsoleLevel.ERROR, res.reason, popupUrl, 0)
+                                        _state.update { it.copy(errorBanner = res.reason) }
+                                    }
+                                }
+                            }
+                            popupShim.destroy()
+                            return true
+                        }
+                    }
+                    transport.webView = popupShim
+                    resultMsg.sendToTarget()
+                    return true
                 }
 
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
@@ -474,6 +660,7 @@ class SandboxedWebViewBrowser @Inject constructor(
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    view?.evaluateJavascript(DomSnapshotScript.DOCUMENT_START_SPA_HOOK_JS, null)
                     _state.update {
                         it.copy(
                             currentUrl = url ?: it.currentUrl,
@@ -521,6 +708,139 @@ class SandboxedWebViewBrowser @Inject constructor(
         }
         webView = wv
         return wv
+    }
+
+    private fun applyUserAgentSettings(wv: WebView, mode: BrowserUserAgentMode) {
+        wv.settings.apply {
+            userAgentString = when (mode) {
+                BrowserUserAgentMode.MOBILE_CLEAN -> cleanMobileUserAgent
+                BrowserUserAgentMode.DESKTOP -> DESKTOP_USER_AGENT
+            }
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+    }
+
+    private fun configureWebViewCompatBridge(wv: WebView) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            runCatching {
+                WebViewCompat.addWebMessageListener(
+                    wv,
+                    "kodaBrowserBridge",
+                    setOf("*")
+                ) { _, message, _, isMainFrame, _ ->
+                    if (!isMainFrame) return@addWebMessageListener
+                    val payload = message.data ?: return@addWebMessageListener
+                    runCatching {
+                        val obj = jsonParser.parseToJsonElement(payload).jsonObject
+                        if (obj["type"]?.jsonPrimitive?.content == "koda_spa_nav") {
+                            val newUrl = obj["url"]?.jsonPrimitive?.content.orEmpty()
+                            val newTitle = obj["title"]?.jsonPrimitive?.content.orEmpty()
+                            if (newUrl.isNotBlank()) {
+                                _state.update { cur ->
+                                    cur.copy(
+                                        currentUrl = newUrl,
+                                        pageTitle = newTitle.ifBlank { cur.pageTitle }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(
+                    wv,
+                    DomSnapshotScript.DOCUMENT_START_SPA_HOOK_JS,
+                    setOf("*")
+                )
+            }
+        }
+    }
+
+    private suspend fun waitForDomSettle(maxWaitMs: Long = DEFAULT_SETTLE_MAX_MS) {
+        val token = UUID.randomUUID().toString()
+        val started = withContext(Dispatchers.Main) {
+            val wv = webView ?: return@withContext false
+            if (wv.url.isNullOrBlank() || wv.url == "about:blank") return@withContext false
+            evaluateJsMain(wv, DomSnapshotScript.buildStartSettleObserverJs(token, quietMs = 300L, maxWaitMs = maxWaitMs))
+            true
+        }
+        if (!started) {
+            delay(200)
+            return
+        }
+        val deadline = SystemClock.uptimeMillis() + maxWaitMs + 150L
+        while (SystemClock.uptimeMillis() < deadline) {
+            delay(100)
+            val status = withContext(Dispatchers.Main) {
+                val wv = webView ?: return@withContext "\"done\""
+                evaluateJsMain(wv, DomSnapshotScript.buildPollSettleJs(token))
+            }.trim().trim('"')
+            if (status == "done" || status == "err") break
+        }
+    }
+
+    private suspend fun dispatchNativeKey(keyName: String): Boolean {
+        val keyCode = when (keyName.lowercase().trim()) {
+            "enter", "return" -> KeyEvent.KEYCODE_ENTER
+            "escape", "esc" -> KeyEvent.KEYCODE_ESCAPE
+            "tab" -> KeyEvent.KEYCODE_TAB
+            "backspace", "delete", "del" -> KeyEvent.KEYCODE_DEL
+            "arrowdown", "down" -> KeyEvent.KEYCODE_DPAD_DOWN
+            "arrowup", "up" -> KeyEvent.KEYCODE_DPAD_UP
+            "arrowleft", "left" -> KeyEvent.KEYCODE_DPAD_LEFT
+            "arrowright", "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+            "space", " " -> KeyEvent.KEYCODE_SPACE
+            else -> return false
+        }
+        return withContext(Dispatchers.Main) {
+            val wv = webView ?: return@withContext false
+            if (!wv.hasFocus()) wv.requestFocus()
+            val downTime = SystemClock.uptimeMillis()
+            val down = KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0)
+            val up = KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0)
+            wv.dispatchKeyEvent(down)
+            wv.dispatchKeyEvent(up)
+            true
+        }
+    }
+
+    private suspend fun dispatchNativeTap(normX: Int, normY: Int): Boolean {
+        val downResult = withContext(Dispatchers.Main) {
+            val wv = ensureWebViewMain()
+            if (wv.url.isNullOrBlank() || wv.url == "about:blank") {
+                return@withContext null
+            }
+            layoutOffscreenIfDetached(wv)
+            val w = wv.width.coerceAtLeast(viewportWidthPx).coerceAtLeast(360)
+            val h = wv.height.coerceAtLeast(viewportHeightPx).coerceAtLeast(640)
+            val px = (normX.coerceIn(1, 999) / 1000f) * w
+            val py = (normY.coerceIn(1, 999) / 1000f) * h
+            val downTime = SystemClock.uptimeMillis()
+            val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, px, py, 0)
+            wv.dispatchTouchEvent(downEvent)
+            downEvent.recycle()
+            Triple(downTime, px, py)
+        } ?: return false
+
+        delay(55)
+        withContext(Dispatchers.Main) {
+            val wv = webView ?: return@withContext
+            val upEvent = MotionEvent.obtain(
+                downResult.first,
+                SystemClock.uptimeMillis(),
+                MotionEvent.ACTION_UP,
+                downResult.second,
+                downResult.third,
+                0
+            )
+            wv.dispatchTouchEvent(upEvent)
+            upEvent.recycle()
+        }
+        return true
     }
 
     private fun layoutOffscreenIfDetached(wv: WebView) {
@@ -584,17 +904,22 @@ class SandboxedWebViewBrowser @Inject constructor(
         val html = obj["html"]?.let { el ->
             (el as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
         }
+        val challengeReason = obj["challenge"]?.jsonPrimitive?.content.orEmpty()
         val elements = obj["elements"]?.jsonArray?.mapNotNull { item ->
             val el = item.jsonObject
             val ref = el["ref"]?.jsonPrimitive?.content ?: return@mapNotNull null
             BrowserDomElement(
                 ref = ref,
                 tag = el["tag"]?.jsonPrimitive?.content.orEmpty(),
+                role = el["role"]?.jsonPrimitive?.content.orEmpty(),
                 type = el["type"]?.jsonPrimitive?.content.orEmpty(),
                 label = el["label"]?.jsonPrimitive?.content.orEmpty(),
                 value = el["value"]?.jsonPrimitive?.content.orEmpty(),
                 href = el["href"]?.jsonPrimitive?.content.orEmpty(),
-                disabled = el["disabled"]?.jsonPrimitive?.booleanOrNull == true
+                disabled = el["disabled"]?.jsonPrimitive?.booleanOrNull == true,
+                inViewport = el["inViewport"]?.jsonPrimitive?.booleanOrNull != false,
+                normX = el["normX"]?.jsonPrimitive?.intOrNull ?: -1,
+                normY = el["normY"]?.jsonPrimitive?.intOrNull ?: -1
             )
         } ?: emptyList()
 
@@ -606,7 +931,9 @@ class SandboxedWebViewBrowser @Inject constructor(
             visibleText = text,
             interactiveElements = elements,
             rawHtmlExcerpt = html,
-            consoleErrors = recentErrors()
+            consoleErrors = recentErrors(),
+            hasAuthOrCaptchaChallenge = challengeReason.isNotBlank(),
+            challengeReason = challengeReason
         )
     }
 
@@ -688,9 +1015,15 @@ class SandboxedWebViewBrowser @Inject constructor(
     companion object {
         private const val MAX_CONSOLE_LOGS = 200
         private const val PAGE_LOAD_TIMEOUT_MS = 15_000L
+        private const val DEFAULT_SETTLE_MAX_MS = 3_500L
+        private const val MAX_EXPLICIT_WAIT_MS = 10_000L
         private const val DEFAULT_VIEWPORT_WIDTH_PX = 1080
         private const val DEFAULT_VIEWPORT_HEIGHT_PX = 1920
         private const val MAX_SCREENSHOT_DIMENSION_PX = 1024
+        private const val FALLBACK_MOBILE_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        private const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private val jsonParser = Json {
             ignoreUnknownKeys = true
             isLenient = true

@@ -29,6 +29,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.commons.compress)
+    implementation(libs.androidx.webkit)
     api(libs.termux.terminal.view)
     api(libs.termux.terminal.emulator)
     implementation(libs.hilt.android)
