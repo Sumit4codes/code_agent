@@ -141,6 +141,7 @@ class TermuxSessionManager @Inject constructor(
                     "GIT_CONFIG_PARAMETERS='core.createObject=rename' 'core.filemode=false' 'core.symlinks=false' 'safe.directory=*'",
                     "GIT_OPTIONAL_LOCKS=0"
                 )
+                appendFallbackCaEnv(envList, rootfsDir = ubuntuDir, homeDirOnHost = File(ubuntuDir, "root"))
 
                 if (nativeDir != null) {
                     envList.add("PROOT_LOADER=${File(nativeDir, "libproot.so").absolutePath}")
@@ -254,6 +255,7 @@ class TermuxSessionManager @Inject constructor(
                     "GIT_CONFIG_PARAMETERS='core.createObject=rename' 'core.filemode=false' 'core.symlinks=false' 'safe.directory=*'",
                     "GIT_OPTIONAL_LOCKS=0"
                 )
+                appendFallbackCaEnv(envList, rootfsDir = alpineDir, homeDirOnHost = publicDir)
 
                 if (nativeDir != null) {
                     envList.add("PROOT_LOADER=${File(nativeDir, "libproot.so").absolutePath}")
@@ -321,5 +323,19 @@ class TermuxSessionManager @Inject constructor(
             2000,
             client
         )
+    }
+
+    private fun appendFallbackCaEnv(
+        envList: MutableList<String>,
+        rootfsDir: File,
+        homeDirOnHost: File
+    ) {
+        val sysCa = File(rootfsDir, "etc/ssl/certs/ca-certificates.crt")
+        val kodaCa = File(homeDirOnHost, GitEnvironmentManager.CA_BUNDLE_FILENAME)
+        if ((!sysCa.exists() || sysCa.length() == 0L) && kodaCa.exists()) {
+            val containerCa = "/root/${GitEnvironmentManager.CA_BUNDLE_FILENAME}"
+            envList.add("SSL_CERT_FILE=$containerCa")
+            envList.add("GIT_SSL_CAINFO=$containerCa")
+        }
     }
 }

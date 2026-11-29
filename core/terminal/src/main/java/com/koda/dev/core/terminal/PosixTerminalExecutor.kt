@@ -218,6 +218,7 @@ class PosixTerminalExecutor(
                 • Shell: /bin/bash
                 • Install tools:
                     apt update
+                    apt install -y git openssh-client ca-certificates (Git, SSH & TLS certs)
                     apt install -y build-essential       (GCC, G++, Make, C/C++ compiler)
                     apt install -y python3 python3-pip   (Python 3 + pip)
                     apt install -y openjdk-21-jdk-headless (Java 21 JDK for builds)
@@ -445,6 +446,7 @@ class PosixTerminalExecutor(
         env["PYTHONUNBUFFERED"] = "1"
         env["GIT_CONFIG_PARAMETERS"] = "'core.createObject=rename' 'core.filemode=false' 'core.symlinks=false' 'safe.directory=*'"
         env["GIT_OPTIONAL_LOCKS"] = "0"
+        applyContainerCaEnv(env, rootfsDir = ubuntuDir, homeDirOnHost = File(ubuntuDir, "root"))
 
         return pb
     }
@@ -616,6 +618,7 @@ class PosixTerminalExecutor(
         env["PYTHONUNBUFFERED"] = "1"
         env["GIT_CONFIG_PARAMETERS"] = "'core.createObject=rename' 'core.filemode=false' 'core.symlinks=false' 'safe.directory=*'"
         env["GIT_OPTIONAL_LOCKS"] = "0"
+        applyContainerCaEnv(env, rootfsDir = alpineDir, homeDirOnHost = publicDir)
 
         return pb
     }
@@ -640,13 +643,33 @@ class PosixTerminalExecutor(
         env["GIT_OPTIONAL_LOCKS"] = "0"
         env["LC_ALL"] = "C.UTF-8"
         if (context != null) {
-            val hostGitCfg = File(File(context.filesDir, "git_home"), ".gitconfig")
+            val hostGitHome = File(context.filesDir, "git_home")
+            val hostGitCfg = File(hostGitHome, ".gitconfig")
             if (hostGitCfg.exists()) {
                 env["GIT_CONFIG_GLOBAL"] = hostGitCfg.absolutePath
+            }
+            val hostCa = File(hostGitHome, GitEnvironmentManager.CA_BUNDLE_FILENAME)
+            if (hostCa.exists()) {
+                env["SSL_CERT_FILE"] = hostCa.absolutePath
+                env["GIT_SSL_CAINFO"] = hostCa.absolutePath
             }
         }
 
         return pb
+    }
+
+    private fun applyContainerCaEnv(
+        env: MutableMap<String, String>,
+        rootfsDir: File,
+        homeDirOnHost: File
+    ) {
+        val sysCa = File(rootfsDir, "etc/ssl/certs/ca-certificates.crt")
+        val kodaCa = File(homeDirOnHost, GitEnvironmentManager.CA_BUNDLE_FILENAME)
+        if ((!sysCa.exists() || sysCa.length() == 0L) && kodaCa.exists()) {
+            val containerCa = "/root/${GitEnvironmentManager.CA_BUNDLE_FILENAME}"
+            env["SSL_CERT_FILE"] = containerCa
+            env["GIT_SSL_CAINFO"] = containerCa
+        }
     }
 
     private suspend fun executeAlpineProcess(

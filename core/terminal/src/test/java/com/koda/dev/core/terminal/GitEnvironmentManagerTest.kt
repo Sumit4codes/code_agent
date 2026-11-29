@@ -1,5 +1,7 @@
 package com.koda.dev.core.terminal
 
+import android.net.Uri
+import com.koda.dev.core.files.ProjectFileSystem
 import com.koda.dev.core.model.GitCredentialEntry
 import com.koda.dev.core.model.GitGlobalConfig
 import kotlinx.coroutines.test.runTest
@@ -152,4 +154,175 @@ class GitEnvironmentManagerTest {
         assertEquals("", afterClear.localUserName)
         assertEquals("", afterClear.localUserEmail)
     }
+
+    @Test
+    fun syncGlobalEnvironment_percentEncodesSpacesAndStripsHostUserInfo() {
+        manager.syncGlobalEnvironment(
+            config = GitGlobalConfig(),
+            credentials = listOf(
+                GitCredentialEntry(
+                    host = "alice@git.example.com ",
+                    username = "jane doe",
+                    token = "tok 1+2"
+                )
+            ),
+            sshKeyInfo = null,
+            sshPrivateKeyPem = null
+        )
+        val credsText = File(manager.hostGitHomeDir, ".git-credentials").readText().trim()
+        assertEquals("https://jane%20doe:tok%201%2B2@git.example.com", credsText)
+    }
+
+    @Test
+    fun syncGlobalEnvironment_exportsFallbackCaBundleWhenMissingAndSkipsWhenSystemBundleExists() {
+        val caDir = tempFolder.newFolder("android_cacerts")
+        File(caDir, "1234abcd.0").writeText(
+            """
+            Certificate:
+                Data: fake metadata
+            -----BEGIN CERTIFICATE-----
+            MIIBFAKECERTDATA==
+            -----END CERTIFICATE-----
+            """.trimIndent()
+        )
+        manager.systemCaCertDirs = listOf(caDir)
+        File(ubuntuDir, "root").mkdirs()
+
+        manager.syncGlobalEnvironment(
+            config = GitGlobalConfig(userName = "Jane", userEmail = "jane@example.com"),
+            credentials = emptyList(),
+            sshKeyInfo = null,
+            sshPrivateKeyPem = null
+        )
+
+        val ubuntuCa = File(ubuntuDir, "root/${GitEnvironmentManager.CA_BUNDLE_FILENAME}")
+        assertTrue(ubuntuCa.exists())
+        val caText = ubuntuCa.readText()
+        assertTrue(caText.contains("-----BEGIN CERTIFICATE-----"))
+        assertTrue(caText.contains("MIIBFAKECERTDATA=="))
+        assertFalse(caText.contains("fake metadata"))
+
+        val ubuntuCfg = File(ubuntuDir, "root/.gitconfig").readText()
+        assertTrue(ubuntuCfg.contains("sslCAInfo = /root/${GitEnvironmentManager.CA_BUNDLE_FILENAME}"))
+
+        // Once system ca-certificates.crt exists in Ubuntu, fallback bundle is removed
+        val sysCa = File(ubuntuDir, "etc/ssl/certs/ca-certificates.crt").apply {
+            parentFile?.mkdirs()
+            writeText("-----BEGIN CERTIFICATE-----\nSYSTEM\n-----END CERTIFICATE-----\n")
+        }
+        assertTrue(sysCa.exists())
+
+        manager.syncGlobalEnvironment(
+            config = GitGlobalConfig(userName = "Jane", userEmail = "jane@example.com"),
+            credentials = emptyList(),
+            sshKeyInfo = null,
+            sshPrivateKeyPem = null
+        )
+        assertFalse(ubuntuCa.exists())
+        assertFalse(File(ubuntuDir, "root/.gitconfig").readText().contains("sslCAInfo"))
+    }
+
+    @Test
+    fun convertHttpsRemoteToSsh_and_isSshClientAvailable() {
+        assertEquals(
+            "git@github.com:octo/repo.git",
+            GitEnvironmentManager.convertHttpsRemoteToSsh("https://github.com/octo/repo")
+        )
+        assertEquals(
+            "git@github.com:octo/repo.git",
+            GitEnvironmentManager.convertHttpsRemoteToSsh("https://user@github.com/octo/repo.git/")
+        )
+        assertEquals(
+            "ssh://git@git.corp.local:8443/team/app.git",
+            GitEnvironmentManager.convertHttpsRemoteToSsh("https://git.corp.local:8443/team/app")
+        )
+        assertEquals(
+            null,
+            GitEnvironmentManager.convertHttpsRemoteToSsh("git@github.com:octo/repo.git")
+        )
+
+        File(ubuntuDir, "bin").mkdirs()
+        File(ubuntuDir, "bin/bash").writeText("#!/bin/sh\n")
+        assertFalse(manager.isSshClientAvailable())
+
+        File(ubuntuDir, "usr/bin").mkdirs()
+        File(ubuntuDir, "usr/bin/ssh").writeText("#!/bin/sh\n")
+        assertTrue(manager.isSshClientAvailable())
+    }
+
+    @Test
+    fun installSshClient_runsPackageManagerForUbuntuAndAlpineAndHandlesFailures() = runTest {
+        // 1. Neither Ubuntu nor Alpine installed -> fails before executing
+        var invoked = false
+        val noLinuxMgr = GitEnvironmentManager(
+            filesRootDir = filesDir,
+            ubuntuDir = ubuntuDir,
+            alpineDir = alpineDir,
+            alpinePublicDir = alpinePublicDir,
+            terminalExecutor = FakeTerminalExecutor { _, _ ->
+                invoked = true
+                TerminalResult.Success("", 0)
+            }
+        )
+        val noLinuxResult = noLinuxMgr.installSshClient()
+        assertTrue(noLinuxResult.isFailure)
+        assertFalse(invoked)
+
+        // 2. Ubuntu installed -> runs apt-get install -y openssh-client
+        File(ubuntuDir, "bin").mkdirs()
+        File(ubuntuDir, "bin/bash").writeText("#!/bin/sh\n")
+        val ubuntuCommands = mutableListOf<String>()
+        val ubuntuMgr = GitEnvironmentManager(
+            filesRootDir = filesDir,
+            ubuntuDir = ubuntuDir,
+            alpineDir = alpineDir,
+            alpinePublicDir = alpinePublicDir,
+            terminalExecutor = FakeTerminalExecutor { cmd, onOutput ->
+                ubuntuCommands.add(cmd)
+                onOutput?.invoke("Setting up openssh-client...")
+                File(ubuntuDir, "usr/bin").mkdirs()
+                File(ubuntuDir, "usr/bin/ssh").writeText("#!/bin/sh\n")
+                TerminalResult.Success("Setting up openssh-client...", 0)
+            }
+        )
+        val ubuntuRes = ubuntuMgr.installSshClient()
+        assertTrue(ubuntuRes.isSuccess)
+        assertEquals(
+            "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-client",
+            ubuntuCommands.single()
+        )
+        assertTrue(ubuntuMgr.isSshClientAvailable())
+
+        // 3. Alpine installed -> runs apk add --no-cache openssh-client, propagates non-zero exit
+        val alpine2 = tempFolder.newFolder("alpine2").apply {
+            File(this, "bin").mkdirs()
+            File(this, "bin/sh").writeText("#!/bin/sh\n")
+        }
+        val ubuntuEmpty = tempFolder.newFolder("ubuntu_empty")
+        val alpineCommands = mutableListOf<String>()
+        val alpineFailMgr = GitEnvironmentManager(
+            filesRootDir = filesDir,
+            ubuntuDir = ubuntuEmpty,
+            alpineDir = alpine2,
+            alpinePublicDir = alpinePublicDir,
+            terminalExecutor = FakeTerminalExecutor { cmd, _ ->
+                alpineCommands.add(cmd)
+                TerminalResult.Success("ERROR: unable to select packages", 1)
+            }
+        )
+        val alpineFailRes = alpineFailMgr.installSshClient()
+        assertTrue(alpineFailRes.isFailure)
+        assertEquals("apk update && apk add --no-cache openssh-client", alpineCommands.single())
+        assertTrue(alpineFailRes.exceptionOrNull()?.message?.contains("unable to select packages") == true)
+    }
+}
+
+private class FakeTerminalExecutor(
+    private val handler: suspend (String, ((String) -> Unit)?) -> TerminalResult
+) : TerminalExecutor {
+    override var isEnabled: Boolean = true
+    override fun bind(fileSystem: ProjectFileSystem, rootUri: Uri?, localWorkDir: File?) = Unit
+    override fun unbind() = Unit
+    override suspend fun execute(command: String, onOutput: ((String) -> Unit)?): TerminalResult =
+        handler(command, onOutput)
 }

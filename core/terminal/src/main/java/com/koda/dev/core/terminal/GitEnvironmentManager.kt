@@ -6,10 +6,15 @@ import com.koda.dev.core.model.GitGlobalConfig
 import com.koda.dev.core.model.GitRepoStatus
 import com.koda.dev.core.model.GitSshKeyInfo
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.net.URLEncoder
+import java.security.KeyStore
+import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 /**
  * Synchronizes user-configured Git identity, HTTPS credentials, and SSH keys across
@@ -39,6 +44,11 @@ class GitEnvironmentManager(
         terminalExecutor = posixTerminalExecutor
     )
 
+    internal var systemCaCertDirs: List<File> = listOf(
+        File("/apex/com.android.conscrypt/cacerts"),
+        File("/system/etc/security/cacerts")
+    )
+
     val hostGitHomeDir: File
         get() = File(filesRootDir, "git_home")
 
@@ -53,16 +63,19 @@ class GitEnvironmentManager(
     ) {
         val validCreds = credentials.filter { it.host.isNotBlank() && it.token.isNotBlank() }
         val hasSshKey = sshKeyInfo != null && sshKeyInfo.publicKey.isNotBlank() && !sshPrivateKeyPem.isNullOrBlank()
+        val cachedCaBundle = lazy { collectSystemCaPemBundle() }
 
         // 1. Always sync host Git home (used by host shell fallback and tests)
         syncTargetHome(
             hostHomeDir = hostGitHomeDir,
             containerHomePath = hostGitHomeDir.absolutePath,
+            rootfsDir = null,
             config = config,
             credentials = validCreds,
             sshKeyInfo = sshKeyInfo,
             sshPrivateKeyPem = sshPrivateKeyPem,
-            hasSshKey = hasSshKey
+            hasSshKey = hasSshKey,
+            caPemProvider = { cachedCaBundle.value }
         )
 
         // 2. Sync Ubuntu rootfs home if Ubuntu directory exists
@@ -71,24 +84,28 @@ class GitEnvironmentManager(
             syncTargetHome(
                 hostHomeDir = ubuntuRootHome,
                 containerHomePath = "/root",
+                rootfsDir = ubuntuDir,
                 config = config,
                 credentials = validCreds,
                 sshKeyInfo = sshKeyInfo,
                 sshPrivateKeyPem = sshPrivateKeyPem,
-                hasSshKey = hasSshKey
+                hasSshKey = hasSshKey,
+                caPemProvider = { cachedCaBundle.value }
             )
         }
 
         // 3. Sync Alpine public home (/root inside PRoot) & /etc/gitconfig if Alpine exists
         if (alpineDir.exists()) {
-            syncTargetHome(
+            val alpineCaBundlePath = syncTargetHome(
                 hostHomeDir = alpinePublicDir,
                 containerHomePath = "/root",
+                rootfsDir = alpineDir,
                 config = config,
                 credentials = validCreds,
                 sshKeyInfo = sshKeyInfo,
                 sshPrivateKeyPem = sshPrivateKeyPem,
-                hasSshKey = hasSshKey
+                hasSshKey = hasSshKey,
+                caPemProvider = { cachedCaBundle.value }
             )
             val alpineEtc = File(alpineDir, "etc")
             if (alpineEtc.exists() || alpineEtc.mkdirs()) {
@@ -98,7 +115,8 @@ class GitEnvironmentManager(
                         config = config,
                         containerHomePath = "/root",
                         includeCredentials = validCreds.isNotEmpty(),
-                        includeSsh = hasSshKey
+                        includeSsh = hasSshKey,
+                        caBundlePath = alpineCaBundlePath
                     )
                 )
             }
@@ -108,13 +126,22 @@ class GitEnvironmentManager(
     private fun syncTargetHome(
         hostHomeDir: File,
         containerHomePath: String,
+        rootfsDir: File?,
         config: GitGlobalConfig,
         credentials: List<GitCredentialEntry>,
         sshKeyInfo: GitSshKeyInfo?,
         sshPrivateKeyPem: String?,
-        hasSshKey: Boolean
-    ) {
+        hasSshKey: Boolean,
+        caPemProvider: () -> String?
+    ): String? {
         if (!hostHomeDir.exists()) hostHomeDir.mkdirs()
+
+        val caBundlePath = syncCaBundleForTarget(
+            hostHomeDir = hostHomeDir,
+            containerHomePath = containerHomePath,
+            rootfsDir = rootfsDir,
+            caPemProvider = caPemProvider
+        )
 
         val gitConfigFile = File(hostHomeDir, ".gitconfig")
         gitConfigFile.writeText(
@@ -122,16 +149,20 @@ class GitEnvironmentManager(
                 config = config,
                 containerHomePath = containerHomePath,
                 includeCredentials = credentials.isNotEmpty(),
-                includeSsh = hasSshKey
+                includeSsh = hasSshKey,
+                caBundlePath = caBundlePath
             )
         )
 
         val credsFile = File(hostHomeDir, ".git-credentials")
         if (credentials.isNotEmpty()) {
             val content = credentials.joinToString("\n") { entry ->
-                val encUser = URLEncoder.encode(entry.username.ifBlank { "git" }, "UTF-8")
-                val encToken = URLEncoder.encode(entry.token, "UTF-8")
-                "https://$encUser:$encToken@${sanitizeIniValue(entry.host)}"
+                val encUser = URLEncoder.encode(entry.username.ifBlank { "git" }, "UTF-8").replace("+", "%20")
+                val encToken = URLEncoder.encode(entry.token, "UTF-8").replace("+", "%20")
+                val cleanHost = sanitizeIniValue(entry.host)
+                    .substringAfterLast('@')
+                    .filterNot { it.isWhitespace() }
+                "https://$encUser:$encToken@$cleanHost"
             } + "\n"
             credsFile.writeText(content)
             setOwnerOnlyPermissions(credsFile)
@@ -178,13 +209,15 @@ class GitEnvironmentManager(
             if (pubFile.exists()) pubFile.delete()
             if (sshConfigFile.exists()) sshConfigFile.delete()
         }
+        return caBundlePath
     }
 
     internal fun buildGitConfigText(
         config: GitGlobalConfig,
         containerHomePath: String,
         includeCredentials: Boolean,
-        includeSsh: Boolean
+        includeSsh: Boolean,
+        caBundlePath: String? = null
     ): String = buildString {
         appendLine("[core]")
         appendLine("\tcreateObject = rename")
@@ -209,6 +242,11 @@ class GitEnvironmentManager(
         appendLine("\tdefaultBranch = $cleanBranch")
         appendLine("[pull]")
         appendLine("\trebase = ${config.pullRebase}")
+
+        if (!caBundlePath.isNullOrBlank()) {
+            appendLine("[http]")
+            appendLine("\tsslCAInfo = ${sanitizeIniValue(caBundlePath)}")
+        }
 
         if (includeCredentials) {
             appendLine("[credential]")
@@ -409,7 +447,178 @@ class GitEnvironmentManager(
         return output
     }
 
+    private fun isUbuntuInstalled(): Boolean = ubuntuDir.exists() && (
+        File(ubuntuDir, "usr/bin/bash").exists() ||
+            File(ubuntuDir, "bin/bash").exists() ||
+            File(ubuntuDir, "bin/sh").exists()
+        )
+
+    private fun isAlpineInstalled(): Boolean =
+        alpineDir.exists() && File(alpineDir, "bin/sh").exists()
+
+    fun isSshClientAvailable(): Boolean {
+        if (isUbuntuInstalled()) {
+            return File(ubuntuDir, "usr/bin/ssh").exists() || File(ubuntuDir, "bin/ssh").exists()
+        }
+        if (isAlpineInstalled()) {
+            return File(alpineDir, "usr/bin/ssh").exists() || File(alpineDir, "bin/ssh").exists()
+        }
+        return File("/system/bin/ssh").exists()
+    }
+
+    suspend fun installSshClient(onOutput: ((String) -> Unit)? = null): Result<String> {
+        if (isSshClientAvailable()) {
+            return Result.success("OpenSSH client is already installed")
+        }
+        val exec = terminalExecutor
+            ?: return Result.failure(IllegalStateException("Terminal executor is unavailable"))
+
+        val command = when {
+            isUbuntuInstalled() ->
+                "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-client"
+            isAlpineInstalled() ->
+                "apk update && apk add --no-cache openssh-client"
+            else ->
+                return Result.failure(
+                    IllegalStateException("Install Ubuntu or Alpine in Terminal first before installing OpenSSH.")
+                )
+        }
+
+        return try {
+            when (val res = exec.execute(command, onOutput)) {
+                is TerminalResult.Success -> {
+                    if (res.exitCode == 0 && isSshClientAvailable()) {
+                        Result.success("Installed OpenSSH client")
+                    } else if (res.exitCode == 0) {
+                        Result.failure(
+                            IllegalStateException("OpenSSH installation completed, but ssh binary was not found.")
+                        )
+                    } else {
+                        val detail = res.output.lineSequence()
+                            .map { it.trim() }
+                            .lastOrNull { it.isNotEmpty() }
+                            ?: "exit code ${res.exitCode}"
+                        Result.failure(IllegalStateException("Failed to install OpenSSH client: $detail"))
+                    }
+                }
+                is TerminalResult.Error -> {
+                    Result.failure(IllegalStateException(res.message.ifBlank { "Failed to install OpenSSH client" }))
+                }
+                TerminalResult.Disabled -> {
+                    Result.failure(IllegalStateException("Terminal execution is disabled"))
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    private fun syncCaBundleForTarget(
+        hostHomeDir: File,
+        containerHomePath: String,
+        rootfsDir: File?,
+        caPemProvider: () -> String?
+    ): String? {
+        val caFile = File(hostHomeDir, CA_BUNDLE_FILENAME)
+        if (rootfsDir != null && hasSystemCaBundle(rootfsDir)) {
+            if (caFile.exists()) caFile.delete()
+            return null
+        }
+        val bundle = caPemProvider()
+        if (bundle.isNullOrBlank()) {
+            return null
+        }
+        caFile.writeText(bundle)
+        caFile.setReadable(true, false)
+        return "$containerHomePath/$CA_BUNDLE_FILENAME"
+    }
+
+    private fun hasSystemCaBundle(rootfsDir: File): Boolean {
+        val sysBundle = File(rootfsDir, "etc/ssl/certs/ca-certificates.crt")
+        return sysBundle.exists() && sysBundle.length() > 0L
+    }
+
+    private fun collectSystemCaPemBundle(): String? {
+        val certs = linkedSetOf<String>()
+        for (dir in systemCaCertDirs) {
+            if (!dir.exists() || !dir.isDirectory) continue
+            val files = dir.listFiles() ?: continue
+            for (file in files) {
+                if (!file.isFile) continue
+                runCatching { extractPemCertificates(file.readText()) }
+                    .getOrNull()
+                    ?.forEach { certs.add(it) }
+            }
+            if (certs.isNotEmpty()) break
+        }
+        if (certs.isEmpty()) {
+            collectTrustManagerPemCertificates().forEach { certs.add(it) }
+        }
+        if (certs.isEmpty()) return null
+        return certs.joinToString("\n") + "\n"
+    }
+
+    private fun extractPemCertificates(text: String): List<String> {
+        val result = mutableListOf<String>()
+        var current: StringBuilder? = null
+        for (rawLine in text.lineSequence()) {
+            val line = rawLine.trim()
+            if (line == "-----BEGIN CERTIFICATE-----") {
+                current = StringBuilder().appendLine(line)
+            } else if (current != null) {
+                current.appendLine(line)
+                if (line == "-----END CERTIFICATE-----") {
+                    result.add(current.toString().trimEnd())
+                    current = null
+                }
+            }
+        }
+        return result
+    }
+
+    private fun collectTrustManagerPemCertificates(): List<String> {
+        return runCatching {
+            val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            tmf.init(null as KeyStore?)
+            val encoder = Base64.getMimeEncoder(64, byteArrayOf('\n'.code.toByte()))
+            val out = mutableListOf<String>()
+            for (tm in tmf.trustManagers) {
+                if (tm is X509TrustManager) {
+                    for (cert in tm.acceptedIssuers) {
+                        val b64 = encoder.encodeToString(cert.encoded)
+                        out.add("-----BEGIN CERTIFICATE-----\n$b64\n-----END CERTIFICATE-----")
+                    }
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
     companion object {
         const val SSH_KEY_FILENAME = "id_koda"
+        const val CA_BUNDLE_FILENAME = ".koda-cacerts.crt"
+
+        fun convertHttpsRemoteToSsh(remoteUrl: String): String? {
+            val trimmed = remoteUrl.trim()
+            if (!trimmed.startsWith("https://", ignoreCase = true)) return null
+            val withoutScheme = trimmed.substring("https://".length)
+            val slashIdx = withoutScheme.indexOf('/')
+            if (slashIdx <= 0) return null
+            val hostPart = withoutScheme.substring(0, slashIdx)
+                .substringAfterLast('@')
+                .filterNot { it.isWhitespace() }
+            val rawPath = withoutScheme.substring(slashIdx + 1)
+                .trim()
+                .trimEnd('/')
+            if (hostPart.isBlank() || rawPath.isBlank()) return null
+            val repoPath = if (rawPath.endsWith(".git")) rawPath else "$rawPath.git"
+            return if (hostPart.contains(':')) {
+                "ssh://git@$hostPart/$repoPath"
+            } else {
+                "git@$hostPart:$repoPath"
+            }
+        }
     }
 }
