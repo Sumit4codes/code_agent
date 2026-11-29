@@ -531,64 +531,43 @@ private fun EditorTopAppBar(
             },
             title = {
                 val currentTitle = activeTab?.name ?: state.projectName.ifBlank { "Files" }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 6.dp)
                 ) {
-                    // Frosted Code/Folder Disc
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), CircleShape),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = if (activeTab != null) Icons.Default.Code else Icons.Default.FolderOpen,
-                            contentDescription = null,
-                            tint = Color(0xFF58A6FF),
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = currentTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            fontFamily = if (activeTab != null) FontFamily.Monospace else FontFamily.Default,
+                            color = Color(0xFFF0F6FC),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (activeTab?.isDirty == true) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF39D353))
+                            )
+                        }
                     }
 
-                    Column(
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = currentTitle,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                fontFamily = if (activeTab != null) FontFamily.Monospace else FontFamily.Default,
-                                color = Color(0xFFF0F6FC),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (activeTab?.isDirty == true) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF39D353))
-                                )
-                            }
-                        }
-
-                        val subtitle = activeTab?.relativePath ?: state.breadcrumbs.joinToString(" / ") { it.name }
-                        if (subtitle.isNotBlank() && subtitle != currentTitle) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = Color(0xFF8B949E),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    val subtitle = activeTab?.relativePath ?: state.breadcrumbs.joinToString(" / ") { it.name }
+                    if (subtitle.isNotBlank() && subtitle != currentTitle) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = Color(0xFF8B949E),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             },
@@ -598,52 +577,11 @@ private fun EditorTopAppBar(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Direct switch to AI Chat for this workspace
-                    if (onOpenChat != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), CircleShape)
-                                .springPressClickable(onClick = onOpenChat),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Chat,
-                                contentDescription = "Open AI Chat",
-                                tint = Color(0xFF79C0FF),
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-
-                    // Quick Web Preview action when editing web files
-                    val activeExt = activeTab?.name?.substringAfterLast('.', "")?.lowercase()
-                    if (activeExt in setOf("html", "htm", "css", "js", "jsx", "ts", "tsx")) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.06f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), CircleShape)
-                                .springPressClickable(onClick = onOpenWebPreview),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Public,
-                                contentDescription = "Web Preview",
-                                tint = Color(0xFF3FB950),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
                     // Run in Terminal Button (Save lives prominently in ProgrammingAccessoryBar + More menu)
                     if (activeTab != null) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.06f))
                                 .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), CircleShape)
@@ -663,7 +601,7 @@ private fun EditorTopAppBar(
                     Box {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .background(GlassDesign.microGlassBackground(topAlpha = if (moreMenuExpanded) 0.28f else 0.14f, bottomAlpha = 0.05f))
                                 .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = if (moreMenuExpanded) 0.50f else 0.30f, bottomAlpha = 0.10f), CircleShape)
