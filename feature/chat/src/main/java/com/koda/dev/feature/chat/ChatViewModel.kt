@@ -999,7 +999,9 @@ class ChatViewModel @Inject constructor(
             append("\nSANDBOXED BROWSER & IN-APP WEB PREVIEW:\n")
             append("- You have a persistent, sandboxed in-app browser shared live with the Web Preview sheet (`browser_navigate`, `browser_snapshot`, `browser_act`, `browser_screenshot`, `browser_reset`).\n")
             append("- By default it can browse BOTH public `https://` websites (docs, search, web apps) AND loopback dev servers (`http://127.0.0.1` / `http://localhost`). Non-loopback cleartext `http://`, `file://`, `content://`, `javascript:`, private LAN IPs (`10.*`, `192.168.*`, `172.16-31.*`), and metadata IPs (`169.254.*`) are blocked by policy.\n")
-            append("- Prefer `browser_snapshot` after navigation or actions: it returns interactive `[ref]` IDs, visible text, and recent JS console/page errors cleanly.\n")
+            append("- Prefer `browser_snapshot` after navigation or actions: it returns shadow-piercing interactive `[ref]` IDs with `@(x,y)` coordinates, visible text, and recent JS console/page errors cleanly.\n")
+            append("- On dynamic SPAs (YouTube, ChatGPT): use `browser_act(action=\"type\", ref=..., text=..., submit=true)` or `press_key(key=\"Enter\")` for search/prompt submission, fall back to `tap_at(x, y)` if synthetic `click` does not trigger custom controls, and use `wait(wait_ms=2000)` while responses stream.\n")
+            append("- If snapshot reports `[ACTION REQUIRED]` (login wall, Google OAuth block, or CAPTCHA/Turnstile), do not retry blindly — ask the user to open Web Preview (`Watch`) to sign in or verify manually.\n")
             append("- Call `browser_screenshot` when layout, styling, responsiveness, or visual rendering matters.\n")
             append("- Use `browser_reset` to clear isolated sandbox cookies, DOM storage, and history between tasks.\n")
             if (custom != null) {

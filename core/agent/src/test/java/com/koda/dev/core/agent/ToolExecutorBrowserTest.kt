@@ -9,6 +9,7 @@ import com.koda.dev.core.terminal.browser.BrowserSandboxMode
 import com.koda.dev.core.terminal.browser.BrowserScreenshotResult
 import com.koda.dev.core.terminal.browser.BrowserSessionState
 import com.koda.dev.core.terminal.browser.BrowserSnapshotResult
+import com.koda.dev.core.terminal.browser.BrowserUserAgentMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
@@ -23,10 +24,12 @@ private class RecordingBrowserController : AgentBrowserController {
     var lastNavigatedUrl: String? = null
     var lastNavFromAgent: Boolean? = null
     var lastSnapshotIncludeHtml: Boolean? = null
-    var lastActParams: List<String?> = emptyList()
+    var lastActParams: List<Any?> = emptyList()
     var resetCalled = false
+    var challengeToEmit: String = ""
 
     override fun setSandboxMode(mode: BrowserSandboxMode) {}
+    override fun setUserAgentMode(mode: BrowserUserAgentMode) {}
     override fun clearConsoleLogs() {}
     override fun clearErrorBanner() {}
     override fun setViewportSizePx(widthPx: Int, heightPx: Int) {}
@@ -55,9 +58,20 @@ private class RecordingBrowserController : AgentBrowserController {
             title = "Example Domain",
             visibleText = "Example Domain welcome text",
             interactiveElements = listOf(
-                BrowserDomElement(ref = "e1", tag = "a", label = "More info", href = "https://iana.org/")
+                BrowserDomElement(
+                    ref = "e1",
+                    tag = "a",
+                    role = "link",
+                    label = "More info",
+                    href = "https://iana.org/",
+                    inViewport = true,
+                    normX = 420,
+                    normY = 310
+                )
             ),
-            rawHtmlExcerpt = if (includeHtml) "<html><body><h1>Example Domain</h1></body></html>" else null
+            rawHtmlExcerpt = if (includeHtml) "<html><body><h1>Example Domain</h1></body></html>" else null,
+            hasAuthOrCaptchaChallenge = challengeToEmit.isNotBlank(),
+            challengeReason = challengeToEmit
         )
     }
 
@@ -66,14 +80,19 @@ private class RecordingBrowserController : AgentBrowserController {
         ref: String?,
         selector: String?,
         text: String?,
-        direction: String?
+        direction: String?,
+        key: String?,
+        x: Int?,
+        y: Int?,
+        submit: Boolean,
+        waitMs: Long?
     ): BrowserActionResult {
-        lastActParams = listOf(action, ref, selector, text, direction)
+        lastActParams = listOf(action, ref, selector, text, direction, key, x, y, submit, waitMs)
         return BrowserActionResult(
             success = true,
             finalUrl = "https://example.com/submitted",
             title = "Submitted",
-            actionSummary = "Executed $action on ${ref ?: selector ?: "page"}"
+            actionSummary = "Executed $action on ${ref ?: selector ?: key ?: "page"}"
         )
     }
 
@@ -112,15 +131,47 @@ class ToolExecutorBrowserTest {
         assertTrue(snap.success)
         assertEquals(true, controller.lastSnapshotIncludeHtml)
         assertTrue(snap.output.contains("[e1]"))
+        assertTrue(snap.output.contains("role=link"))
+        assertTrue(snap.output.contains("@(420,310)"))
         assertTrue(snap.output.contains("Example Domain"))
 
         val act = executor.execute(
             ToolNames.BROWSER_ACT,
-            """{"action":"click","ref":"e1"}"""
+            """{"action":"type","ref":"e1","text":"search query","submit":true}"""
         )
         assertTrue(act.success)
-        assertEquals(listOf("click", "e1", null, null, null), controller.lastActParams)
-        assertTrue(act.output.contains("Executed click"))
+        assertEquals(
+            listOf("type", "e1", null, "search query", null, null, null, null, true, null),
+            controller.lastActParams
+        )
+
+        val press = executor.execute(
+            ToolNames.BROWSER_ACT,
+            """{"action":"press_key","key":"Enter"}"""
+        )
+        assertTrue(press.success)
+        assertEquals("press_key", controller.lastActParams[0])
+        assertEquals("Enter", controller.lastActParams[5])
+
+        val tap = executor.execute(
+            ToolNames.BROWSER_ACT,
+            """{"action":"tap_at","x":500,"y":720}"""
+        )
+        assertTrue(tap.success)
+        assertEquals("tap_at", controller.lastActParams[0])
+        assertEquals(500, controller.lastActParams[6])
+        assertEquals(720, controller.lastActParams[7])
+
+        val wait = executor.execute(
+            ToolNames.BROWSER_ACT,
+            """{"action":"wait","wait_ms":2000}"""
+        )
+        assertTrue(wait.success)
+        assertEquals(2000L, controller.lastActParams[9])
+
+        controller.challengeToEmit = "Cloudflare verification required"
+        val challengeSnap = executor.execute(ToolNames.BROWSER_SNAPSHOT, "{}")
+        assertTrue(challengeSnap.output.contains("[ACTION REQUIRED] Cloudflare verification required"))
 
         val shot = executor.execute(ToolNames.BROWSER_SCREENSHOT, "{}")
         assertTrue(shot.success)

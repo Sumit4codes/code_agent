@@ -12,6 +12,7 @@ import com.koda.dev.core.terminal.StaticPreviewState
 import com.koda.dev.core.terminal.TaskManager
 import com.koda.dev.core.terminal.browser.BrowserSandboxMode
 import com.koda.dev.core.terminal.browser.BrowserSessionState
+import com.koda.dev.core.terminal.browser.BrowserUserAgentMode
 import com.koda.dev.core.terminal.browser.SandboxedWebViewBrowser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -105,6 +106,8 @@ class WebPreviewViewModel @Inject constructor(
     }
 
     fun setSandboxMode(mode: BrowserSandboxMode) = browser.setSandboxMode(mode)
+
+    fun setUserAgentMode(mode: BrowserUserAgentMode) = browser.setUserAgentMode(mode)
 
     fun clearConsoleLogs() = browser.clearConsoleLogs()
 

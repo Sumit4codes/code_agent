@@ -17,6 +17,7 @@ import com.koda.dev.core.terminal.browser.BrowserScreenshotResult
 import com.koda.dev.core.terminal.browser.BrowserSandboxMode
 import com.koda.dev.core.terminal.browser.BrowserSessionState
 import com.koda.dev.core.terminal.browser.BrowserSnapshotResult
+import com.koda.dev.core.terminal.browser.BrowserUserAgentMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
@@ -862,6 +863,9 @@ class ToolExecutor @Inject constructor(
         val out = buildString {
             appendLine("URL: ${snap.url}")
             if (snap.title.isNotBlank()) appendLine("Title: ${snap.title}")
+            if (snap.hasAuthOrCaptchaChallenge && snap.challengeReason.isNotBlank()) {
+                appendLine("\n[ACTION REQUIRED] ${snap.challengeReason}")
+            }
             if (snap.consoleErrors.isNotEmpty()) {
                 appendLine("\nConsole/HTTP Errors (${snap.consoleErrors.size}):")
                 snap.consoleErrors.forEach { appendLine("- $it") }
@@ -870,14 +874,17 @@ class ToolExecutor @Inject constructor(
                 appendLine("\nInteractive Elements (${snap.interactiveElements.size}):")
                 for (el in snap.interactiveElements) {
                     val attrs = buildList {
+                        if (el.role.isNotBlank()) add("role=${el.role}")
                         if (el.type.isNotBlank()) add("type=${el.type}")
                         if (el.value.isNotBlank()) add("value=\"${el.value}\"")
                         if (el.href.isNotBlank()) add("href=\"${el.href}\"")
+                        if (!el.inViewport) add("offscreen")
                         if (el.disabled) add("disabled")
                     }.joinToString(" ")
                     val attrPart = if (attrs.isNotBlank()) " ($attrs)" else ""
                     val labelPart = if (el.label.isNotBlank()) " \"${el.label}\"" else ""
-                    appendLine("[${el.ref}] <${el.tag}>$labelPart$attrPart")
+                    val coordPart = if (el.normX >= 0 && el.normY >= 0) " @(${el.normX},${el.normY})" else ""
+                    appendLine("[${el.ref}] <${el.tag}>$labelPart$attrPart$coordPart")
                 }
             }
             if (snap.visibleText.isNotBlank()) {
@@ -897,12 +904,19 @@ class ToolExecutor @Inject constructor(
         if (action.isNullOrBlank()) {
             return ToolResult(false, "Missing 'action' parameter")
         }
+        val submit = args["submit"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+        val waitMs = argInt(args, "wait_ms")?.toLong()
         val res = browserController.act(
             action = action,
             ref = argString(args, "ref"),
             selector = argString(args, "selector"),
             text = argString(args, "text"),
-            direction = argString(args, "direction")
+            direction = argString(args, "direction"),
+            key = argString(args, "key"),
+            x = argInt(args, "x"),
+            y = argInt(args, "y"),
+            submit = submit,
+            waitMs = waitMs
         )
         val out = buildString {
             if (res.actionSummary.isNotBlank()) appendLine(res.actionSummary)
@@ -946,6 +960,7 @@ class ToolExecutor @Inject constructor(
     private class NoOpAgentBrowserController : AgentBrowserController {
         override val state: StateFlow<BrowserSessionState> = MutableStateFlow(BrowserSessionState())
         override fun setSandboxMode(mode: BrowserSandboxMode) = Unit
+        override fun setUserAgentMode(mode: BrowserUserAgentMode) = Unit
         override fun clearConsoleLogs() = Unit
         override fun clearErrorBanner() = Unit
         override fun setViewportSizePx(widthPx: Int, heightPx: Int) = Unit
@@ -955,9 +970,19 @@ class ToolExecutor @Inject constructor(
         override suspend fun goForward() = false
         override suspend fun reload() = false
         override suspend fun snapshot(includeHtml: Boolean) =
-            BrowserSnapshotResult(false, "", "", "", emptyList(), null, emptyList(), "Sandboxed browser unavailable.")
-        override suspend fun act(action: String, ref: String?, selector: String?, text: String?, direction: String?) =
-            BrowserActionResult(false, "", "", "", emptyList(), "Sandboxed browser unavailable.")
+            BrowserSnapshotResult(false, "", "", "", emptyList(), null, emptyList(), message = "Sandboxed browser unavailable.")
+        override suspend fun act(
+            action: String,
+            ref: String?,
+            selector: String?,
+            text: String?,
+            direction: String?,
+            key: String?,
+            x: Int?,
+            y: Int?,
+            submit: Boolean,
+            waitMs: Long?
+        ) = BrowserActionResult(false, "", "", "", emptyList(), "Sandboxed browser unavailable.")
         override suspend fun captureScreenshot() =
             BrowserScreenshotResult(false, "", message = "Sandboxed browser unavailable.")
         override suspend fun resetSandbox() = false

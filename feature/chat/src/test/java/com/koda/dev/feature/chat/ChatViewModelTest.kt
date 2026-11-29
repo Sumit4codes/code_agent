@@ -33,6 +33,7 @@ import com.koda.dev.core.terminal.browser.BrowserSandboxMode
 import com.koda.dev.core.terminal.browser.BrowserScreenshotResult
 import com.koda.dev.core.terminal.browser.BrowserSessionState
 import com.koda.dev.core.terminal.browser.BrowserSnapshotResult
+import com.koda.dev.core.terminal.browser.BrowserUserAgentMode
 import com.koda.dev.core.testing.FakeAiProvider
 import com.koda.dev.core.testing.FakePendingChangeDao
 import com.koda.dev.core.testing.FakeProjectFileSystem
@@ -232,6 +233,7 @@ class ChatViewModelTest {
         val fakeBrowserController = object : AgentBrowserController {
             override val state: StateFlow<BrowserSessionState> = MutableStateFlow(BrowserSessionState())
             override fun setSandboxMode(mode: BrowserSandboxMode) {}
+            override fun setUserAgentMode(mode: BrowserUserAgentMode) {}
             override fun clearConsoleLogs() {}
             override fun clearErrorBanner() {}
             override fun setViewportSizePx(widthPx: Int, heightPx: Int) {}
@@ -247,7 +249,12 @@ class ChatViewModelTest {
                 ref: String?,
                 selector: String?,
                 text: String?,
-                direction: String?
+                direction: String?,
+                key: String?,
+                x: Int?,
+                y: Int?,
+                submit: Boolean,
+                waitMs: Long?
             ) = BrowserActionResult(true, "", "", action)
             override suspend fun captureScreenshot() =
                 BrowserScreenshotResult(false, "", message = "Unavailable")

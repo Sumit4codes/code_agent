@@ -341,5 +341,27 @@ class ChatTurnUtilsTest {
         )
         assertEquals("Browser", shot.category)
         assertEquals("Captured browser screenshot", shot.title)
+
+        val press = com.koda.dev.feature.chat.components.toHumanAction(
+            ToolCallData(
+                id = "b4",
+                name = "browser_act",
+                arguments = """{"action":"press_key","key":"Enter"}""",
+                result = "Pressed key",
+                success = true
+            )
+        )
+        assertEquals("Browser press Enter", press.title)
+
+        val tap = com.koda.dev.feature.chat.components.toHumanAction(
+            ToolCallData(
+                id = "b5",
+                name = "browser_act",
+                arguments = """{"action":"tap_at","x":350,"y":600}""",
+                result = "Tapped",
+                success = true
+            )
+        )
+        assertEquals("Browser tap @(350,600)", tap.title)
     }
 }

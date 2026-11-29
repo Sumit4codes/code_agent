@@ -103,6 +103,7 @@ import com.koda.dev.core.terminal.DevServerUrlDetector
 import com.koda.dev.core.terminal.browser.BrowserConsoleEntry
 import com.koda.dev.core.terminal.browser.BrowserConsoleLevel
 import com.koda.dev.core.terminal.browser.BrowserSandboxMode
+import com.koda.dev.core.terminal.browser.BrowserUserAgentMode
 import com.koda.dev.core.ui.glass.GlassDesign
 import com.koda.dev.core.ui.glass.springPressClickable
 
@@ -382,6 +383,23 @@ fun WebPreviewSheet(
                                     BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK
                                 }
                                 viewModel.setSandboxMode(nextMode)
+                            }
+                        )
+
+                        // Mobile / Desktop User-Agent Toggle
+                        val isDesktopUa = browserState.userAgentMode == BrowserUserAgentMode.DESKTOP
+                        PreviewIconPill(
+                            icon = if (isDesktopUa) Icons.Default.DesktopWindows else Icons.Default.Smartphone,
+                            label = if (isDesktopUa) "UA:Desk" else "UA:Mob",
+                            tint = if (isDesktopUa) Color(0xFFD2A8FF) else Color(0xFF8B949E),
+                            highlighted = isDesktopUa,
+                            onClick = {
+                                val nextUa = if (isDesktopUa) {
+                                    BrowserUserAgentMode.MOBILE_CLEAN
+                                } else {
+                                    BrowserUserAgentMode.DESKTOP
+                                }
+                                viewModel.setUserAgentMode(nextUa)
                             }
                         )
 

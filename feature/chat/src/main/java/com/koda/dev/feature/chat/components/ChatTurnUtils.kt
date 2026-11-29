@@ -458,7 +458,15 @@ fun toHumanAction(toolCall: ToolCallData, workingDirectory: String = "~/code_age
         ToolNames.BROWSER_ACT -> {
             val action = argsJson?.get("action")?.jsonPrimitive?.content ?: "act"
             val ref = argsJson?.get("ref")?.jsonPrimitive?.content
-            val detail = listOfNotNull(action, ref?.let { "[$it]" }).joinToString(" ")
+            val key = argsJson?.get("key")?.jsonPrimitive?.content
+            val x = argsJson?.get("x")?.jsonPrimitive?.content
+            val y = argsJson?.get("y")?.jsonPrimitive?.content
+            val detail = when (action.lowercase()) {
+                "press_key" -> listOfNotNull("press", key).joinToString(" ")
+                "tap_at" -> if (x != null && y != null) "tap @($x,$y)" else "tap_at"
+                "wait" -> "wait"
+                else -> listOfNotNull(action, ref?.let { "[$it]" }).joinToString(" ")
+            }
             HumanAction(
                 id = toolCall.id,
                 category = "Browser",

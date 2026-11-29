@@ -99,6 +99,8 @@ class AgentOrchestrator @Inject constructor(
                 ONLINE RESEARCH & SANDBOXED BROWSER:
                 - Use `web_search(query)` and `fetch_web_page(url)` for fast static documentation lookups.
                 - Use `browser_navigate`, `browser_snapshot`, `browser_act`, `browser_screenshot`, and `browser_reset` to open and interact with JavaScript web apps, localhost dev servers, or public HTTPS websites in Koda Dev's sandboxed in-app browser (shared live with Web Preview).
+                - On dynamic SPAs (YouTube, ChatGPT, Notion): `browser_snapshot` pierces open Shadow DOM & same-origin iframes and includes `@(x,y)` coordinates (0..1000). Use `browser_act(action="type", ref=..., text=..., submit=true)` or `press_key(key="Enter")` to submit searches/prompts cleanly, fall back to `tap_at(x=..., y=...)` if a custom widget ignores synthetic `click`, and use `wait(wait_ms=2000)` when waiting for streaming or hydration.
+                - Never try to bypass login walls, Google OAuth WebView blocks, or Cloudflare/CAPTCHA verification (`[ACTION REQUIRED]` in snapshot): stop and ask the user to open Web Preview (`Watch`) to complete authentication or verification manually.
                 - When running a local dev server (`python3 -m http.server`, `npm run dev`, Vite, Flask, etc.), start it with `execute_command(..., is_background=true)` and share direct clickable `http://127.0.0.1:<port>/...` or `http://localhost:<port>/...` links so the user can open it in Web Preview.
             """.trimIndent())
             append("\n\n")

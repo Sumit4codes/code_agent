@@ -211,14 +211,19 @@ object ToolRegistry {
         register(
             ToolSpec(
                 name = ToolNames.BROWSER_ACT,
-                description = "Interact with elements inside the sandboxed browser: click buttons/links, type into inputs, select dropdown options, scroll, or navigate history (back/forward/reload).",
+                description = "Interact with elements inside the sandboxed browser: click/tap buttons/links, type into inputs or rich editors (submit with Enter), press native keys, tap normalized coordinates, select dropdowns, wait for dynamic rendering, scroll, or navigate history.",
                 parameters = ToolParameters(
                     properties = mapOf(
-                        "action" to PropertyDef("string", "Action to perform: 'click', 'type', 'select', 'scroll', 'back', 'forward', or 'reload'."),
-                        "ref" to PropertyDef("string", "Element ref handle returned by browser_snapshot (e.g. 'e1'). Preferred for click/type/select."),
-                        "selector" to PropertyDef("string", "Optional CSS selector fallback if ref is not used."),
+                        "action" to PropertyDef("string", "Action to perform: 'click', 'type', 'press_key', 'tap_at', 'focus', 'clear', 'select', 'wait', 'scroll', 'back', 'forward', or 'reload'."),
+                        "ref" to PropertyDef("string", "Element ref handle returned by browser_snapshot (e.g. 'e1'). Preferred for click/type/focus/clear/select."),
+                        "selector" to PropertyDef("string", "Optional CSS selector fallback if ref is not used (also searches open Shadow DOM)."),
                         "text" to PropertyDef("string", "Text to type or option value/label to select."),
-                        "direction" to PropertyDef("string", "For scroll: 'down', 'up', 'top', or 'bottom'.")
+                        "direction" to PropertyDef("string", "For scroll: 'down', 'up', 'top', or 'bottom'."),
+                        "key" to PropertyDef("string", "For press_key: native key name ('Enter', 'Escape', 'Tab', 'Backspace', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Space')."),
+                        "x" to PropertyDef("integer", "For tap_at: normalized viewport X coordinate (0..1000 from snapshot @(x,y) hints or screenshot)."),
+                        "y" to PropertyDef("integer", "For tap_at: normalized viewport Y coordinate (0..1000 from snapshot @(x,y) hints or screenshot)."),
+                        "submit" to PropertyDef("boolean", "For type: optional boolean to press Enter right after typing (useful for search boxes and chat prompts)."),
+                        "wait_ms" to PropertyDef("integer", "For wait: milliseconds to wait (100..10000) before settling the DOM.")
                     ),
                     required = listOf("action")
                 )
