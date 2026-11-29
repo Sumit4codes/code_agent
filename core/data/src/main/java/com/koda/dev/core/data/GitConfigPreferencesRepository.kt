@@ -49,14 +49,23 @@ class DefaultGitConfigPreferencesRepository @Inject constructor(
         encodeDefaults = true
     }
 
-    private val _globalConfigFlow = MutableStateFlow(loadGlobalConfig())
-    override val globalConfigFlow: StateFlow<GitGlobalConfig> = _globalConfigFlow.asStateFlow()
+    private val _globalConfigFlow: MutableStateFlow<GitGlobalConfig> by lazy {
+        MutableStateFlow(loadGlobalConfig())
+    }
+    override val globalConfigFlow: StateFlow<GitGlobalConfig>
+        get() = _globalConfigFlow.asStateFlow()
 
-    private val _credentialsFlow = MutableStateFlow(loadCredentialsMeta())
-    override val credentialsFlow: StateFlow<List<GitHostCredentialMeta>> = _credentialsFlow.asStateFlow()
+    private val _credentialsFlow: MutableStateFlow<List<GitHostCredentialMeta>> by lazy {
+        MutableStateFlow(loadCredentialsMeta())
+    }
+    override val credentialsFlow: StateFlow<List<GitHostCredentialMeta>>
+        get() = _credentialsFlow.asStateFlow()
 
-    private val _sshKeyInfoFlow = MutableStateFlow(loadSshKeyInfo())
-    override val sshKeyInfoFlow: StateFlow<GitSshKeyInfo?> = _sshKeyInfoFlow.asStateFlow()
+    private val _sshKeyInfoFlow: MutableStateFlow<GitSshKeyInfo?> by lazy {
+        MutableStateFlow(loadSshKeyInfo())
+    }
+    override val sshKeyInfoFlow: StateFlow<GitSshKeyInfo?>
+        get() = _sshKeyInfoFlow.asStateFlow()
 
     private fun loadGlobalConfig(): GitGlobalConfig {
         val raw = prefs.getString(KEY_GLOBAL_CONFIG, null) ?: return GitGlobalConfig()
@@ -175,7 +184,8 @@ class DefaultGitConfigPreferencesRepository @Inject constructor(
                 .removePrefix("http://")
                 .removePrefix("ssh://")
                 .substringBefore("/")
-                .trim()
+                .substringAfterLast("@")
+                .filterNot { it.isWhitespace() }
                 .lowercase()
         }
 

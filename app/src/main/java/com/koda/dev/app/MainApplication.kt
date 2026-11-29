@@ -14,10 +14,10 @@ import javax.inject.Inject
 class MainApplication : Application() {
 
     @Inject
-    lateinit var gitConfigRepository: GitConfigPreferencesRepository
+    lateinit var gitConfigRepository: dagger.Lazy<GitConfigPreferencesRepository>
 
     @Inject
-    lateinit var gitEnvironmentManager: GitEnvironmentManager
+    lateinit var gitEnvironmentManager: dagger.Lazy<GitEnvironmentManager>
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -25,11 +25,12 @@ class MainApplication : Application() {
         super.onCreate()
         appScope.launch {
             runCatching {
-                gitEnvironmentManager.syncGlobalEnvironment(
-                    config = gitConfigRepository.getGlobalConfig(),
-                    credentials = gitConfigRepository.getAllCredentialEntries(),
-                    sshKeyInfo = gitConfigRepository.getSshKeyInfo(),
-                    sshPrivateKeyPem = gitConfigRepository.getSshPrivateKey()
+                val repo = gitConfigRepository.get()
+                gitEnvironmentManager.get().syncGlobalEnvironment(
+                    config = repo.getGlobalConfig(),
+                    credentials = repo.getAllCredentialEntries(),
+                    sshKeyInfo = repo.getSshKeyInfo(),
+                    sshPrivateKeyPem = repo.getSshPrivateKey()
                 )
             }
         }
