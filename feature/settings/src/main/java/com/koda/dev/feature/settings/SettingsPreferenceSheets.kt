@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.koda.dev.core.data.sync.SyncAccountInfo
+import com.koda.dev.core.model.GitHostPreset
 import com.koda.dev.core.model.WebSearchEngine
 import com.koda.dev.core.ui.glass.GlassDesign
 import com.koda.dev.core.ui.glass.springPressClickable
@@ -43,6 +44,7 @@ internal enum class SettingsDetailSheet {
     AGENT,
     TERMINAL,
     WEB_SEARCH,
+    GIT,
     SYNC,
     ABOUT,
     REPO_INFO
@@ -913,3 +915,812 @@ private fun darkSettingsFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTrailingIconColor = Color(0xFF58A6FF),
     unfocusedTrailingIconColor = Color(0xFF8B949E)
 )
+
+@Composable
+internal fun GitConfigDialogContent(
+    gitState: GitSettingsUiState,
+    syncAccount: SyncAccountInfo,
+    onSaveGlobalConfig: (userName: String, userEmail: String, defaultBranch: String, pullRebase: Boolean) -> Unit,
+    onFillFromCloudSync: () -> Unit,
+    onSaveHostCredential: (host: String, username: String, token: String) -> Unit,
+    onRemoveHostCredential: (host: String) -> Unit,
+    onGenerateSshKey: () -> Unit,
+    onRemoveSshKey: () -> Unit,
+    onCopySshPublicKey: (String) -> Unit,
+    onSelectProject: (String) -> Unit,
+    onRefreshProject: () -> Unit,
+    onInitProjectGit: () -> Unit,
+    onSaveProjectOrigin: (String) -> Unit,
+    onSaveProjectLocalIdentity: (name: String, email: String) -> Unit
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        GitSegmentedTabBar(
+            selectedTab = selectedTab,
+            projectCount = gitState.projects.size,
+            onSelectTab = { selectedTab = it }
+        )
+
+        if (gitState.isBusy) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = Color(0xFF58A6FF),
+                trackColor = Color(0xFF30363D)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (selectedTab == 0) {
+                GitGlobalTabContent(
+                    gitState = gitState,
+                    syncAccount = syncAccount,
+                    onSaveGlobalConfig = onSaveGlobalConfig,
+                    onFillFromCloudSync = onFillFromCloudSync,
+                    onSaveHostCredential = onSaveHostCredential,
+                    onRemoveHostCredential = onRemoveHostCredential,
+                    onGenerateSshKey = onGenerateSshKey,
+                    onRemoveSshKey = onRemoveSshKey,
+                    onCopySshPublicKey = onCopySshPublicKey
+                )
+            } else {
+                GitProjectsTabContent(
+                    gitState = gitState,
+                    onSelectProject = onSelectProject,
+                    onRefreshProject = onRefreshProject,
+                    onInitProjectGit = onInitProjectGit,
+                    onSaveProjectOrigin = onSaveProjectOrigin,
+                    onSaveProjectLocalIdentity = onSaveProjectLocalIdentity
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GitSegmentedTabBar(
+    selectedTab: Int,
+    projectCount: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    val tabs = listOf(
+        "Global" to Icons.Default.Public,
+        "Projects ($projectCount)" to Icons.Default.FolderOpen
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0D1117).copy(alpha = 0.72f))
+            .border(0.75.dp, Color(0xFF30363D), RoundedCornerShape(12.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        tabs.forEachIndexed { index, (label, icon) ->
+            val selected = selectedTab == index
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(
+                        if (selected) Color(0xFF1F6FEB).copy(alpha = 0.25f) else Color.Transparent
+                    )
+                    .border(
+                        width = if (selected) 0.75.dp else 0.dp,
+                        color = if (selected) Color(0xFF58A6FF).copy(alpha = 0.65f) else Color.Transparent,
+                        shape = RoundedCornerShape(9.dp)
+                    )
+                    .springPressClickable { onSelectTab(index) }
+                    .padding(vertical = 8.dp, horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected) Color(0xFF79C0FF) else Color(0xFF8B949E),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = if (selected) Color(0xFFF0F6FC) else Color(0xFF8B949E),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GitGlobalTabContent(
+    gitState: GitSettingsUiState,
+    syncAccount: SyncAccountInfo,
+    onSaveGlobalConfig: (String, String, String, Boolean) -> Unit,
+    onFillFromCloudSync: () -> Unit,
+    onSaveHostCredential: (String, String, String) -> Unit,
+    onRemoveHostCredential: (String) -> Unit,
+    onGenerateSshKey: () -> Unit,
+    onRemoveSshKey: () -> Unit,
+    onCopySshPublicKey: (String) -> Unit
+) {
+    val cfg = gitState.globalConfig
+    var userName by remember(cfg.userName) { mutableStateOf(cfg.userName) }
+    var userEmail by remember(cfg.userEmail) { mutableStateOf(cfg.userEmail) }
+    var defaultBranch by remember(cfg.defaultBranch) { mutableStateOf(cfg.defaultBranch.ifBlank { "main" }) }
+    var pullRebase by remember(cfg.pullRebase) { mutableStateOf(cfg.pullRebase) }
+
+    // 1. Identity & Defaults
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF0D1117).copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, Color(0xFF30363D))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Global Author & Defaults",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color(0xFFF0F6FC)
+                )
+                if (syncAccount.isConnected && (!syncAccount.username.isNullOrBlank() || !syncAccount.email.isNullOrBlank())) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF238636).copy(alpha = 0.18f))
+                            .border(0.75.dp, Color(0xFF3FB950).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .springPressClickable { onFillFromCloudSync() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Use @${syncAccount.username ?: "Sync"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = Color(0xFF7EE787),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = userName,
+                onValueChange = { userName = it },
+                label = { Text("Author Name (user.name)") },
+                placeholder = { Text("Jane Developer") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = darkSettingsFieldColors()
+            )
+
+            OutlinedTextField(
+                value = userEmail,
+                onValueChange = { userEmail = it },
+                label = { Text("Author Email (user.email)") },
+                placeholder = { Text("jane@example.com") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth(),
+                colors = darkSettingsFieldColors()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = defaultBranch,
+                    onValueChange = { defaultBranch = it },
+                    label = { Text("Default Branch") },
+                    placeholder = { Text("main") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    colors = darkSettingsFieldColors()
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Rebase",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFC9D1D9),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Switch(
+                        checked = pullRebase,
+                        onCheckedChange = { pullRebase = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFF238636),
+                            uncheckedThumbColor = Color(0xFF8B949E),
+                            uncheckedTrackColor = Color(0xFF21262D)
+                        )
+                    )
+                }
+            }
+
+            Button(
+                onClick = { onSaveGlobalConfig(userName, userEmail, defaultBranch, pullRebase) },
+                enabled = !gitState.isBusy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF238636),
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Save Global Identity", maxLines = 1, softWrap = false)
+            }
+        }
+    }
+
+    // 2. HTTPS Access Tokens (PATs)
+    var selectedPreset by remember { mutableStateOf(GitHostPreset.GITHUB) }
+    var hostInput by remember { mutableStateOf(GitHostPreset.GITHUB.host) }
+    var credUserInput by remember { mutableStateOf("") }
+    var credTokenInput by remember { mutableStateOf("") }
+    var showToken by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF0D1117).copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, Color(0xFF30363D))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "HTTPS Personal Access Tokens",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = Color(0xFFF0F6FC)
+            )
+            Text(
+                text = "Enables HTTPS git clone/push without repeated password prompts.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF8B949E)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GitHostPreset.entries.forEach { preset ->
+                    val isSelected = selectedPreset == preset
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedPreset = preset
+                            hostInput = if (preset == GitHostPreset.CUSTOM) "" else preset.host
+                        },
+                        label = {
+                            Text(
+                                text = preset.displayName,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF1F6FEB).copy(alpha = 0.28f),
+                            selectedLabelColor = Color(0xFF79C0FF),
+                            containerColor = Color(0xFF161B22),
+                            labelColor = Color(0xFFC9D1D9)
+                        )
+                    )
+                }
+            }
+
+            if (selectedPreset == GitHostPreset.CUSTOM) {
+                OutlinedTextField(
+                    value = hostInput,
+                    onValueChange = { hostInput = it },
+                    label = { Text("Git Host Domain") },
+                    placeholder = { Text("git.company.com") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = darkSettingsFieldColors()
+                )
+            }
+
+            OutlinedTextField(
+                value = credUserInput,
+                onValueChange = { credUserInput = it },
+                label = { Text("Username") },
+                placeholder = { Text(if (selectedPreset == GitHostPreset.GITLAB) "oauth2 or username" else "octocat") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = darkSettingsFieldColors()
+            )
+
+            OutlinedTextField(
+                value = credTokenInput,
+                onValueChange = { credTokenInput = it },
+                label = { Text("Access Token / PAT") },
+                placeholder = { Text("ghp_...") },
+                singleLine = true,
+                visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showToken = !showToken }) {
+                        Icon(
+                            imageVector = if (showToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (showToken) "Hide token" else "Show token"
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = darkSettingsFieldColors()
+            )
+
+            OutlinedButton(
+                onClick = {
+                    val targetHost = if (selectedPreset == GitHostPreset.CUSTOM) hostInput else selectedPreset.host
+                    onSaveHostCredential(targetHost, credUserInput, credTokenInput)
+                    if (credUserInput.isNotBlank() && credTokenInput.isNotBlank() && targetHost.isNotBlank()) {
+                        credTokenInput = ""
+                    }
+                },
+                enabled = !gitState.isBusy && hostInput.isNotBlank() && credUserInput.isNotBlank() && credTokenInput.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Save Host Token", maxLines = 1, softWrap = false)
+            }
+
+            if (gitState.credentials.isNotEmpty()) {
+                HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.6f))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    gitState.credentials.forEach { cred ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF161B22).copy(alpha = 0.85f))
+                                .border(0.75.dp, Color(0xFF30363D), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cred.host,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color(0xFFF0F6FC),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "User: ${cred.username}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF8B949E),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { onRemoveHostCredential(cred.host) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Remove ${cred.host}",
+                                    tint = Color(0xFFF85149),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. SSH Keypair
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF0D1117).copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, Color(0xFF30363D))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "SSH Keypair",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color(0xFFF0F6FC)
+                )
+                gitState.sshKeyInfo?.let { info ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1F6FEB).copy(alpha = 0.2f))
+                            .border(0.75.dp, Color(0xFF388BFD).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = info.algorithm.ifBlank { "SSH" },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = Color(0xFF79C0FF),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            val sshKeyInfo = gitState.sshKeyInfo
+            if (sshKeyInfo == null) {
+                Text(
+                    text = "Generate an SSH key on-device to clone & push via git@github.com or other SSH remotes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8B949E)
+                )
+                Button(
+                    onClick = onGenerateSshKey,
+                    enabled = !gitState.isBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF1F6FEB),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Generate SSH Key", maxLines = 1, softWrap = false)
+                }
+            } else {
+                if (sshKeyInfo.fingerprint.isNotBlank()) {
+                    Text(
+                        text = sshKeyInfo.fingerprint,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = Color(0xFF8B949E),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF010409).copy(alpha = 0.75f))
+                        .border(0.75.dp, Color(0xFF30363D), RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = sshKeyInfo.publicKey,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
+                        ),
+                        color = Color(0xFFC9D1D9),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { onCopySshPublicKey(sshKeyInfo.publicKey) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF1F6FEB),
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Copy Public Key", maxLines = 1, softWrap = false)
+                    }
+
+                    OutlinedButton(
+                        onClick = onGenerateSshKey,
+                        enabled = !gitState.isBusy,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Regenerate SSH Key", modifier = Modifier.size(16.dp))
+                    }
+
+                    OutlinedButton(
+                        onClick = onRemoveSshKey,
+                        enabled = !gitState.isBusy,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF85149))
+                    ) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete SSH Key", modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GitProjectsTabContent(
+    gitState: GitSettingsUiState,
+    onSelectProject: (String) -> Unit,
+    onRefreshProject: () -> Unit,
+    onInitProjectGit: () -> Unit,
+    onSaveProjectOrigin: (String) -> Unit,
+    onSaveProjectLocalIdentity: (String, String) -> Unit
+) {
+    if (gitState.projects.isEmpty()) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF0D1117).copy(alpha = 0.55f),
+            border = BorderStroke(0.75.dp, Color(0xFF30363D))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FolderOff,
+                    contentDescription = null,
+                    tint = Color(0xFF8B949E),
+                    modifier = Modifier.size(28.dp)
+                )
+                Text(
+                    text = "No Projects Found",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color(0xFFF0F6FC)
+                )
+                Text(
+                    text = "Create or import a workspace project first to configure per-project Git remotes and identity.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8B949E)
+                )
+            }
+        }
+        return
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        gitState.projects.forEach { project ->
+            val selected = project.id == gitState.selectedProjectId
+            FilterChip(
+                selected = selected,
+                onClick = { onSelectProject(project.id) },
+                label = {
+                    Text(
+                        text = project.name,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF1F6FEB).copy(alpha = 0.28f),
+                    selectedLabelColor = Color(0xFF79C0FF),
+                    containerColor = Color(0xFF161B22),
+                    labelColor = Color(0xFFC9D1D9)
+                )
+            )
+        }
+    }
+
+    val status = gitState.selectedRepoStatus
+    if (status != null) {
+        var originUrl by remember(status.projectId, status.originUrl) { mutableStateOf(status.originUrl) }
+        var localName by remember(status.projectId, status.localUserName) { mutableStateOf(status.localUserName) }
+        var localEmail by remember(status.projectId, status.localUserEmail) { mutableStateOf(status.localUserEmail) }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF0D1117).copy(alpha = 0.55f),
+            border = BorderStroke(0.75.dp, Color(0xFF30363D))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = status.projectName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFF0F6FC),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = status.projectPath,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = Color(0xFF8B949E),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefreshProject,
+                        enabled = !gitState.isBusy,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh repository status",
+                            tint = Color(0xFF8B949E),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (status.isGitRepo) Color(0xFF238636).copy(alpha = 0.18f)
+                            else Color(0xFFD29922).copy(alpha = 0.18f)
+                        )
+                        .border(
+                            0.75.dp,
+                            if (status.isGitRepo) Color(0xFF3FB950).copy(alpha = 0.45f)
+                            else Color(0xFFD29922).copy(alpha = 0.45f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (status.isGitRepo) {
+                            "Git initialized · branch ${status.currentBranch.ifBlank { "main" }}"
+                        } else {
+                            "Not a Git repository"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = if (status.isGitRepo) Color(0xFF7EE787) else Color(0xFFE3B341),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (!status.isGitRepo) {
+                    Button(
+                        onClick = onInitProjectGit,
+                        enabled = !gitState.isBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF238636),
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Initialize Git Repository", maxLines = 1, softWrap = false)
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = originUrl,
+                        onValueChange = { originUrl = it },
+                        label = { Text("Remote Origin URL") },
+                        placeholder = { Text("https://github.com/user/repo.git") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = darkSettingsFieldColors()
+                    )
+
+                    Button(
+                        onClick = { onSaveProjectOrigin(originUrl) },
+                        enabled = !gitState.isBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF1F6FEB),
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save Origin Remote", maxLines = 1, softWrap = false)
+                    }
+
+                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.6f))
+
+                    Text(
+                        text = "Per-Project Author Override (Optional)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = Color(0xFFC9D1D9)
+                    )
+
+                    OutlinedTextField(
+                        value = localName,
+                        onValueChange = { localName = it },
+                        label = { Text("Local user.name") },
+                        placeholder = { Text("Inherit global config") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = darkSettingsFieldColors()
+                    )
+
+                    OutlinedTextField(
+                        value = localEmail,
+                        onValueChange = { localEmail = it },
+                        label = { Text("Local user.email") },
+                        placeholder = { Text("Inherit global config") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = darkSettingsFieldColors()
+                    )
+
+                    OutlinedButton(
+                        onClick = { onSaveProjectLocalIdentity(localName, localEmail) },
+                        enabled = !gitState.isBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Save Project Author", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+    }
+}

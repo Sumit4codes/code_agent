@@ -164,6 +164,31 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     )
                     HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
                     SettingsPreferenceRow(
+                        icon = Icons.Default.AccountTree,
+                        iconTint = if (state.git.globalConfig.userName.isNotBlank() || state.git.sshKeyInfo != null) {
+                            Color(0xFF3FB950)
+                        } else {
+                            Color(0xFF58A6FF)
+                        },
+                        title = "Git & Remotes",
+                        value = when {
+                            state.git.globalConfig.userName.isNotBlank() && state.git.sshKeyInfo != null ->
+                                "${state.git.globalConfig.userName} · SSH ready"
+                            state.git.globalConfig.userName.isNotBlank() ->
+                                state.git.globalConfig.userName
+                            state.git.credentials.isNotEmpty() ->
+                                "${state.git.credentials.size} host token(s)"
+                            state.git.sshKeyInfo != null ->
+                                "${state.git.sshKeyInfo?.algorithm ?: "SSH"} key ready"
+                            else -> "Not configured"
+                        },
+                        onClick = {
+                            viewModel.refreshSelectedRepoStatus()
+                            activeSheet = SettingsDetailSheet.GIT
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
+                    SettingsPreferenceRow(
                         icon = Icons.Default.CloudSync,
                         iconTint = if (state.syncAccount.isConnected) Color(0xFF3FB950) else Color(0xFF58A6FF),
                         title = "Cloud Sync & Backup",
@@ -346,6 +371,45 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     onSearxngUrlChange = { viewModel.updateSearxngUrl(it) },
                     apiKey = state.searchApiKey,
                     onSaveApiKey = { engine, key -> viewModel.saveSearchApiKey(engine, key) }
+                )
+            }
+        }
+        SettingsDetailSheet.GIT -> {
+            SettingsDetailDialog(
+                icon = Icons.Default.AccountTree,
+                iconTint = Color(0xFF58A6FF),
+                title = "Git & Remotes",
+                subtitle = "Identity, PATs, SSH keypair & repos",
+                onDismiss = { activeSheet = null }
+            ) {
+                GitConfigDialogContent(
+                    gitState = state.git,
+                    syncAccount = state.syncAccount,
+                    onSaveGlobalConfig = { name, email, branch, rebase ->
+                        viewModel.saveGitGlobalConfig(name, email, branch, rebase)
+                    },
+                    onFillFromCloudSync = { viewModel.fillGitIdentityFromCloudSync() },
+                    onSaveHostCredential = { host, user, token ->
+                        viewModel.saveGitHostCredential(host, user, token)
+                    },
+                    onRemoveHostCredential = { host ->
+                        viewModel.removeGitHostCredential(host)
+                    },
+                    onGenerateSshKey = { viewModel.generateSshKeyPair() },
+                    onRemoveSshKey = { viewModel.removeSshKeyPair() },
+                    onCopySshPublicKey = { publicKey ->
+                        clipboardManager.setText(AnnotatedString(publicKey))
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("Copied SSH public key")
+                        }
+                    },
+                    onSelectProject = { projectId -> viewModel.selectGitProject(projectId) },
+                    onRefreshProject = { viewModel.refreshSelectedRepoStatus() },
+                    onInitProjectGit = { viewModel.initSelectedProjectGit() },
+                    onSaveProjectOrigin = { url -> viewModel.saveSelectedProjectOrigin(url) },
+                    onSaveProjectLocalIdentity = { name, email ->
+                        viewModel.saveSelectedProjectLocalIdentity(name, email)
+                    }
                 )
             }
         }

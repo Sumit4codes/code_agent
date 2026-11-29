@@ -2,17 +2,26 @@ package com.koda.dev.feature.settings
 
 import com.koda.dev.core.ai.ModelFetcher
 import com.koda.dev.core.data.ApiKeyStorage
+import com.koda.dev.core.data.GitConfigPreferencesRepository
+import com.koda.dev.core.data.ProjectDao
+import com.koda.dev.core.data.ProjectEntity
 import com.koda.dev.core.data.ProviderConfigDao
 import com.koda.dev.core.data.ProviderConfigEntity
 import com.koda.dev.core.data.SettingsRepository
+import com.koda.dev.core.model.GitCredentialEntry
+import com.koda.dev.core.model.GitGlobalConfig
+import com.koda.dev.core.model.GitHostCredentialMeta
+import com.koda.dev.core.model.GitSshKeyInfo
 import com.koda.dev.core.model.PopularProviders
 import com.koda.dev.core.model.ProviderConfig
 import com.koda.dev.core.model.ProviderType
+import com.koda.dev.core.terminal.GitEnvironmentManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -22,7 +31,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 private class TestProviderConfigDao : ProviderConfigDao {
     val configs = MutableStateFlow<List<ProviderConfigEntity>>(emptyList())
@@ -72,6 +84,9 @@ private class FakeModelFetcher : ModelFetcher {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var dao: TestProviderConfigDao
@@ -468,6 +483,133 @@ class SettingsViewModelTest {
         assertTrue(viewModel.state.value.userMessage?.contains("Failed to parse QR code") == true)
         assertTrue(viewModel.state.value.isErrorMessage)
     }
+
+    @Test
+    fun `saveGitGlobalConfig and fillGitIdentityFromCloudSync sync host gitconfig`() = runTest {
+        val syncManager = FakeCloudSyncManager()
+        syncManager._account.value = com.koda.dev.core.data.sync.SyncAccountInfo(
+            provider = com.koda.dev.core.data.sync.SyncAccountProvider.GITHUB,
+            username = "octocat",
+            email = "octo@github.com"
+        )
+        val gitRepo = FakeGitConfigPreferencesRepository()
+        val gitEnv = GitEnvironmentManager(
+            filesRootDir = tempFolder.newFolder("files"),
+            ubuntuDir = tempFolder.newFolder("ubuntu"),
+            alpineDir = tempFolder.newFolder("alpine"),
+            alpinePublicDir = tempFolder.newFolder("alpine_pub")
+        )
+        val viewModel = SettingsViewModel(
+            settingsRepository = repository,
+            modelFetcher = modelFetcher,
+            ioDispatcher = testDispatcher,
+            cloudSyncManager = syncManager,
+            gitConfigRepository = gitRepo,
+            gitEnvironmentManager = gitEnv,
+            projectDao = null
+        )
+        advanceUntilIdle()
+
+        viewModel.fillGitIdentityFromCloudSync()
+        advanceUntilIdle()
+
+        assertEquals("octocat", viewModel.state.value.git.globalConfig.userName)
+        assertEquals("octo@github.com", viewModel.state.value.git.globalConfig.userEmail)
+        val cfgText = gitEnv.hostGitConfigFile.readText()
+        assertTrue(cfgText.contains("name = octocat"))
+        assertTrue(cfgText.contains("email = octo@github.com"))
+
+        viewModel.saveGitGlobalConfig("Custom Name", "custom@koda.dev", "trunk", false)
+        advanceUntilIdle()
+        assertEquals("trunk", viewModel.state.value.git.globalConfig.defaultBranch)
+        assertFalse(viewModel.state.value.git.globalConfig.pullRebase)
+    }
+
+    @Test
+    fun `saveGitHostCredential and generateSshKeyPair update state and remove cleanly`() = runTest {
+        val gitRepo = FakeGitConfigPreferencesRepository()
+        val gitEnv = GitEnvironmentManager(
+            filesRootDir = tempFolder.newFolder("files2"),
+            ubuntuDir = tempFolder.newFolder("ubuntu2"),
+            alpineDir = tempFolder.newFolder("alpine2"),
+            alpinePublicDir = tempFolder.newFolder("alpine_pub2")
+        )
+        val viewModel = SettingsViewModel(
+            settingsRepository = repository,
+            modelFetcher = modelFetcher,
+            ioDispatcher = testDispatcher,
+            cloudSyncManager = FakeCloudSyncManager(),
+            gitConfigRepository = gitRepo,
+            gitEnvironmentManager = gitEnv,
+            projectDao = null
+        )
+        advanceUntilIdle()
+
+        viewModel.saveGitHostCredential("github.com", "alice", "ghp_token")
+        advanceUntilIdle()
+        assertEquals(1, viewModel.state.value.git.credentials.size)
+        assertTrue(File(gitEnv.hostGitHomeDir, ".git-credentials").exists())
+
+        viewModel.generateSshKeyPair()
+        advanceUntilIdle()
+        assertNotNull(viewModel.state.value.git.sshKeyInfo)
+        assertTrue(File(gitEnv.hostGitHomeDir, ".ssh/id_koda").exists())
+
+        viewModel.removeGitHostCredential("github.com")
+        viewModel.removeSshKeyPair()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.git.credentials.isEmpty())
+        assertNull(viewModel.state.value.git.sshKeyInfo)
+        assertFalse(File(gitEnv.hostGitHomeDir, ".git-credentials").exists())
+        assertFalse(File(gitEnv.hostGitHomeDir, ".ssh/id_koda").exists())
+    }
+
+    @Test
+    fun `selectGitProject and configure origin and local identity update selectedRepoStatus`() = runTest {
+        val projectDir = tempFolder.newFolder("my_app")
+        val dotGit = File(projectDir, ".git").apply { mkdirs() }
+        File(dotGit, "HEAD").writeText("ref: refs/heads/main\n")
+        File(dotGit, "config").writeText("[core]\n\trepositoryformatversion = 0\n")
+
+        val projectDao = TestProjectDao().apply {
+            projects.value = listOf(
+                ProjectEntity(
+                    id = "proj-1",
+                    name = "My App",
+                    treeUri = projectDir.absolutePath,
+                    lastOpened = 100L
+                )
+            )
+        }
+        val gitEnv = GitEnvironmentManager(
+            filesRootDir = tempFolder.newFolder("files3"),
+            ubuntuDir = tempFolder.newFolder("ubuntu3"),
+            alpineDir = tempFolder.newFolder("alpine3"),
+            alpinePublicDir = tempFolder.newFolder("alpine_pub3")
+        )
+        val viewModel = SettingsViewModel(
+            settingsRepository = repository,
+            modelFetcher = modelFetcher,
+            ioDispatcher = testDispatcher,
+            cloudSyncManager = FakeCloudSyncManager(),
+            gitConfigRepository = FakeGitConfigPreferencesRepository(),
+            gitEnvironmentManager = gitEnv,
+            projectDao = projectDao
+        )
+        advanceUntilIdle()
+
+        assertEquals("proj-1", viewModel.state.value.git.selectedProjectId)
+        assertTrue(viewModel.state.value.git.selectedRepoStatus?.isGitRepo == true)
+
+        viewModel.saveSelectedProjectOrigin("https://github.com/octocat/my_app.git")
+        viewModel.saveSelectedProjectLocalIdentity("Repo User", "repo@example.com")
+        advanceUntilIdle()
+
+        val status = viewModel.state.value.git.selectedRepoStatus
+        assertEquals("https://github.com/octocat/my_app.git", status?.originUrl)
+        assertEquals("Repo User", status?.localUserName)
+        assertEquals("repo@example.com", status?.localUserEmail)
+    }
 }
 
 private class FakeCloudSyncManager : com.koda.dev.core.data.sync.CloudSyncManager {
@@ -562,5 +704,68 @@ private class FakeCloudSyncManager : com.koda.dev.core.data.sync.CloudSyncManage
     override fun logout() {
         logoutCalled = true
         _account.value = com.koda.dev.core.data.sync.SyncAccountInfo()
+    }
+}
+
+private class TestProjectDao : ProjectDao {
+    val projects = MutableStateFlow<List<ProjectEntity>>(emptyList())
+    override fun getAll(): Flow<List<ProjectEntity>> = projects
+    override suspend fun getById(id: String): ProjectEntity? = projects.value.firstOrNull { it.id == id }
+    override suspend fun upsert(project: ProjectEntity) {
+        val next = projects.value.toMutableList()
+        val idx = next.indexOfFirst { it.id == project.id }
+        if (idx >= 0) next[idx] = project else next.add(project)
+        projects.value = next
+    }
+    override suspend fun delete(project: ProjectEntity) {
+        projects.value = projects.value.filter { it.id != project.id }
+    }
+}
+
+private class FakeGitConfigPreferencesRepository : GitConfigPreferencesRepository {
+    private val _global = MutableStateFlow(GitGlobalConfig())
+    private val _creds = MutableStateFlow<List<GitHostCredentialMeta>>(emptyList())
+    private val _sshInfo = MutableStateFlow<GitSshKeyInfo?>(null)
+    private val tokens = mutableMapOf<String, String>()
+    private var privateKey: String? = null
+
+    override val globalConfigFlow: StateFlow<GitGlobalConfig> = _global.asStateFlow()
+    override val credentialsFlow: StateFlow<List<GitHostCredentialMeta>> = _creds.asStateFlow()
+    override val sshKeyInfoFlow: StateFlow<GitSshKeyInfo?> = _sshInfo.asStateFlow()
+
+    override fun getGlobalConfig(): GitGlobalConfig = _global.value
+    override fun getCredentialsMeta(): List<GitHostCredentialMeta> = _creds.value
+    override fun getAllCredentialEntries(): List<GitCredentialEntry> =
+        _creds.value.mapNotNull { meta ->
+            tokens[meta.host]?.let { GitCredentialEntry(meta.host, meta.username, it) }
+        }
+    override fun getHostToken(host: String): String? = tokens[host]
+    override fun getSshKeyInfo(): GitSshKeyInfo? = _sshInfo.value
+    override fun getSshPrivateKey(): String? = privateKey
+
+    override suspend fun saveGlobalConfig(config: GitGlobalConfig) {
+        _global.value = config
+    }
+
+    override suspend fun saveHostCredential(host: String, username: String, token: String) {
+        val normalized = host.trim().lowercase()
+        tokens[normalized] = token
+        _creds.value = _creds.value.filterNot { it.host == normalized } + GitHostCredentialMeta(normalized, username)
+    }
+
+    override suspend fun removeHostCredential(host: String) {
+        val normalized = host.trim().lowercase()
+        tokens.remove(normalized)
+        _creds.value = _creds.value.filterNot { it.host == normalized }
+    }
+
+    override suspend fun saveSshKeyPair(info: GitSshKeyInfo, privateKeyPem: String) {
+        privateKey = privateKeyPem
+        _sshInfo.value = info
+    }
+
+    override suspend fun removeSshKeyPair() {
+        privateKey = null
+        _sshInfo.value = null
     }
 }

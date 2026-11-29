@@ -3,9 +3,16 @@ package com.koda.dev.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.koda.dev.core.ai.ModelFetcher
+import com.koda.dev.core.data.GitConfigPreferencesRepository
+import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.data.SettingsRepository
+import com.koda.dev.core.files.FileProjectFileSystem
 import com.koda.dev.core.model.AntirouteConnectionConfig
 import com.koda.dev.core.model.AntirouteQrParser
+import com.koda.dev.core.model.GitGlobalConfig
+import com.koda.dev.core.model.GitHostCredentialMeta
+import com.koda.dev.core.model.GitRepoStatus
+import com.koda.dev.core.model.GitSshKeyInfo
 import com.koda.dev.core.model.PopularProvider
 import com.koda.dev.core.model.PopularProviders
 import com.koda.dev.core.model.ProviderConfig
@@ -17,7 +24,10 @@ import com.koda.dev.core.data.sync.NoOpCloudSyncManager
 import com.koda.dev.core.data.sync.SyncAccountInfo
 import com.koda.dev.core.data.web.WebSearchPreferencesRepository
 import com.koda.dev.core.model.WebSearchEngine
+import com.koda.dev.core.terminal.GitEnvironmentManager
+import com.koda.dev.core.terminal.SshKeyGenerator
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +82,22 @@ data class GitHubDeviceAuthState(
     val error: String? = null
 )
 
+data class GitProjectOption(
+    val id: String,
+    val name: String,
+    val path: String
+)
+
+data class GitSettingsUiState(
+    val globalConfig: GitGlobalConfig = GitGlobalConfig(),
+    val credentials: List<GitHostCredentialMeta> = emptyList(),
+    val sshKeyInfo: GitSshKeyInfo? = null,
+    val projects: List<GitProjectOption> = emptyList(),
+    val selectedProjectId: String? = null,
+    val selectedRepoStatus: GitRepoStatus? = null,
+    val isBusy: Boolean = false
+)
+
 data class SettingsUiState(
     val providers: List<ProviderUiModel> = emptyList(),
     val activeProvider: ProviderUiModel? = null,
@@ -95,7 +121,8 @@ data class SettingsUiState(
     val webSearchEnabled: Boolean = true,
     val webSearchEngine: WebSearchEngine = WebSearchEngine.DUCKDUCKGO,
     val searxngUrl: String = "",
-    val searchApiKey: String = ""
+    val searchApiKey: String = "",
+    val git: GitSettingsUiState = GitSettingsUiState()
 )
 
 @HiltViewModel
@@ -103,7 +130,10 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val modelFetcher: ModelFetcher,
     private val cloudSyncManager: CloudSyncManager,
-    private val webSearchPreferencesRepository: WebSearchPreferencesRepository? = null
+    private val webSearchPreferencesRepository: WebSearchPreferencesRepository? = null,
+    private val gitConfigRepository: GitConfigPreferencesRepository? = null,
+    private val gitEnvironmentManager: GitEnvironmentManager? = null,
+    private val projectDao: ProjectDao? = null
 ) : ViewModel() {
 
     var ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
@@ -127,6 +157,26 @@ class SettingsViewModel @Inject constructor(
         this.ioDispatcher = ioDispatcher
     }
 
+    constructor(
+        settingsRepository: SettingsRepository,
+        modelFetcher: ModelFetcher,
+        ioDispatcher: kotlinx.coroutines.CoroutineDispatcher,
+        cloudSyncManager: CloudSyncManager,
+        gitConfigRepository: GitConfigPreferencesRepository?,
+        gitEnvironmentManager: GitEnvironmentManager?,
+        projectDao: ProjectDao?
+    ) : this(
+        settingsRepository = settingsRepository,
+        modelFetcher = modelFetcher,
+        cloudSyncManager = cloudSyncManager,
+        webSearchPreferencesRepository = null,
+        gitConfigRepository = gitConfigRepository,
+        gitEnvironmentManager = gitEnvironmentManager,
+        projectDao = projectDao
+    ) {
+        this.ioDispatcher = ioDispatcher
+    }
+
     private val _state = MutableStateFlow(
         SettingsUiState(
             terminalFontSizeSp = settingsRepository.getTerminalFontSize(),
@@ -135,7 +185,12 @@ class SettingsViewModel @Inject constructor(
             searxngUrl = webSearchPreferencesRepository?.getSearxngUrl() ?: "",
             searchApiKey = webSearchPreferencesRepository?.let { repo ->
                 repo.getApiKey(repo.getSearchEngine())
-            } ?: ""
+            } ?: "",
+            git = GitSettingsUiState(
+                globalConfig = gitConfigRepository?.getGlobalConfig() ?: GitGlobalConfig(),
+                credentials = gitConfigRepository?.getCredentialsMeta() ?: emptyList(),
+                sshKeyInfo = gitConfigRepository?.getSshKeyInfo()
+            )
         )
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -145,6 +200,7 @@ class SettingsViewModel @Inject constructor(
         observeSyncAccount()
         observeTerminalFontSize()
         observeWebSearchPreferences()
+        observeGitState()
     }
 
     private fun observeWebSearchPreferences() {
@@ -951,6 +1007,7 @@ class SettingsViewModel @Inject constructor(
             result.fold(
                 onSuccess = { count ->
                     cachedPassphrase = finalPass
+                    syncGitEnvironmentInternal()
                     _state.value = _state.value.copy(
                         isSyncing = false,
                         userMessage = "Restored $count provider configuration(s) from GitHub Gist!",
@@ -1038,6 +1095,7 @@ class SettingsViewModel @Inject constructor(
             val result = cloudSyncManager.importEncryptedPayloadJson(payloadJson.trim(), passphrase)
             result.fold(
                 onSuccess = { count ->
+                    syncGitEnvironmentInternal()
                     _state.value = _state.value.copy(
                         isBackupDialogOpen = false,
                         backupExportText = null,
@@ -1058,5 +1116,298 @@ class SettingsViewModel @Inject constructor(
                 }
             )
         }
+    }
+
+    private fun observeGitState() {
+        val repo = gitConfigRepository
+        if (repo != null) {
+            viewModelScope.launch {
+                repo.globalConfigFlow.collect { cfg ->
+                    _state.value = _state.value.copy(git = _state.value.git.copy(globalConfig = cfg))
+                }
+            }
+            viewModelScope.launch {
+                repo.credentialsFlow.collect { creds ->
+                    _state.value = _state.value.copy(git = _state.value.git.copy(credentials = creds))
+                }
+            }
+            viewModelScope.launch {
+                repo.sshKeyInfoFlow.collect { sshInfo ->
+                    _state.value = _state.value.copy(git = _state.value.git.copy(sshKeyInfo = sshInfo))
+                }
+            }
+        }
+
+        val dao = projectDao
+        if (dao != null) {
+            viewModelScope.launch {
+                dao.getAll().collect { entities ->
+                    val options = entities.map { entity ->
+                        GitProjectOption(
+                            id = entity.id,
+                            name = entity.name,
+                            path = resolveProjectDirectory(entity.treeUri).absolutePath
+                        )
+                    }
+                    val currentSelectedId = _state.value.git.selectedProjectId
+                    val nextSelectedId = when {
+                        currentSelectedId != null && options.any { it.id == currentSelectedId } -> currentSelectedId
+                        else -> options.firstOrNull()?.id
+                    }
+                    val inspected = kotlinx.coroutines.withContext(ioDispatcher) {
+                        val env = gitEnvironmentManager
+                        val option = nextSelectedId?.let { id -> options.firstOrNull { it.id == id } }
+                        if (env != null && option != null) {
+                            env.inspectRepository(projectId = option.id, projectName = option.name, projectDir = File(option.path))
+                        } else {
+                            null
+                        }
+                    }
+                    _state.value = _state.value.copy(
+                        git = _state.value.git.copy(
+                            projects = options,
+                            selectedProjectId = nextSelectedId,
+                            selectedRepoStatus = inspected
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveGitGlobalConfig(
+        userName: String,
+        userEmail: String,
+        defaultBranch: String,
+        pullRebase: Boolean
+    ) {
+        val repo = gitConfigRepository ?: return
+        viewModelScope.launch(ioDispatcher) {
+            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+            val sanitized = GitGlobalConfig(
+                userName = userName.trim(),
+                userEmail = userEmail.trim(),
+                defaultBranch = defaultBranch.trim().ifBlank { "main" },
+                pullRebase = pullRebase
+            )
+            repo.saveGlobalConfig(sanitized)
+            syncGitEnvironmentInternal()
+            _state.value = _state.value.copy(
+                git = _state.value.git.copy(isBusy = false),
+                userMessage = "Saved global Git config & synced terminals",
+                isErrorMessage = false
+            )
+        }
+    }
+
+    fun fillGitIdentityFromCloudSync() {
+        val account = _state.value.syncAccount
+        if (!account.isConnected) return
+        val current = _state.value.git.globalConfig
+        val nextName = account.username?.takeIf { it.isNotBlank() } ?: current.userName
+        val nextEmail = account.email?.takeIf { it.isNotBlank() } ?: current.userEmail
+        if (nextName.isBlank() && nextEmail.isBlank()) {
+            _state.value = _state.value.copy(
+                userMessage = "Cloud Sync account has no username or email set",
+                isErrorMessage = true
+            )
+            return
+        }
+        saveGitGlobalConfig(
+            userName = nextName,
+            userEmail = nextEmail,
+            defaultBranch = current.defaultBranch,
+            pullRebase = current.pullRebase
+        )
+    }
+
+    fun saveGitHostCredential(host: String, username: String, token: String) {
+        val repo = gitConfigRepository ?: return
+        val cleanHost = host.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').lowercase()
+        val cleanUser = username.trim()
+        val cleanToken = token.trim()
+        if (cleanHost.isBlank() || cleanUser.isBlank() || cleanToken.isBlank()) {
+            _state.value = _state.value.copy(
+                userMessage = "Host, username, and token are all required",
+                isErrorMessage = true
+            )
+            return
+        }
+        viewModelScope.launch(ioDispatcher) {
+            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+            repo.saveHostCredential(cleanHost, cleanUser, cleanToken)
+            syncGitEnvironmentInternal()
+            _state.value = _state.value.copy(
+                git = _state.value.git.copy(isBusy = false),
+                userMessage = "Saved HTTPS credentials for $cleanHost",
+                isErrorMessage = false
+            )
+        }
+    }
+
+    fun removeGitHostCredential(host: String) {
+        val repo = gitConfigRepository ?: return
+        viewModelScope.launch(ioDispatcher) {
+            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+            repo.removeHostCredential(host)
+            syncGitEnvironmentInternal()
+            _state.value = _state.value.copy(
+                git = _state.value.git.copy(isBusy = false),
+                userMessage = "Removed credentials for $host",
+                isErrorMessage = false
+            )
+        }
+    }
+
+    fun generateSshKeyPair() {
+        val repo = gitConfigRepository ?: return
+        viewModelScope.launch(ioDispatcher) {
+            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+            val global = repo.getGlobalConfig()
+            val comment = global.userEmail.ifBlank { global.userName }.ifBlank { "koda-dev@android" }
+            val result = runCatching {
+                val generated = SshKeyGenerator.generateKeyPair(comment = comment)
+                repo.saveSshKeyPair(generated.info, generated.privateKeyPem)
+                syncGitEnvironmentInternal()
+                generated
+            }
+            result.fold(
+                onSuccess = { generated ->
+                    _state.value = _state.value.copy(
+                        git = _state.value.git.copy(isBusy = false),
+                        userMessage = "Generated ${generated.info.algorithm} SSH keypair",
+                        isErrorMessage = false
+                    )
+                },
+                onFailure = { error ->
+                    _state.value = _state.value.copy(
+                        git = _state.value.git.copy(isBusy = false),
+                        userMessage = error.message ?: "Failed to generate SSH keypair",
+                        isErrorMessage = true
+                    )
+                }
+            )
+        }
+    }
+
+    fun removeSshKeyPair() {
+        val repo = gitConfigRepository ?: return
+        viewModelScope.launch(ioDispatcher) {
+            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+            repo.removeSshKeyPair()
+            syncGitEnvironmentInternal()
+            _state.value = _state.value.copy(
+                git = _state.value.git.copy(isBusy = false),
+                userMessage = "Removed SSH keypair",
+                isErrorMessage = false
+            )
+        }
+    }
+
+    fun selectGitProject(projectId: String) {
+        _state.value = _state.value.copy(
+            git = _state.value.git.copy(selectedProjectId = projectId)
+        )
+        viewModelScope.launch(ioDispatcher) {
+            inspectProjectInternal(projectId, _state.value.git.projects)
+        }
+    }
+
+    fun refreshSelectedRepoStatus() {
+        viewModelScope.launch(ioDispatcher) {
+            inspectProjectInternal(_state.value.git.selectedProjectId, _state.value.git.projects)
+        }
+    }
+
+    fun initSelectedProjectGit() {
+        val env = gitEnvironmentManager ?: return
+        val option = selectedGitProjectOption() ?: return
+        viewModelScope.launch(ioDispatcher) {
+            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+            val defaultBranch = _state.value.git.globalConfig.defaultBranch.ifBlank { "main" }
+            val result = env.initRepository(File(option.path), defaultBranch)
+            inspectProjectInternal(option.id, _state.value.git.projects)
+            _state.value = _state.value.copy(
+                git = _state.value.git.copy(isBusy = false),
+                userMessage = result.getOrElse { it.message ?: "Failed to initialize Git repository" },
+                isErrorMessage = result.isFailure
+            )
+        }
+    }
+
+    fun saveSelectedProjectOrigin(originUrl: String) {
+        val env = gitEnvironmentManager ?: return
+        val option = selectedGitProjectOption() ?: return
+        viewModelScope.launch(ioDispatcher) {
+            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+            val result = env.setOriginRemote(File(option.path), originUrl.trim())
+            inspectProjectInternal(option.id, _state.value.git.projects)
+            _state.value = _state.value.copy(
+                git = _state.value.git.copy(isBusy = false),
+                userMessage = result.getOrElse { it.message ?: "Failed to update origin remote" },
+                isErrorMessage = result.isFailure
+            )
+        }
+    }
+
+    fun saveSelectedProjectLocalIdentity(name: String, email: String) {
+        val env = gitEnvironmentManager ?: return
+        val option = selectedGitProjectOption() ?: return
+        viewModelScope.launch(ioDispatcher) {
+            _state.value = _state.value.copy(git = _state.value.git.copy(isBusy = true))
+            val result = env.setLocalIdentity(File(option.path), name.trim(), email.trim())
+            inspectProjectInternal(option.id, _state.value.git.projects)
+            _state.value = _state.value.copy(
+                git = _state.value.git.copy(isBusy = false),
+                userMessage = result.getOrElse { it.message ?: "Failed to update repo identity" },
+                isErrorMessage = result.isFailure
+            )
+        }
+    }
+
+    private fun selectedGitProjectOption(): GitProjectOption? {
+        val selectedId = _state.value.git.selectedProjectId ?: return null
+        return _state.value.git.projects.firstOrNull { it.id == selectedId }
+    }
+
+    private fun inspectProjectInternal(projectId: String?, options: List<GitProjectOption>) {
+        val env = gitEnvironmentManager ?: return
+        val option = projectId?.let { id -> options.firstOrNull { it.id == id } }
+        val status = option?.let {
+            env.inspectRepository(projectId = it.id, projectName = it.name, projectDir = File(it.path))
+        }
+        _state.value = _state.value.copy(
+            git = _state.value.git.copy(selectedRepoStatus = status)
+        )
+    }
+
+    private fun syncGitEnvironmentInternal() {
+        val repo = gitConfigRepository ?: return
+        val env = gitEnvironmentManager ?: return
+        env.syncGlobalEnvironment(
+            config = repo.getGlobalConfig(),
+            credentials = repo.getAllCredentialEntries(),
+            sshKeyInfo = repo.getSshKeyInfo(),
+            sshPrivateKeyPem = repo.getSshPrivateKey()
+        )
+    }
+
+    private fun resolveProjectDirectory(rootUri: String): File {
+        val trimmed = rootUri.trim()
+        if (trimmed.startsWith("/")) return File(trimmed)
+        val parsed = try {
+            android.net.Uri.parse(trimmed)
+        } catch (_: RuntimeException) {
+            null
+        }
+        val parsedPath = try {
+            parsed?.path
+        } catch (_: RuntimeException) {
+            null
+        }
+        if (!parsedPath.isNullOrBlank()) {
+            return FileProjectFileSystem.uriToFile(parsed!!)
+        }
+        return File(trimmed.removePrefix("file://"))
     }
 }
