@@ -38,15 +38,18 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Terminal
 import com.koda.dev.feature.terminal.WebPreviewSheet
 import com.koda.dev.feature.terminal.WorkspaceTerminalSheet
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -149,6 +152,7 @@ fun ChatScreen(
     var showWebPreviewSheet by remember { mutableStateOf(false) }
     var webPreviewInitialUrl by remember { mutableStateOf<String?>(null) }
     var showContextDialog by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
     var selectedDiffChange by remember { mutableStateOf<PendingChange?>(null) }
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -437,244 +441,273 @@ fun ChatScreen(
                         }
                     },
                     title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 6.dp)
                         ) {
-                            // Frosted Robot Avatar Disc
-                            Box(
-                                modifier = Modifier.size(36.dp),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                        .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                                        .border(
-                                            width = 0.75.dp,
-                                            brush = GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f),
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.SmartToy,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = Color(0xFFC9D1D9)
-                                    )
+                                Text(
+                                    text = state.sessionTitle.ifBlank { "Koda Dev" },
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color(0xFFF0F6FC),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (state.isGoalMode) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MaterialTheme.colorScheme.tertiaryContainer
+                                    ) {
+                                        Text(
+                                            text = if (state.activeStepCount > 0) "GOAL · Step ${state.activeStepCount}" else "GOAL MODE",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                val subtitleText = when {
+                                    state.isStreaming && state.isGoalMode -> "Autonomous Goal running…"
+                                    state.isStreaming -> "Working…"
+                                    else -> state.model
                                 }
                                 if (state.isStreaming) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(36.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color(0xFF2F81F7)
+                                        modifier = Modifier.size(10.dp),
+                                        strokeWidth = 1.5.dp,
+                                        color = Color(0xFF58A6FF)
+                                    )
+                                } else if (state.projectName.isNotBlank()) {
+                                    Icon(
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = Color(0xFF58A6FF)
                                     )
                                 }
-                            }
-
-                            Column(modifier = Modifier.weight(1f, fill = false)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                                if (state.projectName.isNotBlank()) {
                                     Text(
-                                        text = state.sessionTitle.ifBlank { "Koda Dev" },
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color(0xFFF0F6FC),
+                                        text = state.projectName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF8B949E),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    if (state.isGoalMode) {
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = MaterialTheme.colorScheme.tertiaryContainer
-                                        ) {
-                                            Text(
-                                                text = if (state.activeStepCount > 0) "GOAL · Step ${state.activeStepCount}" else "GOAL MODE",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    val subtitleText = when {
-                                        state.isStreaming && state.isGoalMode -> "Autonomous Goal running…"
-                                        state.isStreaming -> "Working…"
-                                        else -> state.model
-                                    }
-                                    if (state.projectName.isNotBlank()) {
-                                        Icon(
-                                            imageVector = Icons.Default.Folder,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(12.dp),
-                                            tint = Color(0xFF58A6FF)
-                                        )
-                                        Text(
-                                            text = state.projectName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF8B949E),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (subtitleText.isNotBlank()) {
-                                            Text(
-                                                text = "·",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFF8B949E)
-                                            )
-                                        }
-                                    }
                                     if (subtitleText.isNotBlank()) {
                                         Text(
-                                            text = subtitleText,
+                                            text = "·",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (state.isStreaming) Color(0xFF58A6FF) else Color(0xFF8B949E),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            color = Color(0xFF8B949E)
                                         )
                                     }
+                                }
+                                if (subtitleText.isNotBlank()) {
+                                    Text(
+                                        text = subtitleText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (state.isStreaming) Color(0xFF58A6FF) else Color(0xFF8B949E),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
                                 }
                             }
                         }
                     },
                     actions = {
-                        if (state.projectUri != null) {
-                            Row(
-                                modifier = Modifier.padding(end = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (onOpenEditor != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f), CircleShape)
-                                            .springPressClickable(onClick = onOpenEditor),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Code,
-                                            contentDescription = "Open Code Editor",
-                                            tint = Color(0xFF79C0FF),
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
-                                }
+                        val activePreviewUrl = state.activeBackgroundTasks
+                            .firstOrNull { it.detectedUrls.isNotEmpty() }
+                            ?.detectedUrls
+                            ?.firstOrNull()
+                        val browserState = state.browserState
+                        val isBrowserLive = browserState.isAgentActive ||
+                            browserState.currentUrl.isNotBlank() ||
+                            activePreviewUrl != null
 
-                                val activePreviewUrl = state.activeBackgroundTasks
-                                    .firstOrNull { it.detectedUrls.isNotEmpty() }
-                                    ?.detectedUrls
-                                    ?.firstOrNull()
-                                val browserState = state.browserState
-                                val isBrowserLive = browserState.isAgentActive ||
-                                    browserState.currentUrl.isNotBlank() ||
-                                    activePreviewUrl != null
+                        Row(
+                            modifier = Modifier.padding(end = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(GlassDesign.microGlassBackground(topAlpha = if (!state.isStreaming) 0.16f else 0.06f, bottomAlpha = 0.05f))
+                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = if (!state.isStreaming) 0.32f else 0.14f, bottomAlpha = 0.08f), CircleShape)
+                                    .springPressClickable(enabled = !state.isStreaming) { viewModel.startNewSession() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "New Chat",
+                                    tint = if (!state.isStreaming) Color(0xFFF0F6FC) else Color(0xFF484F58),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Box {
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
                                         .background(
                                             when {
-                                                browserState.isAgentActive -> GlassDesign.microGlassBackground(topAlpha = 0.28f, bottomAlpha = 0.14f)
-                                                isBrowserLive -> GlassDesign.microGlassBackground(topAlpha = 0.24f, bottomAlpha = 0.10f)
+                                                moreMenuExpanded -> GlassDesign.microGlassBackground(topAlpha = 0.28f, bottomAlpha = 0.10f)
+                                                browserState.isAgentActive -> GlassDesign.microGlassBackground(topAlpha = 0.24f, bottomAlpha = 0.12f)
                                                 else -> GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f)
                                             }
                                         )
                                         .border(
                                             0.75.dp,
-                                            if (isBrowserLive) {
-                                                GlassDesign.microGlassBorder(topAlpha = 0.55f, bottomAlpha = 0.20f)
+                                            if (moreMenuExpanded || isBrowserLive) {
+                                                GlassDesign.microGlassBorder(topAlpha = 0.50f, bottomAlpha = 0.18f)
                                             } else {
                                                 GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f)
                                             },
                                             CircleShape
                                         )
-                                        .springPressClickable {
-                                            webPreviewInitialUrl = if (browserState.currentUrl.isBlank()) activePreviewUrl else null
-                                            showWebPreviewSheet = true
-                                        },
+                                        .springPressClickable { moreMenuExpanded = true },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Public,
-                                        contentDescription = "Web Preview",
-                                        tint = when {
-                                            browserState.isAgentActive -> Color(0xFF58A6FF)
-                                            isBrowserLive -> Color(0xFF56D364)
-                                            else -> Color(0xFFC9D1D9)
-                                        },
-                                        modifier = Modifier.size(17.dp)
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "Workspace & Chat Menu",
+                                        tint = if (moreMenuExpanded) Color(0xFF58A6FF) else Color(0xFFC9D1D9),
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    if (browserState.isAgentActive) {
+                                    if (isBrowserLive) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
                                                 .padding(4.dp)
                                                 .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(0xFF58A6FF))
+                                                .background(
+                                                    if (browserState.isAgentActive) Color(0xFF58A6FF) else Color(0xFF56D364)
+                                                )
                                         )
                                     }
                                 }
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                        .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f), CircleShape)
-                                        .springPressClickable { showTerminalSheet = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Terminal,
-                                        contentDescription = "Project Terminal",
-                                        tint = Color(0xFFC9D1D9),
-                                        modifier = Modifier.size(17.dp)
+                                DropdownMenu(
+                                    expanded = moreMenuExpanded,
+                                    onDismissRequest = { moreMenuExpanded = false },
+                                    containerColor = Color(0xFF161B22),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f)
                                     )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(GlassDesign.microGlassBackground(topAlpha = if (!state.isStreaming) 0.16f else 0.06f, bottomAlpha = 0.05f))
-                                        .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = if (!state.isStreaming) 0.32f else 0.14f, bottomAlpha = 0.08f), CircleShape)
-                                        .springPressClickable(enabled = !state.isStreaming) { viewModel.startNewSession() },
-                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Add,
-                                        contentDescription = "New Chat",
-                                        tint = if (!state.isStreaming) Color(0xFFF0F6FC) else Color(0xFF484F58),
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
+                                    if (state.projectUri != null && onOpenEditor != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Code Editor", color = Color(0xFFF0F6FC)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Code,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF79C0FF),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                onOpenEditor()
+                                            }
+                                        )
+                                    }
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                        .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f), CircleShape)
-                                        .springPressClickable { showHistorySheet = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.History,
-                                        contentDescription = "Chat History",
-                                        tint = Color(0xFFC9D1D9),
-                                        modifier = Modifier.size(17.dp)
+                                    if (state.projectUri != null) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text("Web Preview", color = Color(0xFFF0F6FC))
+                                                    if (isBrowserLive) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = if (browserState.isAgentActive) Color(0x2658A6FF) else Color(0x263FB950)
+                                                        ) {
+                                                            Text(
+                                                                text = if (browserState.isAgentActive) "Agent" else "Live",
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = if (browserState.isAgentActive) Color(0xFF79C0FF) else Color(0xFF56D364),
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Public,
+                                                    contentDescription = null,
+                                                    tint = when {
+                                                        browserState.isAgentActive -> Color(0xFF58A6FF)
+                                                        isBrowserLive -> Color(0xFF56D364)
+                                                        else -> Color(0xFFC9D1D9)
+                                                    },
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                webPreviewInitialUrl = if (browserState.currentUrl.isBlank()) activePreviewUrl else null
+                                                showWebPreviewSheet = true
+                                            }
+                                        )
+
+                                        DropdownMenuItem(
+                                            text = { Text("Project Terminal", color = Color(0xFFF0F6FC)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Terminal,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFFC9D1D9),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                showTerminalSheet = true
+                                            }
+                                        )
+
+                                        HorizontalDivider(
+                                            color = Color(0xFF30363D),
+                                            modifier = Modifier.padding(vertical = 4.dp)
+                                        )
+                                    }
+
+                                    DropdownMenuItem(
+                                        text = { Text("Chat History", color = Color(0xFFF0F6FC)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.History,
+                                                contentDescription = null,
+                                                tint = Color(0xFFC9D1D9),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            showHistorySheet = true
+                                        }
                                     )
                                 }
                             }
