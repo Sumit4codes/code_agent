@@ -639,6 +639,12 @@ class PosixTerminalExecutor(
         env["GIT_CONFIG_PARAMETERS"] = "'core.createObject=rename' 'core.filemode=false' 'core.symlinks=false' 'safe.directory=*'"
         env["GIT_OPTIONAL_LOCKS"] = "0"
         env["LC_ALL"] = "C.UTF-8"
+        if (context != null) {
+            val hostGitCfg = File(File(context.filesDir, "git_home"), ".gitconfig")
+            if (hostGitCfg.exists()) {
+                env["GIT_CONFIG_GLOBAL"] = hostGitCfg.absolutePath
+            }
+        }
 
         return pb
     }

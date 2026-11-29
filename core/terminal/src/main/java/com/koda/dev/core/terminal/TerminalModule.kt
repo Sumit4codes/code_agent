@@ -45,6 +45,21 @@ object TerminalModule {
 
     @Provides
     @Singleton
+    fun provideGitEnvironmentManager(
+        @ApplicationContext context: Context,
+        ubuntuBootstrapManager: UbuntuBootstrapManager,
+        alpineBootstrapManager: AlpineBootstrapManager,
+        posixTerminalExecutor: PosixTerminalExecutor
+    ): GitEnvironmentManager = GitEnvironmentManager(
+        filesRootDir = context.filesDir,
+        ubuntuDir = ubuntuBootstrapManager.ubuntuDir,
+        alpineDir = alpineBootstrapManager.alpineDir,
+        alpinePublicDir = alpineBootstrapManager.publicDir,
+        terminalExecutor = posixTerminalExecutor
+    )
+
+    @Provides
+    @Singleton
     fun provideTerminalExecutor(impl: PosixTerminalExecutor): TerminalExecutor = impl
 
     @Provides
