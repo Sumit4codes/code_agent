@@ -52,13 +52,14 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -127,6 +128,7 @@ fun WebPreviewSheet(
     var isFullScreen by remember { mutableStateOf(false) }
     var showConsoleDrawer by remember { mutableStateOf(false) }
     var errorsOnlyFilter by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
 
     val activeUrl = browserState.currentUrl
     var urlInput by remember { mutableStateOf(initialUrl.orEmpty().ifBlank { activeUrl }) }
@@ -307,21 +309,16 @@ fun WebPreviewSheet(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (browserState.isAgentActive) Icons.Default.SmartToy else Icons.Default.Public,
-                                contentDescription = null,
-                                tint = if (browserState.isAgentActive) Color(0xFF58A6FF) else Color(0xFF3FB950),
-                                modifier = Modifier.size(16.dp)
+                        if (browserState.isAgentActive) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF58A6FF))
                             )
                         }
 
@@ -355,25 +352,8 @@ fun WebPreviewSheet(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Mobile / Desktop User-Agent Toggle
-                        val isDesktopUa = browserState.userAgentMode == BrowserUserAgentMode.DESKTOP
-                        PreviewIconPill(
-                            icon = if (isDesktopUa) Icons.Default.DesktopWindows else Icons.Default.Smartphone,
-                            label = if (isDesktopUa) "UA:Desk" else "UA:Mob",
-                            tint = if (isDesktopUa) Color(0xFFD2A8FF) else Color(0xFF8B949E),
-                            highlighted = isDesktopUa,
-                            onClick = {
-                                val nextUa = if (isDesktopUa) {
-                                    BrowserUserAgentMode.MOBILE_CLEAN
-                                } else {
-                                    BrowserUserAgentMode.DESKTOP
-                                }
-                                viewModel.setUserAgentMode(nextUa)
-                            }
-                        )
-
                         // Console Drawer Toggle
                         PreviewIconPill(
                             icon = Icons.Default.BugReport,
@@ -383,21 +363,112 @@ fun WebPreviewSheet(
                             onClick = { showConsoleDrawer = !showConsoleDrawer }
                         )
 
-                        // Reset Sandbox (wipes isolated cookies/storage/history)
-                        PreviewRoundIconButton(
-                            icon = Icons.Default.RestartAlt,
-                            contentDescription = "Reset Sandbox",
-                            onClick = {
-                                urlInput = ""
-                                viewModel.resetSandbox()
-                            }
-                        )
+                        // Overflow Menu (UA Mode, Fullscreen, External Browser, Reset Sandbox)
+                        val isDesktopUa = browserState.userAgentMode == BrowserUserAgentMode.DESKTOP
+                        Box {
+                            PreviewRoundIconButton(
+                                icon = Icons.Default.MoreVert,
+                                contentDescription = "Browser Options",
+                                onClick = { moreMenuExpanded = true }
+                            )
 
-                        PreviewRoundIconButton(
-                            icon = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                            contentDescription = if (isFullScreen) "Exit Fullscreen" else "Fullscreen",
-                            onClick = { isFullScreen = !isFullScreen }
-                        )
+                            DropdownMenu(
+                                expanded = moreMenuExpanded,
+                                onDismissRequest = { moreMenuExpanded = false },
+                                containerColor = Color(0xFF161B22),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f)
+                                )
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isDesktopUa) "Switch to Mobile UA" else "Switch to Desktop UA",
+                                            color = Color(0xFFF0F6FC)
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (isDesktopUa) Icons.Default.Smartphone else Icons.Default.DesktopWindows,
+                                            contentDescription = null,
+                                            tint = if (isDesktopUa) Color(0xFFD2A8FF) else Color(0xFF79C0FF),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        viewModel.setUserAgentMode(
+                                            if (isDesktopUa) BrowserUserAgentMode.MOBILE_CLEAN else BrowserUserAgentMode.DESKTOP
+                                        )
+                                    }
+                                )
+
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isFullScreen) "Exit Fullscreen" else "Fullscreen",
+                                            color = Color(0xFFF0F6FC)
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                            contentDescription = null,
+                                            tint = Color(0xFFC9D1D9),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        isFullScreen = !isFullScreen
+                                    }
+                                )
+
+                                if (activeUrl.startsWith("http://") || activeUrl.startsWith("https://")) {
+                                    DropdownMenuItem(
+                                        text = { Text("Open in External Browser", color = Color(0xFFF0F6FC)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.OpenInBrowser,
+                                                contentDescription = null,
+                                                tint = Color(0xFFC9D1D9),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeUrl)))
+                                            }
+                                        }
+                                    )
+                                }
+
+                                HorizontalDivider(
+                                    color = Color(0xFF30363D),
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+
+                                DropdownMenuItem(
+                                    text = { Text("Reset Sandbox", color = Color(0xFFFF7B72)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.RestartAlt,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFF7B72),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        urlInput = ""
+                                        viewModel.resetSandbox()
+                                    }
+                                )
+                            }
+                        }
 
                         PreviewRoundIconButton(
                             icon = Icons.Default.Close,
@@ -577,17 +648,6 @@ fun WebPreviewSheet(
                             innerTextField()
                         }
                     }
-
-                    PreviewRoundIconButton(
-                        icon = Icons.Default.OpenInBrowser,
-                        contentDescription = "Open in External Browser",
-                        enabled = activeUrl.startsWith("http://") || activeUrl.startsWith("https://"),
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeUrl)))
-                            }
-                        }
-                    )
                 }
 
                 if (browserState.isLoading) {

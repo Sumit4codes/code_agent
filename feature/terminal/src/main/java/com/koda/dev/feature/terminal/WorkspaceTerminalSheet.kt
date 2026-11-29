@@ -44,11 +44,14 @@ import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -98,6 +101,7 @@ fun WorkspaceTerminalSheet(
     var terminalViewInstance by remember { mutableStateOf<TerminalView?>(null) }
     var showFontSizeDialog by remember { mutableStateOf(false) }
     var isFullScreen by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
     val isKeyboardOpen = WindowInsets.isImeVisible
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -227,120 +231,84 @@ fun WorkspaceTerminalSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Left: Terminal Icon + Title + Environment Status Chip
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f, fill = false)
+                    // Left: Title + Environment Status Chip + Path
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), CircleShape),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Terminal,
-                                contentDescription = null,
-                                tint = TerminalPrompt,
-                                modifier = Modifier.size(16.dp)
+                            Text(
+                                text = "Terminal",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFFF0F6FC)
                             )
-                        }
 
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Terminal",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFFF0F6FC)
-                                )
+                            // Environment status badge (only shown during bootstrap or Alpine fallback)
+                            val isAlpine = !uiState.isUbuntuReady && uiState.isAlpineReady
+                            if (uiState.isBootstrapping || isAlpine) {
+                                val isInstalling = uiState.isBootstrapping
+                                val chipBg = if (isInstalling) Color(0xFF2E170C) else Color(0xFF152A1E)
+                                val chipBorder = if (isInstalling) Color(0xFFE95420).copy(alpha = 0.45f) else Color(0xFF2EA043).copy(alpha = 0.45f)
+                                val chipLabel = if (isInstalling) "Installing..." else "Alpine"
 
-                                // Environment status badge (only shown during bootstrap or Alpine fallback)
-                                val isAlpine = !uiState.isUbuntuReady && uiState.isAlpineReady
-                                if (uiState.isBootstrapping || isAlpine) {
-                                    val isInstalling = uiState.isBootstrapping
-                                    val chipBg = if (isInstalling) Color(0xFF2E170C) else Color(0xFF152A1E)
-                                    val chipBorder = if (isInstalling) Color(0xFFE95420).copy(alpha = 0.45f) else Color(0xFF2EA043).copy(alpha = 0.45f)
-                                    val chipLabel = if (isInstalling) "Installing..." else "Alpine"
-
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = chipBg,
-                                        border = BorderStroke(1.dp, chipBorder),
-                                        modifier = Modifier.height(18.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = chipBg,
+                                    border = BorderStroke(1.dp, chipBorder),
+                                    modifier = Modifier.height(18.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(5.dp)
-                                                    .background(
-                                                        color = if (isInstalling) Color(0xFFE95420) else Color(0xFF3FB950),
-                                                        shape = RoundedCornerShape(2.5.dp)
-                                                    )
-                                            )
-                                            Text(
-                                                text = chipLabel,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = if (isInstalling) Color(0xFFFF8A50) else Color(0xFF56D364)
-                                            )
-                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .background(
+                                                    color = if (isInstalling) Color(0xFFE95420) else Color(0xFF3FB950),
+                                                    shape = RoundedCornerShape(2.5.dp)
+                                                )
+                                        )
+                                        Text(
+                                            text = chipLabel,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (isInstalling) Color(0xFFFF8A50) else Color(0xFF56D364)
+                                        )
                                     }
                                 }
                             }
-
-                            // Subtitle: CWD or Project Name
-                            val displayPath = when {
-                                uiState.workingDirectory.isNotBlank() && uiState.workingDirectory != "/" -> uiState.workingDirectory
-                                !projectName.isNullOrBlank() -> projectName
-                                else -> uiState.projectName
-                            }
-                            Text(
-                                text = displayPath,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF8B949E),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
+
+                        // Subtitle: CWD or Project Name
+                        val displayPath = when {
+                            uiState.workingDirectory.isNotBlank() && uiState.workingDirectory != "/" -> uiState.workingDirectory
+                            !projectName.isNullOrBlank() -> projectName
+                            else -> uiState.projectName
+                        }
+                        Text(
+                            text = displayPath,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF8B949E),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
-                    // Right: Actions (Fullscreen toggle, Keyboard, Font size, Restart, Close)
+                    // Right: Streamlined Actions (Keyboard, More Menu, Close)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Toggle Fullscreen / Half-height
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), CircleShape)
-                                .springPressClickable { isFullScreen = !isFullScreen },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                contentDescription = if (isFullScreen) "Collapse to half screen" else "Expand to full screen",
-                                tint = Color(0xFFC9D1D9),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
                         // Soft keyboard toggle
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
                                 .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), CircleShape)
@@ -367,46 +335,87 @@ fun WorkspaceTerminalSheet(
                             )
                         }
 
-                        // Font size adjuster
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), CircleShape)
-                                .springPressClickable { showFontSizeDialog = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FormatSize,
-                                contentDescription = "Adjust Font Size",
-                                tint = Color(0xFFC9D1D9),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        // Overflow Menu (Fullscreen, Font Size, Restart)
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(GlassDesign.microGlassBackground(topAlpha = if (moreMenuExpanded) 0.28f else 0.14f, bottomAlpha = 0.05f))
+                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = if (moreMenuExpanded) 0.45f else 0.28f, bottomAlpha = 0.08f), CircleShape)
+                                    .springPressClickable { moreMenuExpanded = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Terminal options",
+                                    tint = if (moreMenuExpanded) Color(0xFF58A6FF) else Color(0xFFC9D1D9),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
 
-                        // Restart session
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), CircleShape)
-                                .springPressClickable { viewModel.restartSession() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Restart Session",
-                                tint = Color(0xFFC9D1D9),
-                                modifier = Modifier.size(16.dp)
-                            )
+                            DropdownMenu(
+                                expanded = moreMenuExpanded,
+                                onDismissRequest = { moreMenuExpanded = false },
+                                containerColor = Color(0xFF161B22),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f)
+                                )
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (isFullScreen) "Half Screen" else "Fullscreen", color = Color(0xFFF0F6FC)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                            contentDescription = null,
+                                            tint = Color(0xFFC9D1D9),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        isFullScreen = !isFullScreen
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Font Size", color = Color(0xFFF0F6FC)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.FormatSize,
+                                            contentDescription = null,
+                                            tint = Color(0xFFC9D1D9),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        showFontSizeDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Restart Session", color = Color(0xFFF0F6FC)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            tint = Color(0xFFC9D1D9),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        viewModel.restartSession()
+                                    }
+                                )
+                            }
                         }
 
                         // Close sheet
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
                                 .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), CircleShape)
