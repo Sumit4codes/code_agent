@@ -6,6 +6,7 @@ import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.interfaces.RSAPrivateCrtKey
 import java.security.interfaces.RSAPublicKey
 import java.util.Base64
 
@@ -43,40 +44,11 @@ object SshKeyGenerator {
             val pubBase64 = Base64.getEncoder().encodeToString(pubBlob)
             val publicKeyLine = "ssh-ed25519 $pubBase64 $comment".trim()
             val fingerprint = computeSha256Fingerprint(pubBlob)
-
-            val checkInt = SecureRandom().nextInt()
-            val privSectionRaw = buildByteStream {
-                writeIntBe(checkInt)
-                writeIntBe(checkInt)
+            val pem = buildOpenSshPrivateKeyPem(pubBlob = pubBlob, comment = comment) {
                 writeSshString("ssh-ed25519")
                 writeSshBytes(pub32)
                 writeSshBytes(seed32 + pub32)
-                writeSshString(comment)
             }
-            val padLen = (8 - (privSectionRaw.size % 8)) % 8
-            val paddedPriv = ByteArrayOutputStream(privSectionRaw.size + padLen).apply {
-                write(privSectionRaw)
-                for (i in 1..padLen) {
-                    write(i)
-                }
-            }.toByteArray()
-
-            val fullKeyBytes = buildByteStream {
-                write("openssh-key-v1\u0000".toByteArray(Charsets.US_ASCII))
-                writeSshString("none")
-                writeSshString("none")
-                writeSshBytes(ByteArray(0))
-                writeIntBe(1)
-                writeSshBytes(pubBlob)
-                writeSshBytes(paddedPriv)
-            }
-
-            val pem = wrapPem(
-                header = "-----BEGIN OPENSSH PRIVATE KEY-----",
-                footer = "-----END OPENSSH PRIVATE KEY-----",
-                bytes = fullKeyBytes,
-                lineWidth = 70
-            )
             GeneratedSshKeyPair(
                 info = GitSshKeyInfo(
                     algorithm = "Ed25519",
@@ -115,12 +87,23 @@ object SshKeyGenerator {
         val publicKeyLine = "ssh-rsa $pubBase64 $comment".trim()
         val fingerprint = computeSha256Fingerprint(pubBlob)
 
-        val pem = wrapPem(
-            header = "-----BEGIN PRIVATE KEY-----",
-            footer = "-----END PRIVATE KEY-----",
-            bytes = kp.private.encoded,
-            lineWidth = 64
-        )
+        val pem = when (val priv = kp.private) {
+            is RSAPrivateCrtKey -> buildOpenSshPrivateKeyPem(pubBlob = pubBlob, comment = comment) {
+                writeSshString("ssh-rsa")
+                writeMpint(priv.modulus)
+                writeMpint(priv.publicExponent)
+                writeMpint(priv.privateExponent)
+                writeMpint(priv.crtCoefficient)
+                writeMpint(priv.primeP)
+                writeMpint(priv.primeQ)
+            }
+            else -> wrapPem(
+                header = "-----BEGIN PRIVATE KEY-----",
+                footer = "-----END PRIVATE KEY-----",
+                bytes = kp.private.encoded,
+                lineWidth = 64
+            )
+        }
         return GeneratedSshKeyPair(
             info = GitSshKeyInfo(
                 algorithm = "RSA-4096",
@@ -130,6 +113,43 @@ object SshKeyGenerator {
                 createdAtMs = System.currentTimeMillis()
             ),
             privateKeyPem = pem
+        )
+    }
+
+    private inline fun buildOpenSshPrivateKeyPem(
+        pubBlob: ByteArray,
+        comment: String,
+        writePrivateFields: ByteArrayOutputStream.() -> Unit
+    ): String {
+        val checkInt = SecureRandom().nextInt()
+        val privSectionRaw = buildByteStream {
+            writeIntBe(checkInt)
+            writeIntBe(checkInt)
+            writePrivateFields()
+            writeSshString(comment)
+        }
+        val padLen = (8 - (privSectionRaw.size % 8)) % 8
+        val paddedPriv = ByteArrayOutputStream(privSectionRaw.size + padLen).apply {
+            write(privSectionRaw)
+            for (i in 1..padLen) {
+                write(i)
+            }
+        }.toByteArray()
+
+        val fullKeyBytes = buildByteStream {
+            write("openssh-key-v1\u0000".toByteArray(Charsets.US_ASCII))
+            writeSshString("none")
+            writeSshString("none")
+            writeSshBytes(ByteArray(0))
+            writeIntBe(1)
+            writeSshBytes(pubBlob)
+            writeSshBytes(paddedPriv)
+        }
+        return wrapPem(
+            header = "-----BEGIN OPENSSH PRIVATE KEY-----",
+            footer = "-----END OPENSSH PRIVATE KEY-----",
+            bytes = fullKeyBytes,
+            lineWidth = 70
         )
     }
 

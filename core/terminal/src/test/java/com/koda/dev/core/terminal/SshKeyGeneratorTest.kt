@@ -34,6 +34,8 @@ class SshKeyGeneratorTest {
         assertEquals("RSA-4096", rsa.info.algorithm)
         assertTrue(rsa.info.publicKey.startsWith("ssh-rsa "))
         assertTrue(rsa.info.fingerprint.startsWith("SHA256:"))
+        assertTrue(rsa.privateKeyPem.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----"))
+        assertTrue(rsa.privateKeyPem.trimEnd().endsWith("-----END OPENSSH PRIVATE KEY-----"))
         assertSshKeygenValidIfInstalled(rsa)
     }
 
