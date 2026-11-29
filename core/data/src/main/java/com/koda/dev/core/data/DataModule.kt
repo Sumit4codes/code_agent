@@ -114,7 +114,24 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun provideCloudSyncManager(impl: com.koda.dev.core.data.sync.DefaultCloudSyncManager): com.koda.dev.core.data.sync.CloudSyncManager = impl
+    fun provideGitConfigPreferencesRepository(
+        impl: DefaultGitConfigPreferencesRepository
+    ): GitConfigPreferencesRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideCloudSyncManager(
+        settingsRepository: SettingsRepository,
+        gitHubGistSyncClient: com.koda.dev.core.data.sync.GitHubGistSyncClient,
+        syncAccountStorage: com.koda.dev.core.data.sync.SyncAccountStorage,
+        gitConfigRepository: GitConfigPreferencesRepository
+    ): com.koda.dev.core.data.sync.CloudSyncManager =
+        com.koda.dev.core.data.sync.DefaultCloudSyncManager(
+            settingsRepository,
+            gitHubGistSyncClient,
+            syncAccountStorage,
+            gitConfigRepository
+        )
 
     @Provides
     @Singleton

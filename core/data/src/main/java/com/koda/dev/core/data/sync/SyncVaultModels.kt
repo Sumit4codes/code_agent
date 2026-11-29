@@ -1,5 +1,7 @@
 package com.koda.dev.core.data.sync
 
+import com.koda.dev.core.model.GitGlobalConfig
+import com.koda.dev.core.model.GitSshKeyInfo
 import com.koda.dev.core.model.ProviderConfig
 import kotlinx.serialization.Serializable
 
@@ -8,7 +10,18 @@ data class SyncVault(
     val version: Int = 1,
     val exportedAt: Long = System.currentTimeMillis(),
     val appVersion: String = "1.1.1",
-    val items: List<SyncProviderItem> = emptyList()
+    val items: List<SyncProviderItem> = emptyList(),
+    val gitConfig: GitGlobalConfig? = null,
+    val gitCredentials: List<SyncGitCredentialItem> = emptyList(),
+    val gitSshKeyInfo: GitSshKeyInfo? = null,
+    val gitSshPrivateKey: String? = null
+)
+
+@Serializable
+data class SyncGitCredentialItem(
+    val host: String,
+    val username: String,
+    val token: String
 )
 
 @Serializable

@@ -1,5 +1,6 @@
 package com.koda.dev.core.data.sync
 
+import com.koda.dev.core.data.GitConfigPreferencesRepository
 import com.koda.dev.core.data.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,8 @@ interface CloudSyncManager {
 class DefaultCloudSyncManager @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val gitHubGistSyncClient: GitHubGistSyncClient,
-    private val syncAccountStorage: SyncAccountStorage
+    private val syncAccountStorage: SyncAccountStorage,
+    private val gitConfigRepository: GitConfigPreferencesRepository?
 ) : CloudSyncManager {
     private val _accountInfo = MutableStateFlow(
         try { syncAccountStorage.getAccountInfo() ?: SyncAccountInfo() } catch (_: Exception) { SyncAccountInfo() }
@@ -51,7 +53,16 @@ class DefaultCloudSyncManager @Inject constructor(
             val key = settingsRepository.getApiKey(provider.id)
             SyncProviderItem(config = provider, apiKey = key)
         }
-        SyncVault(items = items)
+        val gitCreds = gitConfigRepository?.getAllCredentialEntries().orEmpty().map { entry ->
+            SyncGitCredentialItem(host = entry.host, username = entry.username, token = entry.token)
+        }
+        SyncVault(
+            items = items,
+            gitConfig = gitConfigRepository?.getGlobalConfig(),
+            gitCredentials = gitCreds,
+            gitSshKeyInfo = gitConfigRepository?.getSshKeyInfo(),
+            gitSshPrivateKey = gitConfigRepository?.getSshPrivateKey()
+        )
     }
 
     override suspend fun restoreVault(vault: SyncVault): Int = withContext(Dispatchers.IO) {
@@ -59,6 +70,17 @@ class DefaultCloudSyncManager @Inject constructor(
         for (item in vault.items) {
             settingsRepository.saveProvider(item.config, item.apiKey)
             count++
+        }
+        vault.gitConfig?.let { gitConfigRepository?.saveGlobalConfig(it) }
+        vault.gitCredentials.forEach { cred ->
+            if (cred.host.isNotBlank() && cred.token.isNotBlank()) {
+                gitConfigRepository?.saveHostCredential(cred.host, cred.username, cred.token)
+            }
+        }
+        val sshInfo = vault.gitSshKeyInfo
+        val sshPriv = vault.gitSshPrivateKey
+        if (sshInfo != null && sshInfo.publicKey.isNotBlank() && !sshPriv.isNullOrBlank()) {
+            gitConfigRepository?.saveSshKeyPair(sshInfo, sshPriv)
         }
         count
     }
