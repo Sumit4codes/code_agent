@@ -180,13 +180,13 @@ class DefaultGitConfigPreferencesRepository @Inject constructor(
 
         fun normalizeHost(rawHost: String): String {
             return rawHost.trim()
+                .lowercase()
                 .removePrefix("https://")
                 .removePrefix("http://")
                 .removePrefix("ssh://")
                 .substringBefore("/")
                 .substringAfterLast("@")
                 .filterNot { it.isWhitespace() }
-                .lowercase()
         }
 
         private fun tokenKey(normalizedHost: String): String = "git_pat_$normalizedHost"

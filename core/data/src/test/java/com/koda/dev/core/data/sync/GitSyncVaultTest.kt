@@ -1,5 +1,6 @@
 package com.koda.dev.core.data.sync
 
+import com.koda.dev.core.data.DefaultGitConfigPreferencesRepository
 import com.koda.dev.core.model.GitGlobalConfig
 import com.koda.dev.core.model.GitSshKeyInfo
 import kotlinx.serialization.json.Json
@@ -71,5 +72,17 @@ class GitSyncVaultTest {
         assertEquals(0, restored.gitCredentials.size)
         assertNull(restored.gitSshKeyInfo)
         assertNull(restored.gitSshPrivateKey)
+    }
+
+    @Test
+    fun normalizeHost_stripsUppercaseSchemesAndUserInfo() {
+        assertEquals(
+            "github.com",
+            DefaultGitConfigPreferencesRepository.normalizeHost("HTTPS://User@GitHub.COM/org/repo")
+        )
+        assertEquals(
+            "git.corp.local",
+            DefaultGitConfigPreferencesRepository.normalizeHost("SSH://alice@git.corp.local/team")
+        )
     }
 }
