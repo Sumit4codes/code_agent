@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetAddress
 
 class BrowserSecurityPolicyTest {
 
@@ -105,5 +106,96 @@ class BrowserSecurityPolicyTest {
                 BrowserSecurityPolicy.isSubresourceAllowed(url, BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK)
             )
         }
+    }
+
+    @Test
+    fun `blocks alternative ipv4 notations non-dot1 loopback and dns-resolved private ips`() {
+        val obfuscatedTargets = listOf(
+            "https://2852039166/latest/meta-data/",
+            "https://0xc0a80101/",
+            "https://0251.0376.0251.0376/",
+            "https://10.1/",
+            "https://127.0.0.2/",
+            "https://[::ffff:169.254.169.254]/"
+        )
+        for (url in obfuscatedTargets) {
+            val nav = BrowserSecurityPolicy.validateNavigationUrl(url, BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK)
+            assertTrue("Expected obfuscated IP blocked navigation: $url", nav is BrowserSecurityPolicy.UrlCheckResult.Blocked)
+            assertFalse(
+                "Expected obfuscated IP blocked subresource: $url",
+                BrowserSecurityPolicy.isSubresourceAllowed(url, BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK)
+            )
+        }
+
+        val originalResolver = BrowserSecurityPolicy.dnsResolver
+        try {
+            BrowserSecurityPolicy.dnsResolver = { host ->
+                if (host == "rebind.evil.test") {
+                    arrayOf(InetAddress.getByAddress(host, byteArrayOf(169.toByte(), 254.toByte(), 169.toByte(), 254.toByte())))
+                } else {
+                    arrayOf(InetAddress.getByAddress(host, byteArrayOf(93, 184.toByte(), 216.toByte(), 34)))
+                }
+            }
+            val blocked = BrowserSecurityPolicy.validateNavigationUrlWithDns(
+                "https://rebind.evil.test/steal",
+                BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK
+            )
+            assertTrue(blocked is BrowserSecurityPolicy.UrlCheckResult.Blocked)
+            assertFalse(
+                BrowserSecurityPolicy.isSubresourceAllowed(
+                    "https://rebind.evil.test/sub.js",
+                    BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK,
+                    resolveDns = true
+                )
+            )
+
+            val allowed = BrowserSecurityPolicy.validateNavigationUrlWithDns(
+                "https://public.example.test/ok",
+                BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK
+            )
+            assertTrue(allowed is BrowserSecurityPolicy.UrlCheckResult.Allowed)
+        } finally {
+            BrowserSecurityPolicy.dnsResolver = originalResolver
+        }
+    }
+
+    @Test
+    fun `blocks external pages from probing loopback subresources and blocks spa bridge spoofing`() {
+        assertFalse(
+            BrowserSecurityPolicy.isSubresourceAllowed(
+                rawUrl = "http://127.0.0.1:5173/secret.js",
+                mode = BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK,
+                currentPageUrl = "https://evil.example/"
+            )
+        )
+        assertTrue(
+            BrowserSecurityPolicy.isSubresourceAllowed(
+                rawUrl = "http://127.0.0.1:5173/app.js",
+                mode = BrowserSandboxMode.PUBLIC_INTERNET_AND_LOOPBACK,
+                currentPageUrl = "http://127.0.0.1:5173/index.html"
+            )
+        )
+
+        assertFalse(
+            SandboxedWebViewBrowser.isAllowedSpaNavUpdate(
+                currentPageUrl = "https://evil.example/phish",
+                sourceOrigin = "https://evil.example",
+                reportedUrl = "https://github.com/login"
+            )
+        )
+        assertFalse(
+            SandboxedWebViewBrowser.isAllowedSpaNavUpdate(
+                currentPageUrl = "https://evil.example/phish",
+                sourceOrigin = "null",
+                reportedUrl = "https://evil.example/next"
+            )
+        )
+        assertTrue(
+            SandboxedWebViewBrowser.isAllowedSpaNavUpdate(
+                currentPageUrl = "https://app.example.com/home",
+                sourceOrigin = "https://app.example.com",
+                reportedUrl = "https://app.example.com/settings?tab=1"
+            )
+        )
     }
 }

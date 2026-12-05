@@ -137,7 +137,9 @@ class SandboxedWebViewBrowser @Inject constructor(
     }
 
     override suspend fun navigate(url: String, fromAgent: Boolean): BrowserNavigateResult {
-        val check = BrowserSecurityPolicy.validateNavigationUrl(url, _state.value.sandboxMode)
+        val check = withContext(Dispatchers.IO) {
+            BrowserSecurityPolicy.validateNavigationUrlWithDns(url, _state.value.sandboxMode)
+        }
         if (check is BrowserSecurityPolicy.UrlCheckResult.Blocked) {
             appendConsole(BrowserConsoleLevel.ERROR, check.reason, null, 0)
             _state.update { it.copy(errorBanner = check.reason) }
@@ -632,7 +634,29 @@ class SandboxedWebViewBrowser @Inject constructor(
                     request: WebResourceRequest?
                 ): WebResourceResponse? {
                     val targetUrl = request?.url?.toString() ?: return null
-                    if (!BrowserSecurityPolicy.isSubresourceAllowed(targetUrl, _state.value.sandboxMode)) {
+                    if (request.isForMainFrame) {
+                        val navCheck = BrowserSecurityPolicy.validateNavigationUrlWithDns(targetUrl, _state.value.sandboxMode)
+                        if (navCheck is BrowserSecurityPolicy.UrlCheckResult.Blocked) {
+                            appendConsole(BrowserConsoleLevel.ERROR, navCheck.reason, targetUrl, 0)
+                            _state.update { it.copy(errorBanner = navCheck.reason) }
+                            return WebResourceResponse(
+                                "text/plain",
+                                "utf-8",
+                                403,
+                                "Forbidden",
+                                emptyMap(),
+                                ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
+                        return null
+                    }
+                    if (!BrowserSecurityPolicy.isSubresourceAllowed(
+                            rawUrl = targetUrl,
+                            mode = _state.value.sandboxMode,
+                            currentPageUrl = _state.value.currentUrl,
+                            resolveDns = true
+                        )
+                    ) {
                         appendConsole(BrowserConsoleLevel.ERROR, "Blocked subresource by sandbox SSRF policy: $targetUrl", null, 0)
                         return WebResourceResponse(
                             "text/plain",
@@ -728,15 +752,20 @@ class SandboxedWebViewBrowser @Inject constructor(
                     wv,
                     "kodaBrowserBridge",
                     setOf("*")
-                ) { _, message, _, isMainFrame, _ ->
+                ) { _, message, sourceOrigin, isMainFrame, _ ->
                     if (!isMainFrame) return@addWebMessageListener
                     val payload = message.data ?: return@addWebMessageListener
+                    val activePageUrl = runCatching { wv.url }.getOrNull() ?: _state.value.currentUrl
                     runCatching {
                         val obj = jsonParser.parseToJsonElement(payload).jsonObject
                         if (obj["type"]?.jsonPrimitive?.content == "koda_spa_nav") {
                             val newUrl = obj["url"]?.jsonPrimitive?.content.orEmpty()
-                            val newTitle = obj["title"]?.jsonPrimitive?.content.orEmpty()
-                            if (newUrl.isNotBlank()) {
+                            val newTitle = obj["title"]?.jsonPrimitive?.content
+                                .orEmpty()
+                                .filterNot { it.isISOControl() }
+                                .trim()
+                                .take(200)
+                            if (isAllowedSpaNavUpdate(activePageUrl, sourceOrigin.toString(), newUrl)) {
                                 _state.update { cur ->
                                     cur.copy(
                                         currentUrl = newUrl,
@@ -1027,6 +1056,37 @@ class SandboxedWebViewBrowser @Inject constructor(
         private val jsonParser = Json {
             ignoreUnknownKeys = true
             isLenient = true
+        }
+
+        internal fun isAllowedSpaNavUpdate(
+            currentPageUrl: String?,
+            sourceOrigin: String?,
+            reportedUrl: String
+        ): Boolean {
+            if (reportedUrl.isBlank() || currentPageUrl.isNullOrBlank()) return false
+            if (sourceOrigin.isNullOrBlank() || sourceOrigin.equals("null", ignoreCase = true)) return false
+            return runCatching {
+                val reportedUri = java.net.URI(reportedUrl.trim())
+                val originUri = java.net.URI(sourceOrigin.trim())
+                val pageUri = java.net.URI(currentPageUrl.trim())
+                val scheme = reportedUri.scheme?.lowercase() ?: return false
+                if (scheme != "http" && scheme != "https") return false
+                sameOrigin(reportedUri, originUri) && sameOrigin(reportedUri, pageUri)
+            }.getOrDefault(false)
+        }
+
+        private fun sameOrigin(a: java.net.URI, b: java.net.URI): Boolean {
+            val schemeA = a.scheme?.lowercase() ?: return false
+            val schemeB = b.scheme?.lowercase() ?: return false
+            val hostA = a.host?.lowercase()?.removeSurrounding("[", "]") ?: return false
+            val hostB = b.host?.lowercase()?.removeSurrounding("[", "]") ?: return false
+            if (schemeA != schemeB || hostA != hostB) return false
+            return effectivePort(schemeA, a.port) == effectivePort(schemeB, b.port)
+        }
+
+        private fun effectivePort(scheme: String, port: Int): Int {
+            if (port > 0) return port
+            return if (scheme == "https") 443 else 80
         }
     }
 }
