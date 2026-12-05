@@ -2,6 +2,7 @@ package com.koda.dev.core.terminal
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -78,6 +79,19 @@ class LocalStaticDevServerTest {
 
         // Missing asset extensions still return 404 even in SPA mode
         assertEquals(404, httpGet("${server.baseUrl}/missing.png").first)
+    }
+
+    @Test
+    fun `escapes html in 404 responses and blocks credential dotfiles`() {
+        val xssResp = httpGet("${server.baseUrl}/<svg/onload=alert(1)>")
+        assertEquals(404, xssResp.first)
+        assertFalse("Raw HTML tag must not be reflected", xssResp.third.contains("<svg"))
+        assertTrue(xssResp.third.contains("&lt;svg/onload=alert(1)&gt;"))
+
+        File(rootDir, ".git-credentials").writeText("https://user:secret@github.com\n")
+        File(rootDir, ".npmrc").writeText("//registry.npmjs.org/:_authToken=secret\n")
+        assertEquals(403, httpGet("${server.baseUrl}/.git-credentials").first)
+        assertEquals(403, httpGet("${server.baseUrl}/.npmrc").first)
     }
 
     private fun httpGet(rawUrl: String): Triple<Int, String, String> {

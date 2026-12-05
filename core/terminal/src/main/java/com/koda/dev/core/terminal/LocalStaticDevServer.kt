@@ -220,7 +220,9 @@ class LocalStaticDevServer(
     }
 
     private fun writeTextResponse(out: BufferedOutputStream, status: Int, reason: String, bodyText: String) {
-        val html = "<!doctype html><html><body><h3>$status $reason</h3><p>$bodyText</p></body></html>"
+        val safeReason = escapeHtml(reason)
+        val safeBody = escapeHtml(bodyText)
+        val html = "<!doctype html><html><body><h3>$status $safeReason</h3><p>$safeBody</p></body></html>"
         val bodyBytes = html.toByteArray(StandardCharsets.UTF_8)
         val headers = buildString {
             append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
@@ -237,8 +239,22 @@ class LocalStaticDevServer(
 
     companion object {
         private val SENSITIVE_EXACT = setOf(
-            ".git", ".ssh", ".gradle", ".idea", ".ds_store", "thumbs.db", "local.properties", "release.keystore"
+            ".git", ".git-credentials", ".ssh", ".gradle", ".idea", ".ds_store", "thumbs.db",
+            "local.properties", "release.keystore", ".koda-cacerts.crt", ".npmrc", ".pypirc", ".netrc"
         )
+
+        private fun escapeHtml(text: String): String = buildString(text.length) {
+            for (ch in text) {
+                when (ch) {
+                    '&' -> append("&amp;")
+                    '<' -> append("&lt;")
+                    '>' -> append("&gt;")
+                    '"' -> append("&quot;")
+                    '\'' -> append("&#39;")
+                    else -> append(ch)
+                }
+            }
+        }
 
         private fun isSensitiveSegment(segment: String): Boolean {
             val lower = segment.lowercase()
