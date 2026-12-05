@@ -294,10 +294,9 @@ class UbuntuBootstrapManager(
 
         while (entry != null) {
             val destFile = File(targetDir, entry.name)
-            val destCanonical = try { destFile.canonicalPath } catch (_: Exception) { destFile.absolutePath }
 
-            // Zip-slip security guard
-            if (!destCanonical.startsWith(rootCanonical)) {
+            // Zip-slip security guard (fail closed with separator boundary)
+            if (!TarExtractionSafety.isWithinExtractionRoot(rootCanonical, destFile)) {
                 entry = tarIn.nextEntry
                 continue
             }
@@ -307,6 +306,10 @@ class UbuntuBootstrapManager(
                     destFile.mkdirs()
                 }
                 entry.isSymbolicLink -> {
+                    if (!TarExtractionSafety.isSafeSymlinkTarget(rootCanonical, destFile, entry.linkName)) {
+                        entry = tarIn.nextEntry
+                        continue
+                    }
                     destFile.parentFile?.mkdirs()
                     if (destFile.exists() || Files.isSymbolicLink(destFile.toPath())) {
                         destFile.delete()

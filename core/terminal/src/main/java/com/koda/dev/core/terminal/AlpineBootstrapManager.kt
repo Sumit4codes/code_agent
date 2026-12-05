@@ -276,9 +276,8 @@ class AlpineBootstrapManager(
         var entry: TarArchiveEntry? = tarIn.nextEntry
         while (entry != null) {
             val destFile = File(targetDir, entry.name)
-            val destCanonical = destFile.canonicalPath
-            // Zip-slip security guard
-            if (!destCanonical.startsWith(rootCanonical)) {
+            // Zip-slip security guard (fail closed with separator boundary)
+            if (!TarExtractionSafety.isWithinExtractionRoot(rootCanonical, destFile)) {
                 entry = tarIn.nextEntry
                 continue
             }
@@ -288,6 +287,10 @@ class AlpineBootstrapManager(
                     destFile.mkdirs()
                 }
                 entry.isSymbolicLink -> {
+                    if (!TarExtractionSafety.isSafeSymlinkTarget(rootCanonical, destFile, entry.linkName)) {
+                        entry = tarIn.nextEntry
+                        continue
+                    }
                     destFile.parentFile?.mkdirs()
                     if (destFile.exists() || Files.isSymbolicLink(destFile.toPath())) {
                         destFile.delete()

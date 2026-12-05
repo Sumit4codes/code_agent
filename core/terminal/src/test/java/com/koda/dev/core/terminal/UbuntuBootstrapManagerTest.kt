@@ -171,4 +171,45 @@ class UbuntuBootstrapManagerTest {
         assertTrue(updatedGroupText.contains("aid_ext_data_rw:x:1077:root"))
         assertTrue(updatedGroupText.contains("aid_everybody:x:9997:root"))
     }
+
+    @Test
+    fun extractTarGz_blocksSiblingPrefixTraversalAndEscapingSymlinks() {
+        val targetDir = File(rootDir, "ubuntu_safe").apply { mkdirs() }
+        val siblingDir = File(rootDir, "ubuntu_safe_evil").apply { mkdirs() }
+        val escapedFile = File(siblingDir, "pwn.txt")
+        val escapedSymlink = File(targetDir, "escape_link")
+        val safeSymlink = File(targetDir, "bin/sh")
+
+        val byteOut = ByteArrayOutputStream()
+        GZIPOutputStream(byteOut).use { gzOut ->
+            TarArchiveOutputStream(gzOut).use { tarOut ->
+                tarOut.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+
+                val siblingEntry = TarArchiveEntry("../ubuntu_safe_evil/pwn.txt")
+                val siblingBytes = "pwn".toByteArray()
+                siblingEntry.size = siblingBytes.size.toLong()
+                tarOut.putArchiveEntry(siblingEntry)
+                tarOut.write(siblingBytes)
+                tarOut.closeArchiveEntry()
+
+                val badSymlink = TarArchiveEntry("escape_link", TarArchiveEntry.LF_SYMLINK).apply {
+                    linkName = "../../outside"
+                }
+                tarOut.putArchiveEntry(badSymlink)
+                tarOut.closeArchiveEntry()
+
+                val goodSymlink = TarArchiveEntry("bin/sh", TarArchiveEntry.LF_SYMLINK).apply {
+                    linkName = "dash"
+                }
+                tarOut.putArchiveEntry(goodSymlink)
+                tarOut.closeArchiveEntry()
+            }
+        }
+
+        manager.extractTarGz(ByteArrayInputStream(byteOut.toByteArray()), targetDir)
+
+        assertTrue(!escapedFile.exists())
+        assertTrue(!java.nio.file.Files.isSymbolicLink(escapedSymlink.toPath()) && !escapedSymlink.exists())
+        assertTrue(java.nio.file.Files.isSymbolicLink(safeSymlink.toPath()))
+    }
 }
