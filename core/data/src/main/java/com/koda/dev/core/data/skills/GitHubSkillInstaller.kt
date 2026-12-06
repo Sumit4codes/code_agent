@@ -418,6 +418,12 @@ class GitHubSkillInstaller(
         if (relPath.isBlank() || relPath.startsWith("/") || relPath.contains("\\") || relPath.contains('\u0000')) {
             return false
         }
+        // Decode URL-encoded characters that could bypass traversal checks
+        val decoded = java.net.URLDecoder.decode(relPath, java.nio.charset.StandardCharsets.UTF_8)
+        if (decoded != relPath) {
+            // Recursively check the decoded version
+            return isSafeRelativeSkillFile(decoded)
+        }
         val segments = relPath.split('/')
         return segments.none { seg ->
             seg.isEmpty() || seg == "." || seg == ".." || seg == ".git"
