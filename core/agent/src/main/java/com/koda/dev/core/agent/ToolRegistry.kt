@@ -56,6 +56,20 @@ object ToolRegistry {
         )
         register(
             ToolSpec(
+                name = ToolNames.READ_SKILL,
+                description = "Load an installed workspace or global Agent Skill (SKILL.md) or one of its companion files (e.g. references, recipes, scripts). Call this before implementing when an available skill matches the task.",
+                parameters = ToolParameters(
+                    properties = mapOf(
+                        "name" to PropertyDef("string", "Skill slug or name from AVAILABLE SKILLS (e.g. 'animate')."),
+                        "file" to PropertyDef("string", "Optional relative path inside the skill folder (defaults to 'SKILL.md').")
+                    ),
+                    required = listOf("name")
+                )
+            ),
+            readOnly = true
+        )
+        register(
+            ToolSpec(
                 name = "search_code",
                 description = "Search for a text pattern across project files. Returns matching file paths and line numbers.",
                 parameters = ToolParameters(

@@ -1,6 +1,7 @@
 package com.koda.dev.core.agent
 
 import android.net.FakeUri
+import com.koda.dev.core.data.skills.WorkspaceSkillDiscovery
 import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.testing.FakeProjectFileSystem
 import kotlinx.coroutines.test.runTest
@@ -611,6 +612,67 @@ class ToolExecutorTest {
             assertEquals("No matches found", result.output)
         } finally {
             outsideDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `execute read_skill resolves project global companion files and rejects traversal`() = runTest {
+        val filesRoot = Files.createTempDirectory("global-skills-test").toFile()
+        try {
+            val discovery = WorkspaceSkillDiscovery(filesRoot) { null }
+            val projectSkillDir = File(tempDir, ".agents/skills/compose-polish").apply { mkdirs() }
+            File(projectSkillDir, "SKILL.md").writeText(
+                """
+                ---
+                name: compose-polish
+                description: Polish Compose UI
+                ---
+                Use spring animations.
+                """.trimIndent()
+            )
+            File(projectSkillDir, "references").mkdirs()
+            File(projectSkillDir, "references/tokens.md").writeText("Token list here")
+
+            val globalSkillDir = File(filesRoot, "global_skills/git-conventions").apply { mkdirs() }
+            File(globalSkillDir, "SKILL.md").writeText(
+                """
+                ---
+                name: git-conventions
+                description: Global commit conventions
+                ---
+                Use conventional commits.
+                """.trimIndent()
+            )
+
+            val realFs = com.koda.dev.core.files.FileProjectFileSystem(
+                dispatchers = com.koda.dev.core.common.DefaultAppDispatchers,
+                uriFactory = { file -> FakeUri("file://${file.absolutePath}") }
+            )
+            val skillExecutor = ToolExecutor(skillDiscovery = discovery)
+            skillExecutor.bind(realFs, FakeUri("file://${tempDir.absolutePath}"), tempDir)
+
+            val projectSkill = skillExecutor.execute("read_skill", """{"name":"compose-polish"}""")
+            assertTrue(projectSkill.success)
+            assertTrue(projectSkill.output.contains("Use spring animations."))
+
+            val companion = skillExecutor.execute(
+                "read_skill",
+                """{"name":"compose-polish","file":"references/tokens.md"}"""
+            )
+            assertTrue(companion.success)
+            assertTrue(companion.output.contains("Token list here"))
+
+            val globalSkill = skillExecutor.execute("read_skill", """{"name":"git-conventions"}""")
+            assertTrue(globalSkill.success)
+            assertTrue(globalSkill.output.contains("Use conventional commits."))
+
+            val traversal = skillExecutor.execute(
+                "read_skill",
+                """{"name":"compose-polish","file":"../../secret.txt"}"""
+            )
+            assertFalse(traversal.success)
+        } finally {
+            filesRoot.deleteRecursively()
         }
     }
 }

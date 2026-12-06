@@ -43,14 +43,16 @@ class ToolExecutor @Inject constructor(
     private val taskManager: com.koda.dev.core.terminal.TaskManager,
     private val webSearchClient: com.koda.dev.core.data.web.WebSearchClient,
     private val webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher,
-    private val browserController: AgentBrowserController
+    private val browserController: AgentBrowserController,
+    private val skillDiscovery: com.koda.dev.core.data.skills.WorkspaceSkillDiscovery? = null
 ) {
     // Secondary constructor with shared terminal executor for tests/lightweight usage
     constructor(
         terminalExecutor: TerminalExecutor = DefaultTerminalExecutor(),
         webSearchClient: com.koda.dev.core.data.web.WebSearchClient = com.koda.dev.core.data.web.DefaultWebSearchClient(),
         webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher = com.koda.dev.core.data.web.DefaultWebPageFetcher(),
-        browserController: AgentBrowserController = NoOpAgentBrowserController()
+        browserController: AgentBrowserController = NoOpAgentBrowserController(),
+        skillDiscovery: com.koda.dev.core.data.skills.WorkspaceSkillDiscovery? = null
     ) : this(
         terminalExecutor,
         (terminalExecutor as? com.koda.dev.core.terminal.PosixTerminalExecutor)?.let {
@@ -58,11 +60,13 @@ class ToolExecutor @Inject constructor(
         } ?: com.koda.dev.core.terminal.ManagedTaskManager(DefaultTerminalExecutor()),
         webSearchClient,
         webPageFetcher,
-        browserController
+        browserController,
+        skillDiscovery
     )
 
     private var fileSystem: ProjectFileSystem? = null
     private var projectRootUri: Uri? = null
+    private var localProjectDir: File? = null
 
     fun bind(fileSystem: ProjectFileSystem, rootUri: Uri, localWorkDir: File? = null) {
         this.fileSystem = fileSystem
@@ -72,12 +76,14 @@ class ToolExecutor @Inject constructor(
             val f = File(path)
             if (f.exists()) f else null
         }
+        this.localProjectDir = resolvedLocalDir
         terminalExecutor.bind(fileSystem, rootUri, resolvedLocalDir)
     }
 
     fun unbind() {
         this.fileSystem = null
         this.projectRootUri = null
+        this.localProjectDir = null
         terminalExecutor.unbind()
     }
 
@@ -139,6 +145,9 @@ class ToolExecutor @Inject constructor(
             }
             if (cleanName == ToolNames.BROWSER_RESET) {
                 return@withContext executeBrowserReset()
+            }
+            if (cleanName == ToolNames.READ_SKILL) {
+                return@withContext executeReadSkill(args)
             }
 
             val fs = fileSystem
@@ -955,6 +964,61 @@ class ToolExecutor @Inject constructor(
             success = ok,
             output = if (ok) "Sandboxed browser reset: cookies, storage, cache, and history cleared." else "Failed to reset browser."
         )
+    }
+
+    private suspend fun executeReadSkill(args: JsonObject): ToolResult {
+        val rawName = argString(args, "name")?.trim()
+        if (rawName.isNullOrBlank()) {
+            return ToolResult(false, "Missing 'name' argument for read_skill")
+        }
+        val companionFile = argString(args, "file")?.trim()?.takeIf { it.isNotBlank() }
+
+        val discovery = skillDiscovery
+        if (discovery != null) {
+            val resolved = discovery.resolveSkillFile(localProjectDir, rawName, companionFile)
+            if (resolved != null) {
+                val utf8 = resolved.content.toByteArray(Charsets.UTF_8)
+                val body = if (utf8.size > MAX_BYTES_PER_READ) {
+                    String(utf8, 0, MAX_BYTES_PER_READ, Charsets.UTF_8) +
+                        "\n\n[Truncated at 45 KB limit.]"
+                } else {
+                    resolved.content
+                }
+                val companionsNotice = if (resolved.skill.companionFiles.isNotEmpty() && resolved.fileName == "SKILL.md") {
+                    "\n\n---\nCompanion files in '${resolved.skill.slug}': ${resolved.skill.companionFiles.joinToString(", ")}"
+                } else {
+                    ""
+                }
+                return ToolResult(
+                    true,
+                    "Skill: ${resolved.skill.name} [${resolved.skill.scope.name.lowercase()}] (${resolved.fileName})\n\n$body$companionsNotice"
+                )
+            }
+        }
+
+        // Fallback via ProjectFileSystem (for unit tests with FakeProjectFileSystem)
+        val fs = fileSystem
+        val rootUri = projectRootUri
+        if (fs != null && rootUri != null) {
+            val cleanSlug = rawName.removePrefix("./").removePrefix("/")
+            if (!PathSafety.isValidRelativePath(".agents/skills/$cleanSlug")) {
+                return ToolResult(false, "Invalid skill name: $rawName")
+            }
+            val relFile = companionFile ?: "SKILL.md"
+            val fullRel = ".agents/skills/$cleanSlug/$relFile"
+            if (!PathSafety.isValidRelativePath(fullRel)) {
+                return ToolResult(false, "Invalid skill file path: $relFile")
+            }
+            val targetUri = fs.resolveRelativeUri(rootUri, fullRel)
+            if (targetUri != null && fs.exists(targetUri)) {
+                val content = fs.readTextFile(targetUri)
+                if (content != null) {
+                    return ToolResult(true, "Skill: $cleanSlug ($relFile)\n\n$content")
+                }
+            }
+        }
+
+        return ToolResult(false, "Skill '$rawName' not found or disabled.")
     }
 
     private class NoOpAgentBrowserController : AgentBrowserController {
