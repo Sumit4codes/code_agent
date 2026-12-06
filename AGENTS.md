@@ -14,6 +14,7 @@
 - On ARM64/aarch64 hosts scripts auto-use the bundled ARM64 aapt2 at `tools/bin/arm64-v8a/aapt2` (via `android.aapt2FromMavenOverride`); on x86_64 hosts the standard Google-Maven aapt2 is used.
 - `gradle.properties` enables local build cache, configuration cache, parallel execution, VFS watching, `-Xmx1536m` Gradle heap, and `-Xmx1024m` Kotlin daemon heap; `build.sh` and `test.sh` add `--no-daemon -Dorg.gradle.parallel=false -Dorg.gradle.workers.max=2` on ARM64 to limit LMK risk.
 - No lint/typecheck tasks are configured (no spotless/ktlint/detekt); verification is unit tests + build.
+- The Gradle build runs on JDK 21, but Kotlin bytecode targets JVM 17 (`jvmTarget = JVM_17`); Hilt/annotation processing is KSP-based (no kapt anywhere). compileSdk = targetSdk = 37, minSdk = 26.
 
 ## Modules
 
@@ -22,7 +23,8 @@
 
 ## Testing notes
 
-- Unit tests live in each module's `src/test` (e.g. `core/agent/src/test/java/com/koda/dev/core/agent/`); `core:testing` provides `FakeProjectFileSystem`/`FakeUri` for agent tests.
+- Unit tests live in each module's `src/test` (e.g. `core/agent/src/test/java/com/koda/dev/core/agent/`); `core:testing` provides `FakeProjectFileSystem`/`FakeUri`/`FakeAiProvider`/`FakePendingChangeDao` for agent tests.
+- `./test.sh -m agent` fuzzy-matches the module name to `:core:agent`; passing `-c ClassName` alone auto-detects the owning module (it scans `src/test` for a matching file). Extra args after `--` go straight to Gradle.
 
 ## Conventions
 
