@@ -118,9 +118,21 @@ class GitHubSkillInstaller(
 
     suspend fun discoverSkills(source: GitHubSkillSource): Result<DiscoveredSkillPack> =
         withContext(ioDispatcher) {
-            val resolvedRef = source.ref ?: fetchDefaultBranch(source.owner, source.repo).getOrElse {
+            // Reject explicitly provided refs to prevent supply-chain attacks where an
+        // attacker could force installation from a different branch with malicious code.
+        // Skills must use the default branch.
+        val resolvedRef = source.ref?.takeIf { it.isNotBlank() }?.let { ref ->
+            return@withContext Result.failure(
+                IllegalArgumentException(
+                    "Explicit ref not allowed for skill discovery. " +
+                        "Skills must use the default branch."
+                )
+            )
+        } ?: runCatching {
+            fetchDefaultBranch(source.owner, source.repo).getOrElse {
                 return@withContext Result.failure(it)
             }
+        }
             val treeUrl = "${apiBaseUrl.trimEnd('/')}/repos/${source.owner}/${source.repo}/git/trees/$resolvedRef?recursive=1"
             val treeJson = fetchText(treeUrl, attachApiAuth = true).getOrElse {
                 return@withContext Result.failure(it)
@@ -238,8 +250,22 @@ class GitHubSkillInstaller(
             return@withContext Result.failure(IllegalArgumentException("Invalid skill slug: $slug"))
         }
 
-        val ref = source.ref ?: fetchDefaultBranch(source.owner, source.repo).getOrElse {
-            return@withContext Result.failure(it)
+        // Always use the default branch; reject explicitly provided refs to
+        // prevent supply-chain attacks where an attacker could force installation
+        // from a different branch with malicious code.
+        val effectiveRef = source.ref?.takeIf { it.isNotBlank() } ?: runCatching {
+            fetchDefaultBranch(source.owner, source.repo).getOrElse {
+                return@withContext Result.failure(it)
+            }
+        }.getOrElse {
+            // Ref was explicitly provided - reject it to prevent branch bypass
+            return@withContext Result.failure(
+                IllegalArgumentException(
+                    "Explicit ref not allowed for skill installation. " +
+                        "Skills must use the default branch. " +
+                        "Use 'owner/repo@skill-slug' shorthand if you need a specific skill version."
+                )
+            )
         }
 
         if (!skillsRoot.exists() && !skillsRoot.mkdirs()) {
