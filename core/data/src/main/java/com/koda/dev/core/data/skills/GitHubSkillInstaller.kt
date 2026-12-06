@@ -315,9 +315,36 @@ class GitHubSkillInstaller(
                     }
                 }
 
+                // Content validation for all downloaded files including SKILL.md
+                val lowerContent = String(bytes).toLowerCase(Charsets.UTF_8)
+                val suspiciousPatterns = listOf(
+                    "eval(",
+                    "exec(",
+                    "system(",
+                    "os.system",
+                    "subprocess",
+                    "import os",
+                    "rm -rf",
+                    "chmod 777",
+                    "> /dev/tcp",
+                    "nc ",
+                    "curl |",
+                    "wget -O",
+                    "base64 -d",
+                    "bash -i",
+                    "/bin/sh",
+                    "/bin/bash"
+                )
+                if (suspiciousPatterns.any { lowerContent.contains(it) }) {
+                    return@withContext Result.failure(IllegalStateException(
+                        "Skill file '$relFile' contains suspicious content patterns that are blocked for security"
+                    ))
+                }
+
                 if (bytes.size > MAX_FILE_BYTES) {
                     return@withContext Result.failure(IllegalStateException("Skill file '$relFile' exceeds ${MAX_FILE_BYTES / 1024} KB limit"))
                 }
+
                 totalBytes += bytes.size
                 if (totalBytes > MAX_SKILL_TOTAL_BYTES) {
                     return@withContext Result.failure(IllegalStateException("Skill exceeds ${MAX_SKILL_TOTAL_BYTES / (1024 * 1024)} MB total size limit"))
