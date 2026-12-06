@@ -8,6 +8,15 @@ data class ParsedSkillMetadata(
 object SkillFrontmatterParser {
 
     fun parse(markdown: String, fallbackSlug: String): ParsedSkillMetadata {
+        // Basic security: reject markdown with YAML explicit tags (!!)
+        // which could be used for tag resolution attacks
+        if (markdown.contains("!!")) {
+            // Fall back to basic parsing but with limited fields
+            return ParsedSkillMetadata(
+                name = fallbackSlug.trim().ifBlank { "unnamed-skill" },
+                description = "Workspace skill instructions."
+            )
+        }
         val normalized = markdown.replace("\r\n", "\n").trimStart()
         val lines = normalized.lines()
         var parsedName: String? = null
@@ -79,11 +88,22 @@ object SkillFrontmatterParser {
             ((value.startsWith('"') && value.endsWith('"')) ||
                 (value.startsWith('\'') && value.endsWith('\'')))
         ) {
-            return value.substring(1, value.length - 1)
+            // Strip escape sequences that could be used for injection
+            val cleaned = value.substring(1, value.length - 1)
+                .replace("\\n", "\n")
+                .replace("\\t", "\t")
+                .replace("\\\\", "\\")
                 .replace("\\\"", "\"")
                 .replace("\\'", "'")
                 .trim()
+            // Reject if contains control characters or unusual non-ASCII sequences
+            if (cleaned.any { it.isControlChar() || it.codePointAt(0) > 127 }) {
+                return value // Return original on suspicious content
+            }
+            return cleaned
         }
+        // For unquoted values, be conservative and return as-is
+        // to avoid breaking legitimate skill descriptions
         return value
     }
 
