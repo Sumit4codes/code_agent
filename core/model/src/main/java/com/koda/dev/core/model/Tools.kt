@@ -25,6 +25,7 @@ data class PropertyDef(
 object ToolNames {
     const val LIST_FILES = "list_files"
     const val READ_FILE = "read_file"
+    const val READ_SKILL = "read_skill"
     const val SEARCH_CODE = "search_code"
     const val GET_FILE_SUMMARY = "get_file_summary"
     const val PROPOSE_FILE_EDIT = "propose_file_edit"
@@ -44,6 +45,7 @@ object ToolNames {
     val ALL = listOf(
         LIST_FILES,
         READ_FILE,
+        READ_SKILL,
         SEARCH_CODE,
         GET_FILE_SUMMARY,
         PROPOSE_FILE_EDIT,
