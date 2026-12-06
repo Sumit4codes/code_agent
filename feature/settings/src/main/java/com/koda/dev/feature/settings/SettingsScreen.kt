@@ -58,6 +58,7 @@ import com.koda.dev.core.model.ProviderType
 import com.koda.dev.core.model.WebSearchEngine
 import com.koda.dev.core.ui.glass.BackdropState
 import com.koda.dev.core.ui.glass.GlassDesign
+import com.koda.dev.core.ui.skills.SkillManagerDialog
 import com.koda.dev.core.ui.glass.captureBackdrop
 import com.koda.dev.core.ui.glass.liquidGlassBackdrop
 import com.koda.dev.core.ui.glass.rememberBackdropState
@@ -185,6 +186,21 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         onClick = {
                             viewModel.refreshSelectedRepoStatus()
                             activeSheet = SettingsDetailSheet.GIT
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
+                    val enabledGlobalCount = state.globalSkills.installedSkills.count { it.isEnabled }
+                    SettingsPreferenceRow(
+                        icon = Icons.Default.AutoAwesome,
+                        iconTint = Color(0xFFD2A8FF),
+                        title = "Global Skills",
+                        value = when {
+                            state.globalSkills.installedSkills.isEmpty() -> "Search GitHub or pick curated"
+                            else -> "$enabledGlobalCount enabled · ${state.globalSkills.installedSkills.size} installed"
+                        },
+                        onClick = {
+                            viewModel.refreshGlobalSkills()
+                            activeSheet = SettingsDetailSheet.SKILLS
                         }
                     )
                     HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
@@ -416,6 +432,27 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     }
                 )
             }
+        }
+        SettingsDetailSheet.SKILLS -> {
+            SkillManagerDialog(
+                state = state.globalSkills,
+                onDismiss = { activeSheet = null },
+                onSearchQueryChange = { viewModel.updateGlobalSkillSearchQuery(it) },
+                onSearchGitHubRepos = { viewModel.searchGlobalSkillRepos() },
+                onSelectSearchResultRepo = { viewModel.openGlobalSkillSearchRepo(it) },
+                onSourceInputChange = { viewModel.updateGlobalSkillSourceInput(it) },
+                onDiscoverFromSource = { viewModel.discoverGlobalSkillsFromSource() },
+                onSelectCuratedSkill = { viewModel.selectCuratedGlobalSkill(it) },
+                onToggleCandidateSelection = { viewModel.toggleGlobalSkillCandidate(it) },
+                onInstallSelected = { viewModel.installSelectedGlobalSkills() },
+                onClearDiscovered = { viewModel.clearDiscoveredGlobalSkills() },
+                onToggleInstalledSkill = { slug, enabled ->
+                    viewModel.toggleInstalledGlobalSkill(slug, enabled)
+                },
+                onUpdateInstalledSkill = { viewModel.updateInstalledGlobalSkill(it) },
+                onRemoveInstalledSkill = { viewModel.removeInstalledGlobalSkill(it) },
+                onReadSkillPreview = { viewModel.readGlobalSkillPreview(it) }
+            )
         }
         SettingsDetailSheet.SYNC -> {
             SettingsDetailDialog(

@@ -43,6 +43,7 @@ import com.koda.dev.core.ui.glass.springPressClickable
 
 internal enum class SettingsDetailSheet {
     AGENT,
+    SKILLS,
     TERMINAL,
     WEB_SEARCH,
     GIT,

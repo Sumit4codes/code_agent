@@ -26,16 +26,25 @@ import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.data.SessionDao
 import com.koda.dev.core.data.SessionEntity
 import com.koda.dev.core.data.SettingsRepository
+import com.koda.dev.core.data.skills.GitHubSkillInstaller
+import com.koda.dev.core.data.skills.SkillManagerDelegate
+import com.koda.dev.core.data.skills.WorkspaceSkillDiscovery
+import com.koda.dev.core.files.FileProjectFileSystem
 import com.koda.dev.core.files.ProjectFileSystem
 import com.koda.dev.core.model.ActiveToolExecution
 import com.koda.dev.core.model.AttachmentType
 import com.koda.dev.core.model.ChangeStatus
 import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.ChatSession
+import com.koda.dev.core.model.CuratedSkillEntry
+import com.koda.dev.core.model.GitHubRepoSearchResult
+import com.koda.dev.core.model.InstalledSkill
 import com.koda.dev.core.model.Message
 import com.koda.dev.core.model.MessageRole
 import com.koda.dev.core.model.PendingChange
 import com.koda.dev.core.model.ProviderConfig
+import com.koda.dev.core.model.SkillManagerUiState
+import com.koda.dev.core.model.SkillScope
 import com.koda.dev.core.model.ToolCallData
 import com.koda.dev.core.model.ToolExecutionStatus
 import com.koda.dev.core.terminal.browser.AgentBrowserController
@@ -55,6 +64,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
@@ -80,7 +90,9 @@ data class ChatState(
     val activeProvider: ProviderConfig? = null,
     val contextUsage: ContextUsageState = ContextUsageState(),
     val pendingAttachments: List<ChatAttachment> = emptyList(),
-    val browserState: BrowserSessionState = BrowserSessionState()
+    val browserState: BrowserSessionState = BrowserSessionState(),
+    val skills: SkillManagerUiState = SkillManagerUiState(scope = SkillScope.PROJECT),
+    val effectiveEnabledSkillCount: Int = 0
 )
 
 @HiltViewModel
@@ -98,7 +110,9 @@ class ChatViewModel @Inject constructor(
     private val pendingChangeDao: PendingChangeDao,
     private val settingsRepository: SettingsRepository,
     private val fileSystem: ProjectFileSystem,
-    private val attachmentReader: ChatAttachmentReader
+    private val attachmentReader: ChatAttachmentReader,
+    private val skillInstaller: GitHubSkillInstaller? = null,
+    private val skillDiscovery: WorkspaceSkillDiscovery? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatState())
@@ -108,8 +122,31 @@ class ChatViewModel @Inject constructor(
     private var agentJob: Job? = null
     private var sessionsJob: Job? = null
     private var activeTaskId: String? = null
+    @Volatile
+    private var cachedEffectiveSkills: List<InstalledSkill> = emptyList()
+    internal var skillIoDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
+
+    private val skillDelegate: SkillManagerDelegate? by lazy {
+        if (skillInstaller != null && skillDiscovery != null) {
+            SkillManagerDelegate(
+                scope = SkillScope.PROJECT,
+                installer = skillInstaller,
+                discovery = skillDiscovery,
+                coroutineScope = viewModelScope,
+                ioDispatcher = skillIoDispatcher,
+                projectDirProvider = { resolveProjectDir() }
+            )
+        } else {
+            null
+        }
+    }
 
     init {
+        viewModelScope.launch {
+            skillDelegate?.state?.collect { skillState ->
+                _state.update { it.copy(skills = skillState) }
+            }
+        }
         // Observe active background tasks to surface in the UI
         viewModelScope.launch {
             taskManager.activeTasksFlow.collect { tasks ->
@@ -440,6 +477,7 @@ class ChatViewModel @Inject constructor(
             projectName = name,
             projectId = projectId
         )
+        refreshSkills()
 
         // Observe all sessions for this project
         sessionsJob?.cancel()
@@ -934,6 +972,7 @@ class ChatViewModel @Inject constructor(
                 val activeConfig = settingsRepository.getActiveProvider()
                 val currentModel = activeConfig?.model?.takeIf { it.isNotBlank() } ?: _state.value.model
                 val custom = activeConfig?.systemPrompt?.takeIf { it.isNotBlank() }
+                refreshEffectiveSkillsSync()
                 val effectiveSystemPrompt = buildSystemPrompt(projectName, custom)
 
                 val taskId = agentWorkManager.startTask(
@@ -962,7 +1001,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private fun buildSystemPrompt(projectName: String, custom: String?): String {
+    internal fun buildSystemPrompt(projectName: String, custom: String?): String {
         return buildString {
             if (projectName.isNotBlank()) {
                 append("You are an expert coding assistant working within the project '$projectName'.\n")
@@ -1004,6 +1043,12 @@ class ChatViewModel @Inject constructor(
             append("- If snapshot reports `[ACTION REQUIRED]` (login wall, Google OAuth block, or CAPTCHA/Turnstile), do not retry blindly — ask the user to open Web Preview (`Watch`) to sign in or verify manually.\n")
             append("- Call `browser_screenshot` when layout, styling, responsiveness, or visual rendering matters.\n")
             append("- Use `browser_reset` to clear isolated sandbox cookies, DOM storage, and history between tasks.\n")
+            val skillsPrompt = skillDiscovery?.formatAvailableSkillsPrompt(cachedEffectiveSkills).orEmpty()
+            if (skillsPrompt.isNotBlank()) {
+                append("\n")
+                append(skillsPrompt)
+                append("\n")
+            }
             if (custom != null) {
                 append("\nUser Instructions:\n$custom\n")
             }
@@ -1288,5 +1333,85 @@ class ChatViewModel @Inject constructor(
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    fun refreshSkills() {
+        skillDelegate?.refreshInstalled()
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshEffectiveSkillsSync()
+        }
+    }
+
+    fun updateSkillSearchQuery(query: String) {
+        skillDelegate?.updateSearchQuery(query)
+    }
+
+    fun searchSkillRepos() {
+        skillDelegate?.searchGitHubRepos()
+    }
+
+    fun openSkillSearchRepo(repo: GitHubRepoSearchResult) {
+        skillDelegate?.openSearchRepo(repo)
+    }
+
+    fun updateSkillSourceInput(input: String) {
+        skillDelegate?.updateSourceInput(input)
+    }
+
+    fun discoverSkillsFromSource() {
+        skillDelegate?.discoverFromSource()
+    }
+
+    fun selectCuratedSkill(entry: CuratedSkillEntry) {
+        skillDelegate?.selectCuratedSkill(entry)
+    }
+
+    fun toggleSkillCandidate(slug: String) {
+        skillDelegate?.toggleCandidateSelection(slug)
+    }
+
+    fun installSelectedSkills() {
+        skillDelegate?.installSelectedCandidates {
+            refreshEffectiveSkillsSync()
+        }
+    }
+
+    fun clearDiscoveredSkills() {
+        skillDelegate?.clearDiscovered()
+    }
+
+    fun toggleInstalledSkill(slug: String, enabled: Boolean) {
+        skillDelegate?.toggleInstalledSkill(slug, enabled) {
+            refreshEffectiveSkillsSync()
+        }
+    }
+
+    fun updateInstalledSkill(skill: InstalledSkill) {
+        skillDelegate?.updateInstalledSkill(skill) {
+            refreshEffectiveSkillsSync()
+        }
+    }
+
+    fun removeInstalledSkill(slug: String) {
+        skillDelegate?.removeInstalledSkill(slug) {
+            refreshEffectiveSkillsSync()
+        }
+    }
+
+    fun readInstalledSkillPreview(skill: InstalledSkill): String? {
+        return skillDiscovery?.resolveSkillFile(resolveProjectDir(), skill.slug)?.content
+    }
+
+    private fun refreshEffectiveSkillsSync() {
+        val disc = skillDiscovery ?: return
+        val effective = runCatching { disc.getEffectiveEnabledSkills(resolveProjectDir()) }.getOrDefault(emptyList())
+        cachedEffectiveSkills = effective
+        _state.update { it.copy(effectiveEnabledSkillCount = effective.size) }
+    }
+
+    private fun resolveProjectDir(): File? {
+        val uri = _state.value.projectUri ?: return null
+        val file = FileProjectFileSystem.uriToFile(uri)
+        return if (file.exists() && file.isDirectory) file else null
     }
 }

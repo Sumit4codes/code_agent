@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Terminal
+import com.koda.dev.core.ui.skills.SkillManagerDialog
 import com.koda.dev.feature.terminal.WebPreviewSheet
 import com.koda.dev.feature.terminal.WorkspaceTerminalSheet
 import androidx.compose.material3.CircularProgressIndicator
@@ -149,6 +151,7 @@ fun ChatScreen(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showDiffBottomSheet by remember { mutableStateOf(false) }
     var showTerminalSheet by remember { mutableStateOf(false) }
+    var showSkillsSheet by remember { mutableStateOf(false) }
     var showWebPreviewSheet by remember { mutableStateOf(false) }
     var webPreviewInitialUrl by remember { mutableStateOf<String?>(null) }
     var showContextDialog by remember { mutableStateOf(false) }
@@ -688,6 +691,44 @@ fun ChatScreen(
                                             }
                                         )
 
+                                        DropdownMenuItem(
+                                            text = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text("Workspace Skills", color = Color(0xFFF0F6FC))
+                                                    if (state.skills.installedSkills.isNotEmpty()) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = Color(0x2658A6FF)
+                                                        ) {
+                                                            Text(
+                                                                text = "${state.skills.installedSkills.size}",
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = Color(0xFF79C0FF),
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF79C0FF),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                viewModel.refreshSkills()
+                                                showSkillsSheet = true
+                                            }
+                                        )
+
                                         HorizontalDivider(
                                             color = Color(0xFF30363D),
                                             modifier = Modifier.padding(vertical = 4.dp)
@@ -898,6 +939,26 @@ fun ChatScreen(
             projectId = effectiveProjectId.ifBlank { null },
             projectName = state.projectName.ifBlank { null },
             onDismiss = { showTerminalSheet = false }
+        )
+    }
+
+    if (showSkillsSheet) {
+        SkillManagerDialog(
+            state = state.skills,
+            onDismiss = { showSkillsSheet = false },
+            onSearchQueryChange = { viewModel.updateSkillSearchQuery(it) },
+            onSearchGitHubRepos = { viewModel.searchSkillRepos() },
+            onSelectSearchResultRepo = { viewModel.openSkillSearchRepo(it) },
+            onSourceInputChange = { viewModel.updateSkillSourceInput(it) },
+            onDiscoverFromSource = { viewModel.discoverSkillsFromSource() },
+            onSelectCuratedSkill = { viewModel.selectCuratedSkill(it) },
+            onToggleCandidateSelection = { viewModel.toggleSkillCandidate(it) },
+            onInstallSelected = { viewModel.installSelectedSkills() },
+            onClearDiscovered = { viewModel.clearDiscoveredSkills() },
+            onToggleInstalledSkill = { slug, enabled -> viewModel.toggleInstalledSkill(slug, enabled) },
+            onUpdateInstalledSkill = { viewModel.updateInstalledSkill(it) },
+            onRemoveInstalledSkill = { viewModel.removeInstalledSkill(it) },
+            onReadSkillPreview = { viewModel.readInstalledSkillPreview(it) }
         )
     }
 

@@ -738,6 +738,80 @@ class SettingsViewModelTest {
         assertFalse(viewModel.state.value.isErrorMessage)
         assertEquals("Installed OpenSSH client", viewModel.state.value.userMessage)
     }
+
+    @Test
+    fun `global skills discover install and remove flow updates SettingsUiState`() = runTest {
+        val appFiles = tempFolder.newFolder("settings_global_skills")
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            server.createContext("/") { exchange ->
+                val path = exchange.requestURI.path
+                val (code, body) = when (path) {
+                    "/search/repositories" -> 200 to """
+                        {"items":[{"full_name":"acme/global-skills","name":"global-skills","owner":{"login":"acme"},"description":"Global skill pack","stargazers_count":99,"default_branch":"main","html_url":"https://github.com/acme/global-skills"}]}
+                    """.trimIndent()
+                    "/repos/acme/global-skills" -> 200 to """{"default_branch":"main"}"""
+                    "/repos/acme/global-skills/git/trees/main" -> 200 to """
+                        {"truncated":false,"tree":[{"path":"skills/tdd/SKILL.md","type":"blob","size":80}]}
+                    """.trimIndent()
+                    "/acme/global-skills/main/skills/tdd/SKILL.md" -> 200 to """
+                        ---
+                        name: tdd
+                        description: Test driven development guide
+                        ---
+                        Write failing test first.
+                    """.trimIndent()
+                    else -> 404 to ""
+                }
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                exchange.responseHeaders.add("Content-Type", "application/json")
+                exchange.sendResponseHeaders(code, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+                if (bytes.isNotEmpty()) {
+                    exchange.responseBody.use { it.write(bytes) }
+                } else {
+                    exchange.close()
+                }
+            }
+            server.start()
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val discovery = com.koda.dev.core.data.skills.WorkspaceSkillDiscovery(appFiles) { null }
+            val installer = com.koda.dev.core.data.skills.GitHubSkillInstaller(
+                discovery = discovery,
+                apiBaseUrl = baseUrl,
+                rawBaseUrl = baseUrl,
+                ioDispatcher = testDispatcher
+            )
+
+            val viewModel = SettingsViewModel(
+                settingsRepository = repository,
+                modelFetcher = modelFetcher,
+                cloudSyncManager = FakeCloudSyncManager(),
+                skillInstaller = installer,
+                skillDiscovery = discovery
+            ).apply { ioDispatcher = testDispatcher }
+
+            viewModel.updateGlobalSkillSearchQuery("tdd")
+            viewModel.searchGlobalSkillRepos()
+            advanceUntilIdle()
+            assertEquals(1, viewModel.state.value.globalSkills.searchResults.size)
+
+            viewModel.openGlobalSkillSearchRepo(viewModel.state.value.globalSkills.searchResults.first())
+            advanceUntilIdle()
+            assertEquals(1, viewModel.state.value.globalSkills.discoveredCandidates.size)
+
+            viewModel.installSelectedGlobalSkills()
+            advanceUntilIdle()
+            assertEquals(1, viewModel.state.value.globalSkills.installedSkills.size)
+            assertTrue(File(appFiles, "global_skills/tdd/SKILL.md").exists())
+            assertTrue(viewModel.readGlobalSkillPreview(viewModel.state.value.globalSkills.installedSkills.first())?.contains("Write failing test first.") == true)
+
+            viewModel.removeInstalledGlobalSkill("tdd")
+            advanceUntilIdle()
+            assertTrue(viewModel.state.value.globalSkills.installedSkills.isEmpty())
+        } finally {
+            server.stop(0)
+        }
+    }
 }
 
 private class FakeCloudSyncManager : com.koda.dev.core.data.sync.CloudSyncManager {

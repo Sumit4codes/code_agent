@@ -7,17 +7,25 @@ import com.koda.dev.core.data.DefaultGitConfigPreferencesRepository
 import com.koda.dev.core.data.GitConfigPreferencesRepository
 import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.data.SettingsRepository
+import com.koda.dev.core.data.skills.GitHubSkillInstaller
+import com.koda.dev.core.data.skills.SkillManagerDelegate
+import com.koda.dev.core.data.skills.WorkspaceSkillDiscovery
 import com.koda.dev.core.files.FileProjectFileSystem
 import com.koda.dev.core.model.AntirouteConnectionConfig
 import com.koda.dev.core.model.AntirouteQrParser
+import com.koda.dev.core.model.CuratedSkillEntry
 import com.koda.dev.core.model.GitGlobalConfig
 import com.koda.dev.core.model.GitHostCredentialMeta
+import com.koda.dev.core.model.GitHubRepoSearchResult
 import com.koda.dev.core.model.GitRepoStatus
 import com.koda.dev.core.model.GitSshKeyInfo
+import com.koda.dev.core.model.InstalledSkill
 import com.koda.dev.core.model.PopularProvider
 import com.koda.dev.core.model.PopularProviders
 import com.koda.dev.core.model.ProviderConfig
 import com.koda.dev.core.model.ProviderType
+import com.koda.dev.core.model.SkillManagerUiState
+import com.koda.dev.core.model.SkillScope
 import com.koda.dev.core.data.sync.CloudSyncManager
 import com.koda.dev.core.data.sync.GitHubDeviceCodeResponse
 import com.koda.dev.core.data.sync.GitHubDevicePollResult
@@ -128,7 +136,8 @@ data class SettingsUiState(
     val webSearchEngine: WebSearchEngine = WebSearchEngine.DUCKDUCKGO,
     val searxngUrl: String = "",
     val searchApiKey: String = "",
-    val git: GitSettingsUiState = GitSettingsUiState()
+    val git: GitSettingsUiState = GitSettingsUiState(),
+    val globalSkills: SkillManagerUiState = SkillManagerUiState(scope = SkillScope.GLOBAL)
 )
 
 @HiltViewModel
@@ -139,7 +148,9 @@ class SettingsViewModel @Inject constructor(
     private val webSearchPreferencesRepository: WebSearchPreferencesRepository? = null,
     private val gitConfigRepository: GitConfigPreferencesRepository? = null,
     private val gitEnvironmentManager: GitEnvironmentManager? = null,
-    private val projectDao: ProjectDao? = null
+    private val projectDao: ProjectDao? = null,
+    private val skillInstaller: GitHubSkillInstaller? = null,
+    private val skillDiscovery: WorkspaceSkillDiscovery? = null
 ) : ViewModel() {
 
     var ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
@@ -201,12 +212,40 @@ class SettingsViewModel @Inject constructor(
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
+    private val skillDelegate: SkillManagerDelegate? by lazy {
+        val installer = skillInstaller
+        val discovery = skillDiscovery
+        if (installer != null && discovery != null) {
+            SkillManagerDelegate(
+                scope = SkillScope.GLOBAL,
+                installer = installer,
+                discovery = discovery,
+                coroutineScope = viewModelScope,
+                ioDispatcher = ioDispatcher,
+                projectDirProvider = { null }
+            )
+        } else {
+            null
+        }
+    }
+
     init {
         observeProviders()
         observeSyncAccount()
         observeTerminalFontSize()
         observeWebSearchPreferences()
         observeGitState()
+        observeGlobalSkills()
+    }
+
+    private fun observeGlobalSkills() {
+        viewModelScope.launch {
+            val delegate = skillDelegate ?: return@launch
+            delegate.refreshInstalled()
+            delegate.state.collect { skillState ->
+                _state.update { it.copy(globalSkills = skillState) }
+            }
+        }
     }
 
     private fun observeWebSearchPreferences() {
@@ -1463,5 +1502,61 @@ class SettingsViewModel @Inject constructor(
             return FileProjectFileSystem.uriToFile(parsed)
         }
         return File(trimmed.removePrefix("file://"))
+    }
+
+    fun refreshGlobalSkills() {
+        skillDelegate?.refreshInstalled()
+    }
+
+    fun updateGlobalSkillSearchQuery(query: String) {
+        skillDelegate?.updateSearchQuery(query)
+    }
+
+    fun searchGlobalSkillRepos() {
+        skillDelegate?.searchGitHubRepos()
+    }
+
+    fun openGlobalSkillSearchRepo(repo: GitHubRepoSearchResult) {
+        skillDelegate?.openSearchRepo(repo)
+    }
+
+    fun updateGlobalSkillSourceInput(input: String) {
+        skillDelegate?.updateSourceInput(input)
+    }
+
+    fun discoverGlobalSkillsFromSource() {
+        skillDelegate?.discoverFromSource()
+    }
+
+    fun selectCuratedGlobalSkill(entry: CuratedSkillEntry) {
+        skillDelegate?.selectCuratedSkill(entry)
+    }
+
+    fun toggleGlobalSkillCandidate(slug: String) {
+        skillDelegate?.toggleCandidateSelection(slug)
+    }
+
+    fun installSelectedGlobalSkills() {
+        skillDelegate?.installSelectedCandidates()
+    }
+
+    fun clearDiscoveredGlobalSkills() {
+        skillDelegate?.clearDiscovered()
+    }
+
+    fun toggleInstalledGlobalSkill(slug: String, enabled: Boolean) {
+        skillDelegate?.toggleInstalledSkill(slug, enabled)
+    }
+
+    fun updateInstalledGlobalSkill(skill: InstalledSkill) {
+        skillDelegate?.updateInstalledSkill(skill)
+    }
+
+    fun removeInstalledGlobalSkill(slug: String) {
+        skillDelegate?.removeInstalledSkill(slug)
+    }
+
+    fun readGlobalSkillPreview(skill: InstalledSkill): String? {
+        return skillDiscovery?.resolveSkillFile(null, skill.slug)?.content
     }
 }

@@ -404,4 +404,146 @@ class ChatViewModelTest {
             assertTrue(saved.attachmentsJson?.contains("screen.png") == true)
             assertTrue(saved.attachmentsJson?.contains("IMAGE") == true)
         }
+
+    @Test
+    fun `workspace skills install toggle and inject into system prompt`() =
+        runTest(testDispatcher) {
+            val appFiles = java.nio.file.Files.createTempDirectory("chat-app-files").toFile()
+            val projectDir = java.nio.file.Files.createTempDirectory("chat-project").toFile()
+            val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+            try {
+                server.createContext("/") { exchange ->
+                    val path = exchange.requestURI.path
+                    val (code, body) = when (path) {
+                        "/repos/acme/ui-skills" -> 200 to """{"default_branch":"main"}"""
+                        "/repos/acme/ui-skills/git/trees/main" -> 200 to """
+                            {"truncated":false,"tree":[{"path":"skills/animate/SKILL.md","type":"blob","size":90}]}
+                        """.trimIndent()
+                        "/acme/ui-skills/main/skills/animate/SKILL.md" -> 200 to """
+                            ---
+                            name: animate
+                            description: Animation engineering instructions
+                            ---
+                            Animate smoothly.
+                        """.trimIndent()
+                        else -> 404 to ""
+                    }
+                    val bytes = body.toByteArray(Charsets.UTF_8)
+                    exchange.responseHeaders.add("Content-Type", "application/json")
+                    exchange.sendResponseHeaders(code, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+                    if (bytes.isNotEmpty()) {
+                        exchange.responseBody.use { it.write(bytes) }
+                    } else {
+                        exchange.close()
+                    }
+                }
+                server.start()
+                val baseUrl = "http://127.0.0.1:${server.address.port}"
+                val discovery = com.koda.dev.core.data.skills.WorkspaceSkillDiscovery(appFiles) { null }
+                val installer = com.koda.dev.core.data.skills.GitHubSkillInstaller(
+                    discovery = discovery,
+                    apiBaseUrl = baseUrl,
+                    rawBaseUrl = baseUrl,
+                    ioDispatcher = testDispatcher
+                )
+
+                val aiProvider = FakeAiProvider()
+                val fileSystem = FakeProjectFileSystem()
+                val toolExecutor = ToolExecutor(skillDiscovery = discovery)
+                val pendingChangeDao = FakePendingChangeDao()
+                val pendingChangeManager = PendingChangeManager(pendingChangeDao)
+                val workManager = AgentWorkManager(
+                    context = ContextWrapper(null),
+                    agentOrchestrator = AgentOrchestrator(aiProvider, toolExecutor, ToolRegistry),
+                    toolExecutor = toolExecutor,
+                    pendingChangeManager = pendingChangeManager,
+                    messageDao = messageDao,
+                    pendingChangeDao = pendingChangeDao,
+                    sessionDao = ChatTestSessionDao(),
+                    projectDao = ChatTestProjectDao(),
+                    fileSystem = fileSystem,
+                    ioDispatcher = testDispatcher
+                )
+                val settingsRepository = SettingsRepository(providerConfigDao, ChatTestApiKeyStorage())
+                val fakeAttachmentReader = object : ChatAttachmentReader {
+                    override suspend fun readUri(uri: Uri, existingAttachments: List<ChatAttachment>) =
+                        AttachmentReadOutcome.Rejected("f", "none")
+                }
+                val fakeBrowserController = object : AgentBrowserController {
+                    override val state: StateFlow<BrowserSessionState> = MutableStateFlow(BrowserSessionState())
+                    override fun setSandboxMode(mode: BrowserSandboxMode) {}
+                    override fun setUserAgentMode(mode: BrowserUserAgentMode) {}
+                    override fun clearConsoleLogs() {}
+                    override fun clearErrorBanner() {}
+                    override fun setViewportSizePx(widthPx: Int, heightPx: Int) {}
+                    override suspend fun navigate(url: String, fromAgent: Boolean) =
+                        BrowserNavigateResult(true, url, "", emptyList(), "")
+                    override suspend fun goBack() = false
+                    override suspend fun goForward() = false
+                    override suspend fun reload() = false
+                    override suspend fun snapshot(includeHtml: Boolean) = BrowserSnapshotResult(true, "", "", "")
+                    override suspend fun act(
+                        action: String,
+                        ref: String?,
+                        selector: String?,
+                        text: String?,
+                        direction: String?,
+                        key: String?,
+                        x: Int?,
+                        y: Int?,
+                        submit: Boolean,
+                        waitMs: Long?
+                    ) = BrowserActionResult(true, "", "", action)
+                    override suspend fun captureScreenshot() = BrowserScreenshotResult(false, "", "")
+                    override suspend fun resetSandbox() = true
+                }
+
+                val skillVm = ChatViewModel(
+                    agentOrchestrator = AgentOrchestrator(aiProvider, toolExecutor, ToolRegistry),
+                    agentWorkManager = workManager,
+                    aiProvider = aiProvider,
+                    toolExecutor = toolExecutor,
+                    taskManager = ChatTestTaskManager(),
+                    browserController = fakeBrowserController,
+                    pendingChangeManager = pendingChangeManager,
+                    projectDao = ChatTestProjectDao(),
+                    sessionDao = ChatTestSessionDao(),
+                    messageDao = messageDao,
+                    pendingChangeDao = pendingChangeDao,
+                    settingsRepository = settingsRepository,
+                    fileSystem = fileSystem,
+                    attachmentReader = fakeAttachmentReader,
+                    skillInstaller = installer,
+                    skillDiscovery = discovery
+                ).apply { skillIoDispatcher = testDispatcher }
+
+                skillVm.openProject(FakeUri("file://${projectDir.absolutePath}"), "Demo", "p1")
+                advanceUntilIdle()
+
+                skillVm.updateSkillSourceInput("acme/ui-skills")
+                skillVm.discoverSkillsFromSource()
+                advanceUntilIdle()
+                assertEquals(1, skillVm.state.value.skills.discoveredCandidates.size)
+
+                skillVm.installSelectedSkills()
+                advanceUntilIdle()
+                assertEquals(1, skillVm.state.value.effectiveEnabledSkillCount)
+                assertTrue(java.io.File(projectDir, ".agents/skills/animate/SKILL.md").exists())
+
+                val systemPrompt = skillVm.buildSystemPrompt("Demo", null)
+                assertTrue(systemPrompt.contains("AVAILABLE SKILLS (Project + Global):"))
+                assertTrue(systemPrompt.contains("animate"))
+                assertTrue(systemPrompt.contains("read_skill"))
+
+                skillVm.removeInstalledSkill("animate")
+                advanceUntilIdle()
+                assertEquals(0, skillVm.state.value.effectiveEnabledSkillCount)
+                assertTrue(!java.io.File(projectDir, ".agents/skills/animate").exists())
+                assertTrue(!skillVm.buildSystemPrompt("Demo", null).contains("AVAILABLE SKILLS"))
+            } finally {
+                server.stop(0)
+                appFiles.deleteRecursively()
+                projectDir.deleteRecursively()
+            }
+        }
 }
