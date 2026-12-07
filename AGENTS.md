@@ -1,32 +1,58 @@
 # AGENTS.md
 
+Koda Dev: Android-native AI coding agent + Linux terminal, Kotlin/Compose multi-module Gradle app.
+
 ## Verification commands (from repo root)
 
-- Unit tests: `./test.sh` (all modules, Debug variant; `--all-variants` for Debug+Release); filter examples: `./test.sh -m core:agent`, `./test.sh -c ToolExecutorTest --report`
-- Build debug APK: `./build.sh` (release: `./build.sh -r`; bundle: `./build.sh -b`; install: `./build.sh -i`; combined test+build: `./build.sh -t`)
+- Run all unit tests: `./test.sh`
+- Run tests for a module: `./test.sh -m core:agent`
+- Run a specific test class (auto-detects module): `./test.sh -c ToolExecutorTest`
+- Run tests + specific class: `./test.sh -m core:agent -c ToolExecutorTest --report`
+- Run both Debug and Release variants: `./test.sh -a`
+- Filter by class pattern with `*`: `./test.sh -c PathSafetyTest`
+- Run specific module with class: `./test.sh -m core:files -c PathSafetyTest`
 - Env diagnostics: `./build.sh --check` (delegates to `scripts/check-env.sh`)
-- CI runs `./gradlew testDebugUnitTest assembleDebug` (.github/workflows/build.yml)
+- Build debug APK: `./build.sh` (default)
+- Build release APK: `./build.sh --release`
+- Build AAB: `./build.sh --bundle`
+- Clean + build: `./build.sh --clean`
+- Build + install: `./build.sh --install`
+- Build + run tests: `./build.sh --with-tests`
+- All variants: `./build.sh --all`
+
+## Build & release notes
+
+- `./build.sh --help` / `./test.sh --help` list every flag; `-k/--check` runs `scripts/check-env.sh`
+- Release signing reads `release.keystore` at repo root (exists, so release is signed); passwords/alias default in `app/build.gradle.kts` and can be overridden with `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`. If the keystore is absent, release builds unsigned.
+- `isMinifyEnabled = false` for release; `versionCode`/`versionName` live in `app/build.gradle.kts` (`defaultConfig`)
+- CI (`.github/workflows/build.yml`) runs on `ubuntu-latest` with JDK 21 Temurin: `./gradlew testDebugUnitTest assembleDebug` on push/PR to `main`
+- Architecture and design rationale: `README.md` (module table) and `DECISIONS.md` (D1–D25 decision log)
 
 ## Environment quirks
 
-- JDK 21 (Temurin) is required; scripts auto-detect it (this checkout uses `$HOME/.local/opt/jdk-21`).
-- Android SDK comes from `local.properties` (`sdk.dir=`) or `ANDROID_HOME`; platform API 37 is required (`platforms/android-37`).
-- On ARM64/aarch64 hosts scripts auto-use the bundled ARM64 aapt2 at `tools/bin/arm64-v8a/aapt2` (via `android.aapt2FromMavenOverride`); on x86_64 hosts the standard Google-Maven aapt2 is used.
-- `gradle.properties` enables local build cache, configuration cache, parallel execution, VFS watching, `-Xmx1536m` Gradle heap, and `-Xmx1024m` Kotlin daemon heap; `build.sh` and `test.sh` add `--no-daemon -Dorg.gradle.parallel=false -Dorg.gradle.workers.max=2` on ARM64 to limit LMK risk.
-- No lint/typecheck tasks are configured (no spotless/ktlint/detekt); verification is unit tests + build.
-- The Gradle build runs on JDK 21, but Kotlin bytecode targets JVM 17 (`jvmTarget = JVM_17`); Hilt/annotation processing is KSP-based (no kapt anywhere). compileSdk = targetSdk = 37, minSdk = 26.
+- JDK 21 (Temurin) is required; scripts search `$HOME/.local/opt/jdk-21` first
+- Android SDK from `local.properties` (`sdk.dir=`) or `ANDROID_HOME`; platform API 37 required (`platforms/android-37`)
+- **ARM64 aapt2 override**: On `aarch64/arm64` hosts, scripts auto-detect and use bundled `tools/bin/arm64-v8a/aapt2` via `android.aapt2FromMavenOverride` to avoid `Exec format error`. On x86_64, standard Google-Maven aapt2 is used.
+- `gradle.properties` enables caching, configuration cache, parallel execution, VFS watching, `-Xmx1536m` Gradle heap, and `-Xmx1024m` Kotlin daemon heap
+- `build.sh` and `test.sh` auto-add `--no-daemon -Dorg.gradle.parallel=false -Dorg.gradle.workers.max=2` on ARM64 to limit LMK risk
+- **No lint/typecheck tasks configured** (no spotless/ktlint/detekt); verification is unit tests + build
+- Kotlin bytecode targets JVM 17 (`jvmTarget = JVM_17`); Hilt/annotation processing is KSP-based (no kapt anywhere). `compileSdk = targetSdk = 37`, `minSdk = 26`
 
 ## Modules
 
-- `app` + `core/{common,model,ui,ai,agent,files,data,terminal,testing}` + `feature/{projects,chat,editor,settings,terminal}` (settings.gradle.kts). `app` depends on the core modules; features depend on core modules.
-- For agent work: `core/agent` (ToolExecutor, PendingChangeManager, ToolRegistry), `core/ai` (OpenAiCompatibleProvider, AnthropicAiProvider), `feature/chat` (UI).
+- `app` + `core/{common,model,ui,ai,agent,files,data,terminal,testing}` + `feature/{projects,chat,editor,settings,terminal}` (settings.gradle.kts)
+- `app` depends on core modules; features depend on core modules
+- **Agent work**: `core/agent` (ToolExecutor, PendingChangeManager, ToolRegistry), `core/ai` (OpenAiCompatibleProvider, AnthropicAiProvider), `feature/chat` (UI)
+- **Test fixtures**: `core:testing` provides `FakeProjectFileSystem`/`FakeUri`/`FakeAiProvider`/`FakePendingChangeDao`
 
 ## Testing notes
 
-- Unit tests live in each module's `src/test` (e.g. `core/agent/src/test/java/com/koda/dev/core/agent/`); `core:testing` provides `FakeProjectFileSystem`/`FakeUri`/`FakeAiProvider`/`FakePendingChangeDao` for agent tests.
-- `./test.sh -m agent` fuzzy-matches the module name to `:core:agent`; passing `-c ClassName` alone auto-detects the owning module (it scans `src/test` for a matching file). Extra args after `--` go straight to Gradle.
+- Unit tests live in each module's `src/test`
+- `./test.sh -m agent` fuzzy-matches module name to `:core:agent`; passing `-c ClassName` alone auto-detects the owning module (scans `src/test`)
+- Extra args after `--` go straight to Gradle
+- `ALL_VARIANTS` runs both Debug and Release (`./test.sh -a`)
 
 ## Conventions
 
-- Conventional commit prefixes are used, e.g. `fix(agent,ai):`, `feat(chat):`, `docs(fastlane):`, `build(fdroid):`.
-- Play Store metadata lives in `fastlane/metadata/android/en-US/` (changelogs in `changelogs/`); recent commits keep F-Droid changelogs short (under 500 chars).
+- Conventional commit prefixes: `fix(agent,ai):`, `feat(chat):`, `docs(fastlane):`, `build(fdroid):`
+- Play Store metadata lives in `fastlane/metadata/android/en-US/`; F-Droid changelogs kept short (under 500 chars)
