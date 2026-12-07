@@ -97,7 +97,7 @@ object SkillFrontmatterParser {
                 .replace("\\'", "'")
                 .trim()
             // Reject if contains control characters or unusual non-ASCII sequences
-            if (cleaned.any { it.isControlChar() || it.codePointAt(0) > 127 }) {
+            if (cleaned.any { it.code < 0x20 || it.code == 0x7F || it.code > 127 }) {
                 return value // Return original on suspicious content
             }
             return cleaned

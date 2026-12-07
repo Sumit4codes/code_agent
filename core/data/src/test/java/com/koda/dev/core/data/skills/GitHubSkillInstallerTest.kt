@@ -234,6 +234,40 @@ class GitHubSkillInstallerTest {
         assertFalse(File(filesRoot, "escape.txt").exists())
     }
 
+    @Test
+    fun `install reports a clear error when the skills path is not a directory`() = runTest {
+        val filesRoot = tempFolder.newFolder("files_nondir")
+        val projectRoot = tempFolder.newFolder("project_nondir")
+        val prefs = InMemorySharedPreferences()
+        val discovery = WorkspaceSkillDiscovery(filesRoot) { prefs }
+        val installer = GitHubSkillInstaller(discovery = discovery)
+
+        val blockingFile = File(projectRoot, ".agents/skills")
+        blockingFile.parentFile!!.mkdirs()
+        blockingFile.writeText("not a directory")
+
+        val candidate = RemoteSkillCandidate(
+            slug = "demo",
+            name = "demo",
+            description = "demo",
+            skillMdPath = "skills/demo/SKILL.md",
+            directoryPath = "skills/demo",
+            files = listOf("skills/demo/SKILL.md"),
+            hasScripts = false,
+            rawSkillMdPreview = "# demo"
+        )
+
+        val result = installer.installSkill(
+            scope = SkillScope.PROJECT,
+            projectDir = projectRoot,
+            source = GitHubSkillSource("acme", "repo", ref = "main", rawInput = "acme/repo"),
+            candidate = candidate
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("not a directory"))
+    }
+
     private class FakeGitConfigRepo(private val pat: String) : GitConfigPreferencesRepository {
         override val globalConfigFlow: StateFlow<GitGlobalConfig> = MutableStateFlow(GitGlobalConfig()).asStateFlow()
         override val credentialsFlow: StateFlow<List<GitHostCredentialMeta>> =

@@ -128,10 +128,8 @@ class GitHubSkillInstaller(
                         "Skills must use the default branch."
                 )
             )
-        } ?: runCatching {
-            fetchDefaultBranch(source.owner, source.repo).getOrElse {
-                return@withContext Result.failure(it)
-            }
+        } ?: fetchDefaultBranch(source.owner, source.repo).getOrElse {
+            return@withContext Result.failure(it)
         }
             val treeUrl = "${apiBaseUrl.trimEnd('/')}/repos/${source.owner}/${source.repo}/git/trees/$resolvedRef?recursive=1"
             val treeJson = fetchText(treeUrl, attachApiAuth = true).getOrElse {
@@ -271,18 +269,31 @@ class GitHubSkillInstaller(
         if (!skillsRoot.exists() && !skillsRoot.mkdirs()) {
             return@withContext Result.failure(IOException("Could not create skills directory: ${skillsRoot.absolutePath}"))
         }
+        if (!skillsRoot.isDirectory) {
+            return@withContext Result.failure(
+                IOException("Skills path is not a directory: ${skillsRoot.absolutePath}")
+            )
+        }
 
         val canonicalRoot = runCatching { skillsRoot.canonicalFile }.getOrElse {
             return@withContext Result.failure(it)
         }
         val targetDir = File(canonicalRoot, slug)
-        val tempDir = File(canonicalRoot, ".tmp_${slug}_${System.currentTimeMillis()}")
+        val tempDir = runCatching {
+            java.nio.file.Files.createTempDirectory(canonicalRoot.toPath(), ".tmp_${slug}_").toFile()
+        }.getOrElse { err ->
+            return@withContext Result.failure(
+                IOException(
+                    "Could not create temporary staging directory in ${canonicalRoot.absolutePath} " +
+                        "(exists=${canonicalRoot.exists()}, isDirectory=${canonicalRoot.isDirectory}, " +
+                        "writable=${canonicalRoot.canWrite()}): ${err.message}",
+                    err
+                )
+            )
+        }
         var totalBytes = 0L
 
         try {
-            if (!tempDir.mkdirs()) {
-                return@withContext Result.failure(IOException("Could not create temporary staging directory"))
-            }
             val canonicalTemp = tempDir.canonicalFile
 
             val filesToDownload = candidate.files
@@ -309,14 +320,22 @@ class GitHubSkillInstaller(
                 val bytes = if (relFile == WorkspaceSkillDiscovery.SKILL_MD_FILENAME && candidate.rawSkillMdPreview.isNotBlank()) {
                     candidate.rawSkillMdPreview.toByteArray(Charsets.UTF_8)
                 } else {
-                    val rawUrl = buildRawUrl(source.owner, source.repo, ref, repoPath)
+                    val rawUrl = buildRawUrl(source.owner, source.repo, effectiveRef, repoPath)
                     fetchBytes(rawUrl).getOrElse { err ->
                         return@withContext Result.failure(err)
                     }
                 }
 
-                // Content validation for all downloaded files including SKILL.md
-                val lowerContent = String(bytes).toLowerCase(Charsets.UTF_8)
+                // Content validation for all downloaded files including SKILL.md.
+                // Ignore a leading shebang line (e.g. "#!/bin/sh"): it is metadata,
+                // not an executed command, and appears in legitimate scripts.
+                val textContent = String(bytes, Charsets.UTF_8)
+                val scanContent = if (textContent.startsWith("#!")) {
+                    textContent.substringAfter('\n', "")
+                } else {
+                    textContent
+                }
+                val lowerContent = scanContent.lowercase()
                 val suspiciousPatterns = listOf(
                     "eval(",
                     "exec(",
