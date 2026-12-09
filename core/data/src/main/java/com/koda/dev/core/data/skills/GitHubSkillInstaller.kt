@@ -266,6 +266,21 @@ class GitHubSkillInstaller(
             )
         }
 
+        // Android shared storage has no symlink support, so a repository's
+        // `.agents/skills -> ../skills` link is checked out by git as a regular file.
+        // Move such a non-directory entry aside (keeping a backup) and create a real
+        // directory so installation can proceed.
+        if (skillsRoot.exists() && !skillsRoot.isDirectory) {
+            val backup = File(skillsRoot.parentFile, "${skillsRoot.name}.bak-${System.currentTimeMillis()}")
+            if (!skillsRoot.renameTo(backup)) {
+                return@withContext Result.failure(
+                    IOException(
+                        "Skills path is not a directory and could not be moved aside: " +
+                            "${skillsRoot.absolutePath}"
+                    )
+                )
+            }
+        }
         if (!skillsRoot.exists() && !skillsRoot.mkdirs()) {
             return@withContext Result.failure(IOException("Could not create skills directory: ${skillsRoot.absolutePath}"))
         }

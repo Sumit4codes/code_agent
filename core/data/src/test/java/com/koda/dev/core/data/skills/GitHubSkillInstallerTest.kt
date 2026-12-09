@@ -235,37 +235,42 @@ class GitHubSkillInstallerTest {
     }
 
     @Test
-    fun `install reports a clear error when the skills path is not a directory`() = runTest {
+    fun `install replaces a non-directory skills path with a real directory`() = runTest {
         val filesRoot = tempFolder.newFolder("files_nondir")
         val projectRoot = tempFolder.newFolder("project_nondir")
         val prefs = InMemorySharedPreferences()
         val discovery = WorkspaceSkillDiscovery(filesRoot) { prefs }
         val installer = GitHubSkillInstaller(discovery = discovery)
 
+        // Simulates a symlink checked out as a plain file on Android shared storage.
         val blockingFile = File(projectRoot, ".agents/skills")
         blockingFile.parentFile!!.mkdirs()
-        blockingFile.writeText("not a directory")
+        blockingFile.writeText("../skills")
 
         val candidate = RemoteSkillCandidate(
             slug = "demo",
             name = "demo",
             description = "demo",
             skillMdPath = "skills/demo/SKILL.md",
-            directoryPath = "skills/demo",
-            files = listOf("skills/demo/SKILL.md"),
+            directoryPath = "",
+            files = listOf("SKILL.md"),
             hasScripts = false,
             rawSkillMdPreview = "# demo"
         )
 
-        val result = installer.installSkill(
+        val installed = installer.installSkill(
             scope = SkillScope.PROJECT,
             projectDir = projectRoot,
             source = GitHubSkillSource("acme", "repo", ref = "main", rawInput = "acme/repo"),
             candidate = candidate
-        )
+        ).getOrThrow()
 
-        assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()!!.message!!.contains("not a directory"))
+        assertEquals("demo", installed.slug)
+        assertTrue(File(projectRoot, ".agents/skills").isDirectory)
+        assertTrue(File(projectRoot, ".agents/skills/demo/SKILL.md").exists())
+        val backups = File(projectRoot, ".agents").listFiles()!!.filter { it.name.startsWith("skills.bak-") }
+        assertEquals(1, backups.size)
+        assertEquals("../skills", backups.single().readText())
     }
 
     private class FakeGitConfigRepo(private val pat: String) : GitConfigPreferencesRepository {
