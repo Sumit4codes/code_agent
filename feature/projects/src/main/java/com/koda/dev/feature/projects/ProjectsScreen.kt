@@ -63,6 +63,8 @@ import com.koda.dev.core.ui.glass.captureBackdrop
 import com.koda.dev.core.ui.glass.liquidGlassBackdrop
 import com.koda.dev.core.ui.glass.rememberBackdropState
 import com.koda.dev.core.ui.glass.springPressClickable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import java.io.File
 
 fun hasFullStoragePermission(context: Context): Boolean {
@@ -105,6 +107,7 @@ fun ProjectsScreen(
     var hasPermission by remember { mutableStateOf(hasFullStoragePermission(context)) }
     var showFolderDialog by remember { mutableStateOf(false) }
     var projectToDelete by remember { mutableStateOf<Project?>(null) }
+    val coroutineScope = rememberCoroutineScope()
 
     // Dynamic heights of floating liquid glass capsules
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
@@ -330,7 +333,7 @@ fun ProjectsScreen(
                     }
                 },
                 actions = {
-                    // Quick Folder Picker Action
+                    // Quick Folder Picker / Create Project Action
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
@@ -353,7 +356,7 @@ fun ProjectsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = "Open project folder",
+                            contentDescription = "Open or create project folder",
                             tint = Color(0xFFF0F6FC),
                             modifier = Modifier.size(19.dp)
                         )
@@ -369,7 +372,15 @@ fun ProjectsScreen(
             onFolderSelected = { selectedDir ->
                 showFolderDialog = false
                 viewModel.addProject(selectedDir.absolutePath, selectedDir.name)
-            }
+            },
+            onProjectCreated = { project ->
+                showFolderDialog = false
+                coroutineScope.launch {
+                    onChatWithProject?.invoke(project)
+                }
+            },
+            viewModel = viewModel,
+            coroutineScope = coroutineScope
         )
     }
 
@@ -931,7 +942,10 @@ private fun EmptyProjectsState(
 @Composable
 fun DirectoryPickerDialog(
     onDismiss: () -> Unit,
-    onFolderSelected: (File) -> Unit
+    onFolderSelected: (File) -> Unit,
+    onProjectCreated: ((Project) -> Unit)? = null,
+    viewModel: ProjectsViewModel? = null,
+    coroutineScope: kotlinx.coroutines.CoroutineScope? = null
 ) {
     val defaultDir = remember {
         val ext = Environment.getExternalStorageDirectory()
@@ -940,6 +954,7 @@ fun DirectoryPickerDialog(
 
     var currentDir by remember { mutableStateOf(defaultDir) }
     var pathInput by remember { mutableStateOf(defaultDir.absolutePath) }
+    var newFolderName by remember { mutableStateOf("") }
 
     val subdirectories = remember(currentDir) {
         try {
@@ -949,6 +964,9 @@ fun DirectoryPickerDialog(
             emptyList()
         }
     }
+
+    val targetDir = File(currentDir, newFolderName.trim())
+    val canCreate = newFolderName.isNotBlank() && currentDir.canWrite() && !targetDir.exists()
 
     val dialogShape = RoundedCornerShape(26.dp)
 
@@ -1223,7 +1241,40 @@ fun DirectoryPickerDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
+                    }
+                }
+            }
+        }
+
+                // Target preview when creating a new folder
+                if (newFolderName.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x1A58A6FF))
+                            .border(
+                                width = 0.75.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(Color(0x4058A6FF), Color(0x2058A6FF))
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .padding(14.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Will create:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF8B949E)
+                            )
+                            Text(
+                                text = targetDir.absolutePath,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = Color(0xFFF0F6FC),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -1280,11 +1331,22 @@ fun DirectoryPickerDialog(
                                 shape = RoundedCornerShape(14.dp)
                             )
                             .springPressClickable {
-                                val target = File(pathInput)
-                                if (target.exists() && target.isDirectory) {
-                                    onFolderSelected(target)
-                                } else if (currentDir.exists() && currentDir.isDirectory) {
-                                    onFolderSelected(currentDir)
+                                if (newFolderName.isNotBlank() && canCreate) {
+                                    val projectName = newFolderName.trim()
+                                    val targetPath = targetDir.absolutePath
+                                    coroutineScope?.launch {
+                                        val project = viewModel?.createProject(targetPath, projectName)
+                                        if (project != null) {
+                                            onProjectCreated?.invoke(project)
+                                        }
+                                    }
+                                } else {
+                                    val target = File(pathInput)
+                                    if (target.exists() && target.isDirectory) {
+                                        onFolderSelected(target)
+                                    } else if (currentDir.exists() && currentDir.isDirectory) {
+                                        onFolderSelected(currentDir)
+                                    }
                                 }
                             }
                             .padding(horizontal = 18.dp, vertical = 10.dp)
@@ -1296,7 +1358,7 @@ fun DirectoryPickerDialog(
                             tint = Color(0xFF79C0FF)
                         )
                         Text(
-                            text = "Select Folder",
+                            text = if (newFolderName.isNotBlank() && canCreate) "Create Project" else "Select Folder",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = Color(0xFFF0F6FC)
                         )

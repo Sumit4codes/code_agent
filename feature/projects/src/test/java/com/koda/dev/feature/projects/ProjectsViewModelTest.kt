@@ -18,9 +18,15 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProjectsViewModelTest {
@@ -29,6 +35,9 @@ class ProjectsViewModelTest {
     private lateinit var projectDao: FakeProjectDao
     private lateinit var viewModel: ProjectsViewModel
     private var fakeTime = 1_000L
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private class FakeProjectDao : ProjectDao {
         private val items = MutableStateFlow<List<ProjectEntity>>(emptyList())
@@ -149,5 +158,80 @@ class ProjectsViewModelTest {
 
         assertTrue(viewModel.projects.value.isEmpty())
         collector.cancel()
+    }
+
+    @Test
+    fun `createProject creates directory on disk and registers project`() = runTest {
+        val parent = tempFolder.newFolder("parent")
+        val newDir = File(parent, "my_new_project")
+
+        fakeTime = 100L
+        val project = viewModel.createProject(newDir.absolutePath, "My New Project")
+        advanceUntilIdle()
+
+        assertNotNull(project)
+        val created = project!!
+        assertEquals("My New Project", created.name)
+        assertEquals("file://${newDir.absolutePath}", created.treeUri)
+        assertEquals(100L, created.lastOpened)
+        assertTrue(newDir.exists())
+        assertTrue(newDir.isDirectory)
+
+        // Registered in DAO
+        assertEquals(1, projectDao.current().size)
+        assertEquals(created.id, projectDao.current().single().id)
+    }
+
+    @Test
+    fun `createProject derives name from folder name when blank`() = runTest {
+        val parent = tempFolder.newFolder("parent")
+        val newDir = File(parent, "sample_repo")
+
+        fakeTime = 100L
+        val project = viewModel.createProject(newDir.absolutePath, "")
+        advanceUntilIdle()
+
+        assertNotNull(project)
+        val created = project!!
+        assertEquals("sample_repo", created.name)
+        assertTrue(newDir.exists())
+        assertTrue(newDir.isDirectory)
+    }
+
+    @Test
+    fun `createProject fails when path is an existing file`() = runTest {
+        val parent = tempFolder.newFolder("parent")
+        val existingFile = File(parent, "existing_file.txt")
+        existingFile.createNewFile()
+
+        fakeTime = 100L
+        val project = viewModel.createProject(existingFile.absolutePath, "Should Fail")
+        advanceUntilIdle()
+
+        assertNull(project)
+        assertFalse(File(existingFile.absolutePath).isDirectory)
+        assertTrue(projectDao.current().isEmpty())
+    }
+
+    @Test
+    fun `createProject on already registered directory reuses id and refreshes recency`() = runTest {
+        val projectDir = tempFolder.newFolder("existing_dir")
+
+        fakeTime = 100L
+        viewModel.addProject(projectDir.absolutePath, "Original")
+        advanceUntilIdle()
+
+        val originalId = projectDao.current().single().id
+
+        fakeTime = 200L
+        val project = viewModel.createProject(projectDir.absolutePath, "Renamed")
+        advanceUntilIdle()
+
+        assertNotNull(project)
+        val created = project!!
+        assertEquals(originalId, created.id)
+        assertEquals("Renamed", created.name)
+        assertEquals(200L, created.lastOpened)
+        assertEquals(1, projectDao.current().size)
     }
 }

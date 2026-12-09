@@ -30,40 +30,61 @@ class ProjectsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun addProject(pathOrUri: String, name: String) {
-        val normalizedUri = normalizeTreeUri(pathOrUri)
-        if (normalizedUri.isBlank()) return
-
         viewModelScope.launch {
-            val timestamp = nowMillis()
-            val existingProjects = projectDao.getAll().first()
-            val existing = existingProjects.firstOrNull {
-                normalizeTreeUri(it.treeUri) == normalizedUri
-            }
+            upsertProject(pathOrUri, name)
+        }
+    }
 
-            val resolvedName = name.trim().ifBlank {
-                existing?.name?.ifBlank { null }
-                    ?: File(normalizedUri.removePrefix("file://")).name.ifBlank { "Project" }
-            }
+    /**
+     * Create a new project directory on disk and register it. Returns the [Project] once
+     * registered, or null if the directory could not be created.
+     */
+    suspend fun createProject(pathOrUri: String, name: String): Project? {
+        val normalizedUri = normalizeTreeUri(pathOrUri)
+        if (normalizedUri.isBlank()) return null
 
-            if (existing != null) {
-                // Preserve existing project ID so linked chat sessions stay intact, while refreshing recency
-                projectDao.upsert(
-                    existing.copy(
-                        name = resolvedName,
-                        treeUri = normalizedUri,
-                        lastOpened = timestamp
-                    )
+        val cleanPath = normalizedUri.removePrefix("file://")
+        val dir = File(cleanPath)
+        if (!dir.exists() && !dir.mkdirs()) return null
+        if (!dir.isDirectory) return null
+
+        return upsertProject(pathOrUri, name)
+    }
+
+    private suspend fun upsertProject(pathOrUri: String, name: String): Project {
+        val normalizedUri = normalizeTreeUri(pathOrUri)
+        val timestamp = nowMillis()
+        val existingProjects = projectDao.getAll().first()
+        val existing = existingProjects.firstOrNull {
+            normalizeTreeUri(it.treeUri) == normalizedUri
+        }
+
+        val resolvedName = name.trim().ifBlank {
+            existing?.name?.ifBlank { null }
+                ?: File(normalizedUri.removePrefix("file://")).name.ifBlank { "Project" }
+        }
+
+        return if (existing != null) {
+            // Preserve existing project ID so linked chat sessions stay intact, while refreshing recency
+            projectDao.upsert(
+                existing.copy(
+                    name = resolvedName,
+                    treeUri = normalizedUri,
+                    lastOpened = timestamp
                 )
-            } else {
-                projectDao.upsert(
-                    ProjectEntity(
-                        id = UUID.randomUUID().toString(),
-                        name = resolvedName,
-                        treeUri = normalizedUri,
-                        lastOpened = timestamp
-                    )
+            )
+            Project(existing.id, resolvedName, normalizedUri, timestamp)
+        } else {
+            val id = UUID.randomUUID().toString()
+            projectDao.upsert(
+                ProjectEntity(
+                    id = id,
+                    name = resolvedName,
+                    treeUri = normalizedUri,
+                    lastOpened = timestamp
                 )
-            }
+            )
+            Project(id, resolvedName, normalizedUri, timestamp)
         }
     }
 
