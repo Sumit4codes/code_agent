@@ -1045,12 +1045,12 @@ fun DirectoryPickerDialog(
 
                         Column {
                             Text(
-                                text = "Select Project Folder",
+                                text = "Open or Create Project",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color(0xFFF0F6FC)
                             )
                             Text(
-                                text = "Choose root directory for workspace",
+                                text = "Browse a folder, or enter a new name to create one",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF8B949E)
                             )
@@ -1091,6 +1091,27 @@ fun DirectoryPickerDialog(
                         }
                     },
                     label = { Text("Folder Path", color = Color(0xFF8B949E)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFFF0F6FC)
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFF58A6FF),
+                        unfocusedBorderColor = Color(0xFF30363D),
+                        focusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.90f),
+                        unfocusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.80f)
+                    )
+                )
+
+                // New Folder Name (leave blank to just select the browsed folder)
+                OutlinedTextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    label = { Text("New Folder Name (to create)", color = Color(0xFF8B949E)) },
+                    placeholder = { Text("Leave blank to select existing folder", color = Color(0xFF6E7681)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
