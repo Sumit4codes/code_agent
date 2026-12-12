@@ -25,8 +25,8 @@ Koda Dev: Android-native AI coding agent + Linux terminal, Kotlin/Compose multi-
 - `./build.sh --help` / `./test.sh --help` list every flag; `-k/--check` runs `scripts/check-env.sh`
 - Release signing reads `release.keystore` at repo root (exists, so release is signed); passwords/alias default in `app/build.gradle.kts` and can be overridden with `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`. If the keystore is absent, release builds unsigned.
 - `isMinifyEnabled = false` for release; `versionCode`/`versionName` live in `app/build.gradle.kts` (`defaultConfig`)
-- CI (`.github/workflows/build.yml`) runs on `ubuntu-latest` with JDK 21 Temurin: `./gradlew testDebugUnitTest assembleDebug` on push/PR to `main`
-- Architecture and design rationale: `README.md` (module table) and `DECISIONS.md` (D1–D25 decision log)
+- CI (`.github/workflows/build.yml`) runs on `ubuntu-latest` with JDK 21 Temurin: installs `platforms;android-37.2` via sdkmanager (license auto-accept + cmdline-tools refresh — bare sdkmanager fails non-interactively), then `./gradlew testDebugUnitTest assembleDebug` on push/PR to `main`
+- Architecture and design rationale: `README.md` (module table) and `DECISIONS.md` (D1–D29 decision log)
 
 ## Environment quirks
 
@@ -42,7 +42,7 @@ Koda Dev: Android-native AI coding agent + Linux terminal, Kotlin/Compose multi-
 
 - `app` + `core/{common,model,ui,ai,agent,files,data,terminal,testing}` + `feature/{projects,chat,editor,settings,terminal}` (settings.gradle.kts)
 - `app` depends on core modules; features depend on core modules
-- **Agent work**: `core/agent` (ToolExecutor, PendingChangeManager, ToolRegistry), `core/ai` (OpenAiCompatibleProvider, AnthropicAiProvider), `feature/chat` (UI)
+- **Agent work**: `core/agent` (ToolExecutor incl. `read_skill` tool, PendingChangeManager, ToolRegistry), `core/ai` (OpenAiCompatibleProvider, AnthropicAiProvider), `core/data` skills (GitHubSkillInstaller, WorkspaceSkillDiscovery, CuratedSkillsCatalog), `feature/chat` (UI, SkillManagerSheet in `core/ui`)
 - **Test fixtures**: `core:testing` provides `FakeProjectFileSystem`/`FakeUri`/`FakeAiProvider`/`FakePendingChangeDao`
 
 ## Testing notes

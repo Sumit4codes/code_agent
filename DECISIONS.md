@@ -212,6 +212,46 @@
 2. **Consistent Dark Obsidian Chrome:** Defaulting `KodaDevTheme` to `darkTheme = true` and unifying `EditorScreen` (`FileExplorerPane`, compact search capsule, `EditorTopAppBar`), `DiffReviewScreen`, `TerminalScreen` (using `LocalFloatingNavBarClearance`), and `ChatScreen` eliminates light-theme Material bleed-through and layout clearance drift.
 3. **Faster Workspace Iteration:** Direct `Editor ↔ Chat` top-bar buttons reuse adjacent backstack entries for the active project, and `ProjectsViewModel` preserves existing project IDs (and linked chat sessions) while refreshing recency when a folder is re-added or opened.
 
+## D26: Material 3 Expressive Adoption (Supersedes the Liquid Glass Design System)
+**Decision:** Replace the Liquid Glass design system (AGSL SDF lens refraction, chromatic dispersion, specular sheens, micro-glass surfaces) with **Material 3 Expressive** on Compose BOM `2026.12.00` (`androidx.compose.material3:material3:1.5.0`, the latest stable). `KodaDevTheme` now uses `MaterialExpressiveTheme` with `MotionScheme.expressive()` and the standardized `KodaShapes` scale; both color schemes carry the full tonal token set (`surfaceContainerLowest`–`surfaceContainerHighest`, `surfaceDim`/`surfaceBright`, `onSurfaceVariant`, …), completing the light scheme that previously hard-coded dark GitHub colors.
+
+**Rationale:**
+1. **Official, maintained foundation:** Expressive motion tokens, shapes, and tonal components come from Google's Material 3 1.5.0 — no custom shaders to maintain across Compose/AGP upgrades.
+2. **Hardcoded colors eliminated:** Screens previously bypassed theming with literal hex values (1644 `Color(0x…)` call sites at migration start, largely in the glass system itself), which broke the light theme and made dark-theme tuning ad-hoc. Routing surfaces through `colorScheme` tokens fixed both.
+3. **Supersession:** This supersedes the Liquid Glass portions of D22 (palette and JetBrains Mono choices are retained) and D25 (`FloatingLiquidGlassNavBar` is now `FloatingMaterialNavBar`, driven by `motionScheme` specs instead of a bespoke spring).
+
+**Trade-off:** Loses the signature refraction/sheen look; expressive tonal surfaces and spring motion replace it.
+
+## D27: Floating Chrome Uses Stock Material 3 Surfaces Only — No Backdrop Blur
+**Decision:** Floating bars (top app bars, bottom navigation, chat composer, sheets) are plain official Material 3 `Surface`s (`FloatingSurface` in `core/ui/material`): solid tonal container color, hairline `outlineVariant` border, elevation shadow. There is no backdrop capture, no `RenderEffect` blur, and no custom `drawWithContent` drawing; `BackdropState`/`captureBackdrop` were deleted.
+
+**Rationale:**
+1. **On-device band artifact:** The custom backdrop-slice implementation (record root content to a `GraphicsLayer`, replay a translated slice with Gaussian blur) produced a sharp-edged horizontal band across both floating bars on device — an artifact class that cannot occur with a stock `Surface`.
+2. **Per-frame invalidation:** Capture incremented a `drawVersion` counter on every draw of the captured content, forcing every frosted surface to redraw every frame (battery/CPU cost) for an effect that was invisible over the app's near-black backgrounds anyway.
+3. **Scrolling text edges:** Instead of blur, Chat fades scrolling text under the floating bars with background gradient scrims (opaque behind the bars, transparent at their edges), and the scroll-to-bottom FAB derives visibility directly from `listState.canScrollForward`.
+
+**Trade-off:** Content scrolling beneath floating bars is occluded rather than blurred — the standard Material 3 top/navigation bar behavior.
+
+## D28: Cutout-Safe Top Bars via `safeDrawing`, and compileSdk 37.2 (`compileSdkMinor = 2`)
+**Decision:** All floating top bars (and the fallback top-clearance calculations) pad with `WindowInsets.safeDrawing` (top + horizontal) instead of `statusBarsPadding()`. All modules set `compileSdk = 37` + `compileSdkMinor = 2`, requiring the `platforms;android-37.2` SDK platform locally and in CI (sdkmanager step with license auto-accept).
+
+**Rationale:**
+1. **Runtime-adaptive safe area:** `safeDrawing` is `max(systemBars, displayCutout)` per side, reported by the system per device — notch/punch-hole devices pad below the cutout, notch-less devices pad only by the status bar, landscape side cutouts pad horizontally. No device detection or hardcoded dp.
+2. **Immersive interaction:** When the status bar is hidden (transient immersive), the `statusBars` inset collapses to 0 but the `displayCutout` inset persists — `statusBarsPadding()` therefore slid the Chat pill underneath the camera cutout, while `safeDrawing` correctly retains cutout padding. (Status-bar hiding itself was later removed as unnecessary once safeDrawing + scrims landed; the inset choice remains correct either way.)
+3. **BOM 2026.12.00 requirement:** Its foundation/ui 1.13.1 AARs require compile against Android API 37.1+, enforced by `:app:checkDebugAarMetadata`; 37.2 is the installed platform (`targetSdk` stays 37).
+
+**Trade-off:** CI and contributor machines must install the 37.2 platform (documented in AGENTS.md, README, and `scripts/check-env.sh`).
+
+## D29: Agent Skills System — GitHub Installer, Curated Catalog, `read_skill` Tool, and Supply-Chain Hardening
+**Decision:** Add a first-class skills system: domain models and frontmatter parsing (`SkillFrontmatterParser`), workspace/global discovery (`WorkspaceSkillDiscovery`), a curated catalog (`CuratedSkillsCatalog`), and a staged GitHub installer (`GitHubSkillInstaller`, `SkillManagerDelegate`) in `core/data`; the `read_skill` agent tool in `core/agent` (`ToolExecutor`/`ToolRegistry`); and the Skill Manager UI (Installed / Discover & Install) with prompt inclusion for project and global scopes. Installation rejects explicit git refs, validates relative paths against traversal, validates downloaded file contents, hardens staging, and recovers when the project skills path is a flattened symlink.
+
+**Rationale:**
+1. **Reusable agent workflows without prompt bloat:** Skills (`SKILL.md` bundles) hold detailed instructions that the agent loads on demand via `read_skill` instead of carrying them in every system prompt.
+2. **Two scopes:** Per-workspace skills (`.agents/skills/`) travel with a project; global skills apply across workspaces. The manager UI and prompt injection honor both.
+3. **Supply-chain safety:** Skills are executable-adjacent content fetched from the network, so discovery/install must not honor attacker-chosen refs, escape the skills directory via `../` paths, or activate unvalidated downloads — hence the staged, validated install path and the security fixes that followed it.
+
+**Trade-off:** A new network-facing install surface in `core/data` that must be kept hardened as catalog sources evolve.
+
 
 
 

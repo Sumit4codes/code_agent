@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?logo=android&logoColor=white&style=flat-square" alt="Android Support" />
   <img src="https://img.shields.io/badge/PRoot-Ubuntu%2024.04%20Noble-E95420?logo=ubuntu&logoColor=white&style=flat-square" alt="Ubuntu in PRoot" />
   <img src="https://img.shields.io/badge/Kotlin-2.4.20-7F52FF?logo=kotlin&logoColor=white&style=flat-square" alt="Kotlin" />
-  <img src="https://img.shields.io/badge/Theme-Liquid%20Glass%20%26%20Obsidian-161B22?style=flat-square" alt="Liquid Glass & Obsidian" />
+  <img src="https://img.shields.io/badge/Theme-Material%203%20Expressive%20%26%20Obsidian-161B22?style=flat-square" alt="Material 3 Expressive & Obsidian" />
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@
   <tr>
     <td width="20%" align="center" valign="top">
       <b>Agent Chat Ready</b><br>
-      <sub>Liquid Glass floating capsule, model selector, & prompt starters</sub><br><br>
+      <sub>Material 3 Expressive floating capsule, model selector, & prompt starters</sub><br><br>
       <img src="docs/images/screenshot_chat_ready.png" alt="Agent Chat Ready" width="100%" />
     </td>
     <td width="20%" align="center" valign="top">
@@ -93,6 +93,12 @@
 - **Safety-Bounded File Reading**: 800-line pagination limit, 45 KB output limit, and 10 MB pre-read file-size cap prevent LLM context blowups and excessive memory use while giving the agent explicit next-page guidance.
 - **Diff Review System**: Agent file edits are applied to the workspace immediately so builds/tests can run; each change is recorded and shown as a colored diff that users can approve or roll back. Shell commands can also mutate files outside this review tracking.
 
+### 🧩 Agent Skills System
+- **Installable Skills**: Discover and install agent skills (`SKILL.md` bundles) from a curated catalog or directly from GitHub repositories, with staged, validated installation before activation.
+- **Project & Global Scopes**: Skills live per-workspace (`.agents/skills/`) or globally, are listed in the Skill Manager dialog (Installed / Discover & Install), and selected skills are injected into the agent prompt.
+- **`read_skill` Tool**: The agent loads skill instructions on demand via the `read_skill` tool across both scopes, keeping reusable workflows (build, review, design, security) out of the base prompt until needed.
+- **Supply-Chain Hardening**: Explicit git refs are rejected during discovery, relative paths are traversal-validated, downloaded file contents are validated, and frontmatter parsing is hardened against untrusted YAML.
+
 ### 🐧 Real Linux Terminal (Ubuntu 24.04 PRoot)
 - **Standard glibc Linux Userland**: Runs Ubuntu 24.04 LTS (Noble) inside PRoot without root access or Android API 29+ `W^X` SELinux restrictions.
 - **Real Package Manager (`apt`)**: Install real compilers and tools: `build-essential`, `gcc`, `g++`, `make`, `python3`, `openjdk-21-jdk`, `nodejs`, `rustc`, `vim`, `git`.
@@ -104,10 +110,11 @@
 - **Multi-Provider & Live Model Discovery**: OpenAI-compatible providers, Anthropic Messages API (`/v1/messages`), OpenRouter, DeepSeek, Ollama, Antiroute, and custom proxies support streaming tool calls and dynamic `/models` queries.
 - **Agent Web Intelligence**: Jsoup-powered `web_search` and `fetch_web_page` tools allow the agent to look up real-time documentation and debugging solutions.
 
-### 💎 Liquid Glass Design System & Typography
-- **Liquid Glass Optics**: Hardware-accelerated RenderEffect backdrop blur, AGSL signed distance field (SDF) lens refraction, and internal specular highlight sheens.
-- **Floating Capsule UI**: Floating TopAppBar, unified input capsule with circular context usage gauge, and bottom navigation dock with responsive micro-glass cards.
-- **Obsidian Dark Palette & Physics**: Dark-first Material3 theme (`KodaDevTheme(darkTheme = true)`), high-contrast obsidian surfaces (`#0B0E14`, `#0D1117`, `#161B22`), and Apple-inspired spring-press animations with synchronized top-level tab transitions.
+### 💎 Material 3 Expressive Design System & Typography
+- **Material 3 Expressive Foundation**: `MaterialExpressiveTheme` (Compose BOM 2026.12.00 / Material 3 1.5.0) with `MotionScheme.expressive()` spring physics, the standardized `KodaShapes` scale, and full tonal color tokens (`surfaceContainer*` hierarchy, `surfaceDim`/`surfaceBright`) in both the dark Obsidian and light schemes.
+- **Stock Tonal Floating Chrome**: Floating TopAppBar, unified input capsule with circular context usage gauge, and bottom navigation dock are plain official Material 3 `Surface`s — solid tonal containers with hairline outlines and elevation shadow. There is deliberately **no backdrop blur or custom shader**: the previous Liquid Glass AGSL refraction system was removed (see DECISIONS D26–D27).
+- **Cutout-Safe Bars**: All floating top bars pad with `WindowInsets.safeDrawing`, so they clear display cutouts (notch/punch-hole) on any device and adapt automatically — status-bar height on notch-less devices, cutout height in immersive mode on notched ones.
+- **Obsidian Dark Palette & Physics**: Dark-first theme (`KodaDevTheme(darkTheme = true)`), high-contrast obsidian surfaces (`#0D1117` background, `#161B22` surface), expressive press feedback driven by `motionScheme`, and synchronized top-level tab transitions. Chat scroll edges use background gradient scrims so text fades under the floating bars instead of hard-clipping.
 - **JetBrains Mono Typography**: First-class monospace developer typography across all editor, terminal, chat, and status surfaces.
 
 ### 🔐 Zero-Knowledge Cloud Sync ($0 Infrastructure)
@@ -146,10 +153,10 @@
 
 | Module | Responsibility |
 |---|---|
-| `app` | Navigation (`AppNavHost` with warm top-level tabs & synchronized glass nav bar), Hilt entry point, `DynamicAiProvider` bindings |
+| `app` | Navigation (`AppNavHost` with warm top-level tabs & synchronized tonal nav bar), Hilt entry point, `DynamicAiProvider` bindings |
 | `feature/projects` | Directory browser, deduplicated recent workspaces (`ProjectsViewModel`), quick launch to Editor or Chat |
 | `feature/chat` | AI chat interface with streaming text deltas, tool-call cards, background task pills, diff review banners, and quick Editor switch |
-| `feature/editor` | Responsive split view / full-screen code editor, dark glass file explorer & search capsule, breadcrumbs, diff review, terminal & AI chat shortcuts |
+| `feature/editor` | Responsive split view / full-screen code editor, dark tonal file explorer & search capsule, breadcrumbs, diff review, terminal & AI chat shortcuts |
 | `feature/terminal` | Dedicated Linux terminal screen, Termux `TerminalView` canvas, soft keyboard toggle, compact accessory bar |
 | `feature/settings` | Multi-provider manager (OpenAI, Anthropic, Gemini, Antiroute QR scanner), live dynamic model discovery, simplified preferences, repo info dialog, Zero-Knowledge E2EE cloud sync |
 | `core/model` | Domain entities (`Project`, `Session`, `Message`, `PendingChange`, `ToolSpec`, `PopularProviders`) |
@@ -157,8 +164,8 @@
 | `core/agent` | Unbounded `AgentOrchestrator` loop, `TaskManager` (background concurrency & stall watchdog), `ToolExecutor`, `ToolRegistry`, `EditResolver` |
 | `core/terminal` | `TermuxSessionManager` (PTY & Termux bridge), `UbuntuBootstrapManager` & `AlpineBootstrapManager` (PRoot), `PosixTerminalExecutor` |
 | `core/files` | Direct file filesystem (`FileProjectFileSystem`), path safety guards, diff engine |
-| `core/data` | Room database, `VaultCrypto` (AES-256-GCM + PBKDF2), `CloudSyncManager`, `GitHubGistSyncClient`, `SyncAccountStorage` |
-| `core/ui` | Koda Obsidian theme, JetBrains Mono monospace styling, Markdown rendering composable |
+| `core/data` | Room database, `VaultCrypto` (AES-256-GCM + PBKDF2), `CloudSyncManager`, `GitHubGistSyncClient`, `SyncAccountStorage`, skills (`GitHubSkillInstaller`, `WorkspaceSkillDiscovery`, `CuratedSkillsCatalog`, frontmatter parser) |
+| `core/ui` | Koda Obsidian Material 3 Expressive theme (`MaterialExpressiveTheme`, `KodaShapes`), stock tonal `FloatingSurface`, JetBrains Mono monospace styling, Markdown rendering composable |
 
 ---
 
@@ -169,7 +176,7 @@
 | Tool | Version | Install Guide |
 |---|---|---|
 | **JDK** | 21 (Temurin) | `sdk install java 21.0.12-tem` |
-| **Android SDK** | API 37 | Android Studio SDK Manager |
+| **Android SDK** | `platforms;android-37.2` | Android Studio SDK Manager, or `sdkmanager "platforms;android-37.2"` (modules use `compileSdk = 37` + `compileSdkMinor = 2` — Compose BOM 2026.12.00 requires compileSdk ≥ 37.1) |
 | **Gradle** | 9.7+ | `./gradlew` wrapper bundled |
 
 ### Build Options
@@ -235,7 +242,9 @@ Koda Dev can build itself inside its own Ubuntu terminal on an ARM64 Android dev
 - [x] **Antiroute Tunnel Provider & CameraX QR Code Scanner**
 - [x] **Agent Web Intelligence (Jsoup Search & Web Scraping)**
 - [x] **Zero-Knowledge E2EE Cloud Sync via Secret GitHub Gists**
-- [x] **Liquid Glass Design System & JetBrains Mono Typography**
+- [x] **Liquid Glass Design System & JetBrains Mono Typography** (superseded by Material 3 Expressive, see below)
+- [x] **Skill Installation System (GitHub installer, curated catalog & `read_skill` tool)**
+- [x] **Material 3 Expressive Design System (stock tonal floating bars, supersedes Liquid Glass) & Cutout-Safe Layout**
 - [ ] **Integrated Dev Server & In-App Web Preview**
 - [ ] **Visual Git Studio & 3-Way Merge Conflict Resolver**
 - [ ] **Adaptive Multi-Pane IDE for Foldables, Tablets & Samsung DeX**

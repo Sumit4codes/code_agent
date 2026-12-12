@@ -19,5 +19,8 @@ Connect to local offline models running via Ollama or Antiroute tunnels with 1-t
 • Web Intelligence
 Equipped with web search and web page retrieval capabilities so the agent can look up documentation and error traces in real time.
 
+• Agent Skills
+Install reusable agent skills (SKILL.md bundles) from a curated catalog or GitHub repositories, scoped per-project or globally, with staged and validated installation. The agent loads skill instructions on demand with the read_skill tool.
+
 • 100% Free & Open Source
 Released under the GNU General Public License v3.0 (GPL-3.0) with zero ads, zero proprietary analytics, and no tracking.
