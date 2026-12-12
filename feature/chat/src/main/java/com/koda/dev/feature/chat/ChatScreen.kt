@@ -215,10 +215,13 @@ fun ChatScreen(
         }
     }
 
-    // Determine if user has scrolled up away from bottom
+    // Determine if user has scrolled up away from bottom. Driven directly by
+    // canScrollForward (not the manual-scroll tracker above) so the
+    // scroll-to-bottom FAB also appears for restored mid-list positions,
+    // where no manual scroll ever fires the tracker.
     val isScrolledUp by remember {
         derivedStateOf {
-            userScrolledUp && listState.canScrollForward
+            listState.canScrollForward
         }
     }
 
@@ -395,6 +398,40 @@ fun ChatScreen(
                         }
                 }
             }
+
+            // Gradient scrims behind the floating chrome: scrolling text fades
+            // out approaching the top pill / bottom composer instead of being
+            // hard-clipped mid-line at their edges (or peeking above the pill).
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(with(density) { topBarHeightPx.toDp() } + 28.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to MaterialTheme.colorScheme.background,
+                                0.65f to MaterialTheme.colorScheme.background,
+                                1f to Color.Transparent
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(with(density) { inputBarHeightPx.toDp() } + 28.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Transparent,
+                                0.35f to MaterialTheme.colorScheme.background,
+                                1f to MaterialTheme.colorScheme.background
+                            )
+                        )
+                    )
+            )
 
             // Floating Top Bar (Material 3 Expressive tonal capsule)
             val topBarShape = RoundedCornerShape(24.dp)
