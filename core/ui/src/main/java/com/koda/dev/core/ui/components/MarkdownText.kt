@@ -63,27 +63,28 @@ fun MarkdownText(
         ),
         text = TextStyle(
             fontSize = 13.5.sp,
-            lineHeight = 20.sp,
+            lineHeight = 21.sp,
             color = Color(0xFFE6EDF3)
         ),
         paragraph = TextStyle(
             fontSize = 13.5.sp,
-            lineHeight = 20.sp,
+            lineHeight = 21.sp,
             color = Color(0xFFE6EDF3)
         ),
+        // Roomier list leading so long bullet lists don't read as a wall of text.
         bullet = TextStyle(
             fontSize = 13.5.sp,
-            lineHeight = 20.sp,
+            lineHeight = 22.sp,
             color = Color(0xFFE6EDF3)
         ),
         ordered = TextStyle(
             fontSize = 13.5.sp,
-            lineHeight = 20.sp,
+            lineHeight = 22.sp,
             color = Color(0xFFE6EDF3)
         ),
         list = TextStyle(
             fontSize = 13.5.sp,
-            lineHeight = 20.sp,
+            lineHeight = 22.sp,
             color = Color(0xFFE6EDF3)
         ),
         quote = TextStyle(

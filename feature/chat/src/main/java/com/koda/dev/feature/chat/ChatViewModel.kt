@@ -852,12 +852,17 @@ class ChatViewModel @Inject constructor(
 
         // Ensure session exists
         val currentSessionId = _state.value.sessionId ?: UUID.randomUUID().toString()
-        val isFirstMessage = _state.value.messages.isEmpty()
         val currentTitle = _state.value.sessionTitle
-        val generatedTitle = displayPrompt.lines().firstOrNull()?.take(40)?.trimEnd()?.ifBlank { null }
+        val firstLine = displayPrompt.lines().firstOrNull()?.trim().orEmpty()
+        val generatedTitle = firstLine.take(40).trimEnd().ifBlank { null }
             ?: attachments.firstOrNull()?.name
             ?: "New Chat"
-        val shouldAutoTitle = isFirstMessage && (currentTitle.isBlank() || currentTitle == "New Chat" || currentTitle.startsWith("Chat with "))
+        // Don't auto-title from trivial greetings ("hi", "ok"): keep "New Chat"
+        // so a later substantive message can still title the session. The
+        // isFirstMessage gate is dropped for the same reason — retitling stays
+        // eligible on every message while the title is still generic.
+        val shouldAutoTitle = (currentTitle.isBlank() || currentTitle == "New Chat" || currentTitle.startsWith("Chat with ")) &&
+            (firstLine.length >= 4 || attachments.isNotEmpty())
         val activeTitle = if (shouldAutoTitle) generatedTitle else currentTitle.ifBlank { "New Chat" }
 
         val userMsg = Message(

@@ -136,7 +136,7 @@ fun ChatInputBar(
             .fillMaxWidth()
             .imePadding()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Goal Mode active pill if user typed /goal
@@ -196,7 +196,7 @@ fun ChatInputBar(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 8.dp, start = 12.dp, end = 12.dp)
+                        .padding(top = 8.dp, bottom = 6.dp, start = 12.dp, end = 12.dp)
                 ) {
                     if (pendingAttachments.isNotEmpty()) {
                         PendingAttachmentsRow(
@@ -243,7 +243,7 @@ fun ChatInputBar(
                         )
                     }
 
-                    Spacer(modifier = Modifier.size(8.dp))
+                    Spacer(modifier = Modifier.size(6.dp))
 
                     // Bottom Capsule Controls Strip
                     Row(
@@ -258,12 +258,16 @@ fun ChatInputBar(
                         ) {
                             FilledTonalIconButton(
                                 onClick = { showOptionsSheet = true },
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(36.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = "Options and tools",
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
 
@@ -318,7 +322,7 @@ fun ChatInputBar(
                                 if (inputText.isNotBlank()) {
                                     FilledIconButton(
                                         onClick = { onSteer?.invoke() ?: onSend() },
-                                        modifier = Modifier.size(34.dp),
+                                        modifier = Modifier.size(40.dp),
                                         colors = IconButtonDefaults.filledIconButtonColors(
                                             containerColor = MaterialTheme.colorScheme.primary,
                                             contentColor = MaterialTheme.colorScheme.onPrimary
@@ -327,13 +331,13 @@ fun ChatInputBar(
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.Send,
                                             contentDescription = "Steer agent",
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 } else {
                                     FilledIconButton(
                                         onClick = onCancel,
-                                        modifier = Modifier.size(34.dp),
+                                        modifier = Modifier.size(40.dp),
                                         colors = IconButtonDefaults.filledIconButtonColors(
                                             containerColor = MaterialTheme.colorScheme.error,
                                             contentColor = MaterialTheme.colorScheme.onError
@@ -351,18 +355,18 @@ fun ChatInputBar(
                                 FilledIconButton(
                                     onClick = onSend,
                                     enabled = isEnabled,
-                                    modifier = Modifier.size(34.dp),
+                                    modifier = Modifier.size(40.dp),
                                     colors = IconButtonDefaults.filledIconButtonColors(
                                         containerColor = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        disabledContainerColor = MaterialTheme.colorScheme.surfaceBright,
+                                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                         contentDescription = "Send message",
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }

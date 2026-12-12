@@ -444,7 +444,7 @@ fun ChatScreen(
                     }
                     .statusBarsPadding()
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 shape = topBarShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shadowElevation = 8.dp
@@ -455,14 +455,16 @@ fun ChatScreen(
                         if (onNavigateBack != null) {
                             FilledTonalIconButton(
                                 onClick = onNavigateBack,
-                                modifier = Modifier
-                                    .padding(start = 6.dp)
-                                    .size(38.dp)
+                                modifier = Modifier.size(48.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back",
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -478,7 +480,10 @@ fun ChatScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = state.sessionTitle.ifBlank { "Koda Dev" },
+                                    // Trivial greeting titles ("hi") carry no information;
+                                    // fall back to the generic label until a substantive
+                                    // message auto-titles the session (ChatViewModel).
+                                    text = state.sessionTitle.takeIf { it.trim().length >= 4 } ?: "New Chat",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -526,7 +531,7 @@ fun ChatScreen(
                                     Text(
                                         text = state.projectName,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
@@ -535,7 +540,7 @@ fun ChatScreen(
                                         Text(
                                             text = "·",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                                         )
                                     }
                                 }
@@ -543,9 +548,11 @@ fun ChatScreen(
                                     Text(
                                         text = subtitleText,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (state.isStreaming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (state.isStreaming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        // Middle-elide long model ids (nvidia/nemotron-…:free)
+                                        // so both ends stay visible instead of a blind tail cut.
+                                        overflow = TextOverflow.MiddleEllipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                 }
@@ -571,19 +578,23 @@ fun ChatScreen(
                             FilledTonalIconButton(
                                 onClick = { viewModel.startNewSession() },
                                 enabled = !state.isStreaming,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(48.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = "New Chat",
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
 
                             Box {
                                 FilledTonalIconButton(
                                     onClick = { moreMenuExpanded = true },
-                                    modifier = Modifier.size(36.dp),
+                                    modifier = Modifier.size(48.dp),
                                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                                         containerColor = if (moreMenuExpanded || browserState.isAgentActive) {
                                             MaterialTheme.colorScheme.primaryContainer
@@ -593,7 +604,7 @@ fun ChatScreen(
                                         contentColor = if (moreMenuExpanded || browserState.isAgentActive) {
                                             MaterialTheme.colorScheme.onPrimaryContainer
                                         } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                            MaterialTheme.colorScheme.onSurface
                                         }
                                     )
                                 ) {
@@ -601,7 +612,7 @@ fun ChatScreen(
                                         Icon(
                                             imageVector = Icons.Default.MoreVert,
                                             contentDescription = "Workspace & Chat Menu",
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }

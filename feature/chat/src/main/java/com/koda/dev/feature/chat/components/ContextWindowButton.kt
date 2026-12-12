@@ -69,8 +69,10 @@ fun ContextWindowButton(
         Surface(
             modifier = Modifier.expressiveClickable { showPopover = true },
             shape = pillShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            // surfaceContainerHighest + full-strength outline so the chip reads
+            // as a distinct control against the composer capsule surface.
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
@@ -126,7 +128,7 @@ fun ContextWindowButton(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
             shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.width(270.dp)
         ) {
             Column(

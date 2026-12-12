@@ -378,7 +378,7 @@ fun AssistantMessageBubble(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.5.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
             }
