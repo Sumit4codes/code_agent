@@ -22,7 +22,15 @@ jobs:
       - name: Install Android SDK Platform 37.2
         # Modules use compileSdk = 37 + compileSdkMinor = 2; Compose BOM 2026.12.00
         # (foundation/ui 1.13.1) requires compileSdk >= 37.1 — see checkDebugAarMetadata.
-        run: sdkmanager "platforms;android-37.2"
+        # `yes |` auto-accepts any license prompts (bare sdkmanager fails/aborts
+        # non-interactively on unaccepted licenses); resolve sdkmanager by PATH
+        # with SDKman fallback, and refresh cmdline-tools so very new platform
+        # packages (android-37.2) are known to the bundled tooling.
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          yes | "$SDKMANAGER" "cmdline-tools;latest" >/dev/null || true
+          yes | "$SDKMANAGER" "platforms;android-37.2"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
