@@ -1,0 +1,4 @@
+• Agent Skills: install skills from a curated catalog or GitHub (project & global scopes), loaded on demand via the read_skill tool
+• Material 3 Expressive redesign: stock tonal surfaces and expressive motion replace the Liquid Glass design system
+• Cutout-safe floating bars for notch/punch-hole devices, with gradient scrims in Chat
+• Chat polish: scroll-to-bottom button, clearer send & context controls, smarter session titles

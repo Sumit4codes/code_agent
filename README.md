@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sumit4codes/code_agent/releases/latest"><b>Download APK (v1.1.1)</b></a> •
+  <a href="https://github.com/Sumit4codes/code_agent/releases/latest"><b>Download APK (v1.2.0)</b></a> •
   <a href="#-screenshots--ui-tour">Screenshots</a> •
   <a href="#-key-features">Key Features</a> •
   <a href="#-on-device-self-hosting-milestone">Self-Hosting</a> •
@@ -36,29 +36,41 @@
 
 <table align="center" width="100%">
   <tr>
-    <td width="20%" align="center" valign="top">
+    <td width="25%" align="center" valign="top">
+      <b>Projects</b><br>
+      <sub>Recent project directories & one-tap workspace open</sub><br><br>
+      <img src="docs/images/screenshot_projects.png" alt="Projects List" width="100%" />
+    </td>
+    <td width="25%" align="center" valign="top">
       <b>Agent Chat Ready</b><br>
       <sub>Material 3 Expressive floating capsule, model selector, & prompt starters</sub><br><br>
       <img src="docs/images/screenshot_chat_ready.png" alt="Agent Chat Ready" width="100%" />
     </td>
-    <td width="20%" align="center" valign="top">
+    <td width="25%" align="center" valign="top">
       <b>Autonomous Agent</b><br>
       <sub>Multi-turn execution, streaming deltas, & context usage gauge</sub><br><br>
       <img src="docs/images/screenshot_chat_execution.png" alt="Autonomous AI Chat Execution" width="100%" />
     </td>
-    <td width="20%" align="center" valign="top">
+    <td width="25%" align="center" valign="top">
       <b>Workspace Terminal</b><br>
       <sub>Integrated slide-up Linux terminal sheet over active workspace</sub><br><br>
       <img src="docs/images/screenshot_terminal_sheet.png" alt="Workspace Terminal Sheet" width="100%" />
     </td>
-    <td width="20%" align="center" valign="top">
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
       <b>On-Device Self-Build</b><br>
-      <sub>Full-screen Ubuntu 24.04 PRoot compiling on ARM64 hardware</sub><br><br>
+      <sub>Full-screen Ubuntu 24.04 PRoot terminal running the on-device build tool</sub><br><br>
       <img src="docs/images/screenshot_terminal_build.png" alt="Ubuntu Terminal On-Device Build" width="100%" />
     </td>
-    <td width="20%" align="center" valign="top">
+    <td width="33%" align="center" valign="top">
+      <b>Code Editor</b><br>
+      <sub>Syntax-highlighted editing with tabs & accessory key bar</sub><br><br>
+      <img src="docs/images/screenshot_editor.png" alt="Code Editor" width="100%" />
+    </td>
+    <td width="33%" align="center" valign="top">
       <b>Settings & Providers</b><br>
-      <sub>Multi-provider routing, CameraX QR scanner, & E2EE cloud sync</sub><br><br>
+      <sub>Multi-provider routing, Agent Skills, & cloud sync preferences</sub><br><br>
       <img src="docs/images/screenshot_settings.png" alt="Settings & AI Providers Hub" width="100%" />
     </td>
   </tr>
@@ -193,7 +205,7 @@ export JAVA_HOME=~/.local/opt/jdk-21
 ./gradlew assembleRelease
 ```
 
-Release APK output: `app/build/outputs/apk/release/app-release-unsigned.apk` (or signed `koda-dev-v1.1.1.apk`).
+Release APK output: `app/build/outputs/apk/release/app-release-unsigned.apk` (or signed `koda-dev-v1.2.0.apk`).
 
 ### Run Unit Tests
 
