@@ -496,15 +496,18 @@ private fun FloatingMaterialNavBar(
             val itemWidth = maxWidth / navItems.size
             val itemShape = RoundedCornerShape(22.dp)
 
-            // Material 3 Expressive active pill indicator driven by shared tabTransition
+            // Material 3 Expressive active pill indicator driven by shared tabTransition.
+            // Fixed 36dp height (not fillMaxHeight): a slot-filling 52dp pill read as an
+            // oversized blob nearly touching the bar's top/bottom edges on device.
             Box(
                 modifier = Modifier
+                    .align(Alignment.CenterStart)
                     .width(itemWidth)
-                    .fillMaxHeight()
+                    .height(36.dp)
                     .graphicsLayer {
                         translationX = with(density) { (itemWidth * indicatorPosition).toPx() }
                     }
-                    .clip(itemShape)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.secondaryContainer)
             )
 

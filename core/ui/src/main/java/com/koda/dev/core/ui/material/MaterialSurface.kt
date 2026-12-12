@@ -1,6 +1,5 @@
 package com.koda.dev.core.ui.material
 
-import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,36 +13,37 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
 /**
- * Holds a captured background [GraphicsLayer] and its window coordinates so floating
- * Material 3 frosted surfaces (top bars, bottom navigation bar, floating composer, sheets)
- * can apply clean Android 17-style Gaussian backdrop blur with tonal surface tinting.
+ * Retained for API compatibility with existing call sites.
+ *
+ * Floating Material 3 chrome (top bars, bottom navigation bar, floating
+ * composer, sheets) is now a solid tonal surface — the standard Material 3
+ * treatment — instead of a custom backdrop-blur slice. The previous
+ * backdrop-capture implementation reframed a recorded [GraphicsLayer] on
+ * every frame (a [drawVersion] increment per draw of the captured content,
+ * forcing constant invalidation of every frosted surface) and produced a
+ * visible horizontal band artifact across the bars on device. Solid tonal
+ * surfaces remove that whole class of artifacts and per-frame cost; over
+ * the app's near-black scrolling backgrounds the blur was imperceptible
+ * anyway.
  */
 @Stable
 class BackdropState {
@@ -61,26 +61,15 @@ fun rememberBackdropState(): BackdropState {
 }
 
 /**
- * Records the decorated content into [state] so overlaid Material 3 frosted chrome can blur it.
+ * No-op compatibility shim: frosted surfaces no longer consume a captured
+ * backdrop (see [BackdropState]). Kept so existing call sites
+ * (`Modifier.captureBackdrop(state)` on scrolling content) compile and run
+ * without changes; it no longer records a layer or invalidates per frame.
  */
 fun Modifier.captureBackdrop(state: BackdropState): Modifier = this
     .onGloballyPositioned { coords ->
         if (coords.isAttached) {
             state.coordinates = coords
-        }
-    }
-    .drawWithContent {
-        val layer = state.graphicsLayer
-        val w = size.width.toInt()
-        val h = size.height.toInt()
-        if (layer != null && w > 0 && h > 0) {
-            layer.record(IntSize(w, h)) {
-                this@drawWithContent.drawContent()
-            }
-            state.drawVersion++
-            drawLayer(layer)
-        } else {
-            drawContent()
         }
     }
 
@@ -93,11 +82,11 @@ private fun Path.addOutline(outline: Outline) {
 }
 
 /**
- * Material 3 frosted surface modifier:
- * - Captures the underlying [backdropState] slice and applies a clean hardware Gaussian blur
- *   (`RenderEffect.createBlurEffect` on API 31+) with no optical lens distortion or chromatic split.
- * - Tints with a Material 3 tonal container color (`surfaceContainerHigh` by default) for legible
- *   contrast and draws a subtle Material 3 `outlineVariant` hairline border.
+ * Solid Material 3 tonal surface modifier for floating chrome:
+ * fills [shape] with [containerColor] and draws a subtle Material 3
+ * `outlineVariant` hairline border. [backdropState], [blurRadius] and
+ * [blurredAlpha] are retained for call-site compatibility and ignored —
+ * see [BackdropState] for why backdrop blur was dropped.
  */
 @Composable
 fun Modifier.materialFrostedSurface(
@@ -109,81 +98,25 @@ fun Modifier.materialFrostedSurface(
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
     borderWidth: Dp = 1.dp
 ): Modifier {
-    val localLayer = rememberGraphicsLayer()
-    var localCoordinates: LayoutCoordinates? by remember { mutableStateOf(null) }
-    val density = LocalDensity.current
-    val blurRadiusPx = with(density) { blurRadius.toPx() }
+    return this.drawWithContent {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val path = Path().apply { addOutline(outline) }
 
-    return this
-        .onGloballyPositioned { coords ->
-            if (coords.isAttached) {
-                localCoordinates = coords
-            }
+        drawPath(path, color = containerColor)
+        drawContent()
+
+        if (borderWidth > 0.dp && borderColor.alpha > 0f) {
+            drawPath(
+                path = path,
+                color = borderColor,
+                style = Stroke(width = borderWidth.toPx())
+            )
         }
-        .drawWithContent {
-            backdropState?.drawVersion
-
-            val backdropLayer = backdropState?.graphicsLayer
-            val backdropCoords = backdropState?.coordinates
-            val currentCoords = localCoordinates
-
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val path = Path().apply { addOutline(outline) }
-
-            val w = size.width.toInt()
-            val h = size.height.toInt()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                backdropLayer != null &&
-                backdropCoords != null &&
-                currentCoords != null &&
-                currentCoords.isAttached &&
-                backdropCoords.isAttached &&
-                w > 0 &&
-                h > 0 &&
-                blurRadiusPx > 0f
-            ) {
-                val offset = try {
-                    backdropCoords.localPositionOf(currentCoords)
-                } catch (_: Exception) {
-                    currentCoords.positionInWindow() - backdropCoords.positionInWindow()
-                }
-
-                localLayer.record(IntSize(w, h)) {
-                    withTransform({
-                        translate(-offset.x, -offset.y)
-                    }) {
-                        drawLayer(backdropLayer)
-                    }
-                }
-
-                localLayer.renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                    blurRadiusPx,
-                    blurRadiusPx,
-                    android.graphics.Shader.TileMode.CLAMP
-                ).asComposeRenderEffect()
-
-                clipPath(path) {
-                    drawLayer(localLayer)
-                    drawPath(path, color = containerColor.copy(alpha = blurredAlpha))
-                }
-            } else {
-                drawPath(path, color = containerColor)
-            }
-
-            drawContent()
-
-            if (borderWidth > 0.dp && borderColor.alpha > 0f) {
-                drawPath(
-                    path = path,
-                    color = borderColor,
-                    style = Stroke(width = borderWidth.toPx())
-                )
-            }
-        }
+    }
 }
 
 /**
- * Material 3 frosted surface container that preserves [MaterialTheme] content color propagation,
+ * Material 3 tonal surface container that preserves [MaterialTheme] content color propagation,
  * tonal surface semantics, and elevation.
  */
 @Composable
