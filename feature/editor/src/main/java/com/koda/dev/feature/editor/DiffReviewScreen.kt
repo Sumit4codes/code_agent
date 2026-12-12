@@ -46,7 +46,7 @@ fun DiffReviewScreen(
     val barShape = RoundedCornerShape(28.dp)
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
-    val defaultTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 74.dp
+    val defaultTopInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding() + 74.dp
     val topClearance = if (topBarHeightPx > 0f) with(density) { topBarHeightPx.toDp() } else defaultTopInset
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -165,8 +165,7 @@ fun DiffReviewScreen(
                 .onGloballyPositioned { coords ->
                     topBarHeightPx = coords.size.height.toFloat()
                 }
-                .statusBarsPadding()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             TopAppBar(

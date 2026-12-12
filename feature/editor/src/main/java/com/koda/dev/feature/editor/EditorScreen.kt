@@ -160,7 +160,9 @@ fun EditorScreen(
                                 coroutineScope.launch { drawerState.close() }
                             },
                             showDrawerHeader = true,
-                            modifier = Modifier.statusBarsPadding().navigationBarsPadding()
+                            modifier = Modifier
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                                .navigationBarsPadding()
                         )
                     }
                 }
@@ -171,7 +173,7 @@ fun EditorScreen(
                 contentWindowInsets = WindowInsets.navigationBars,
                 snackbarHost = { SnackbarHost(snackbarHostState) }
             ) { padding ->
-                val defaultTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 74.dp
+                val defaultTopInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding() + 74.dp
                 val topClearance = if (topBarHeightPx > 0f) {
                     with(density) { topBarHeightPx.toDp() }
                 } else {
@@ -471,8 +473,7 @@ private fun EditorTopAppBar(
         shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         TopAppBar(

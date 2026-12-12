@@ -68,7 +68,7 @@ fun TerminalScreen(
 
     val floatingNavClearance = LocalFloatingNavBarClearance.current
     val navBarsBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val defaultTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 74.dp
+    val defaultTopInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding() + 74.dp
 
     LaunchedEffect(projectId) {
         if (!projectId.isNullOrBlank()) {
@@ -303,8 +303,7 @@ fun TerminalScreen(
                 .onGloballyPositioned { coords ->
                     topBarHeightPx = coords.size.height.toFloat()
                 }
-                .statusBarsPadding()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
             TopAppBar(

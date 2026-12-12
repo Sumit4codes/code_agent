@@ -179,7 +179,7 @@ fun ChatScreen(
     var inputBarHeightPx by remember { mutableFloatStateOf(0f) }
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
-    val defaultTopClearance = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 74.dp
+    val defaultTopClearance = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding() + 74.dp
     val defaultBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 92.dp
     val topClearance = if (topBarHeightPx > 0f) with(density) { topBarHeightPx.toDp() } + 4.dp else defaultTopClearance
     val bottomClearance = if (inputBarHeightPx > 0f) with(density) { inputBarHeightPx.toDp() } + 12.dp else defaultBottomClearance
@@ -442,8 +442,7 @@ fun ChatScreen(
                     .onGloballyPositioned { coords ->
                         topBarHeightPx = coords.size.height.toFloat()
                     }
-                    .statusBarsPadding()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 shape = topBarShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
