@@ -19,6 +19,11 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
+      - name: Install Android SDK Platform 37.2
+        # Modules use compileSdk = 37 + compileSdkMinor = 2; Compose BOM 2026.12.00
+        # (foundation/ui 1.13.1) requires compileSdk >= 37.1 — see checkDebugAarMetadata.
+        run: sdkmanager "platforms;android-37.2"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 

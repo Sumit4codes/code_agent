@@ -1,16 +1,11 @@
 package com.koda.dev.feature.chat.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -23,16 +18,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.koda.dev.core.model.PendingChange
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 
 /**
- * Modern file changes diff pill matching the reference design:
+ * File changes diff pill summarizing pending modifications:
  * "1 file changed  +103 -22  ›   [ Review ]"
  */
 @Composable
@@ -51,18 +45,15 @@ fun FileChangesPill(
         if (stats.filesCount == 1) "1 file changed" else "${stats.filesCount} files changed"
     }
 
-    val pillShape = RoundedCornerShape(12.dp)
-    Box(
+    val pillShape = RoundedCornerShape(14.dp)
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(pillShape)
-            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-            .border(
-                width = 1.dp,
-                brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f),
-                shape = pillShape
-            )
-            .springPressClickable { onOpenFullReview() }
+            .expressiveClickable { onOpenFullReview() },
+        shape = pillShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         Row(
             modifier = Modifier
@@ -71,7 +62,6 @@ fun FileChangesPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left info: "1 file changed  +103 -22  ›"
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -82,7 +72,7 @@ fun FileChangesPill(
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium
                     ),
-                    color = Color(0xFFF0F6FC)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
 
                 if (stats.additions > 0) {
@@ -92,7 +82,7 @@ fun FileChangesPill(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = Color(0xFF3FB950)
+                        color = LocalKodaSemanticColors.current.diffAdded
                     )
                 }
 
@@ -103,7 +93,7 @@ fun FileChangesPill(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = Color(0xFFF85149)
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
 
@@ -111,21 +101,17 @@ fun FileChangesPill(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = Color(0xFF6E7681)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            // Right button: "[ Review ]"
-            val reviewBtnShape = RoundedCornerShape(8.dp)
-            Box(
-                modifier = Modifier
-                    .clip(reviewBtnShape)
-                    .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), reviewBtnShape)
-                    .springPressClickable { onOpenFullReview() }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            Surface(
+                modifier = Modifier.expressiveClickable { onOpenFullReview() },
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -133,7 +119,7 @@ fun FileChangesPill(
                         imageVector = Icons.Default.RateReview,
                         contentDescription = "Review diffs",
                         modifier = Modifier.size(14.dp),
-                        tint = Color(0xFF58A6FF)
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
                         text = "Review",
@@ -141,7 +127,7 @@ fun FileChangesPill(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = Color(0xFFF0F6FC)
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
             }

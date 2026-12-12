@@ -8,9 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -30,9 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -46,13 +42,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.koda.dev.core.ui.glass.BackdropState
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.LocalFloatingNavBarClearance
-import com.koda.dev.core.ui.glass.captureBackdrop
-import com.koda.dev.core.ui.glass.liquidGlassBackdrop
-import com.koda.dev.core.ui.glass.rememberBackdropState
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
+import com.koda.dev.core.ui.material.MaterialFrostedSurface
+import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.material.rememberBackdropState
 import com.termux.view.TerminalView
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -95,7 +89,7 @@ fun TerminalScreen(
             .fillMaxSize()
             .background(TerminalBg)
     ) {
-        // Terminal Content Canvas (captured into backdrop state for real-time glass refraction)
+        // Terminal Content Canvas (captured into backdrop state for Material 3 frosted chrome)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -119,28 +113,18 @@ fun TerminalScreen(
 
             // Optional banner when Linux environment is not yet installed
             if (!uiState.isUbuntuReady && !uiState.isAlpineReady && !uiState.isRunning && !uiState.isBootstrapping) {
-                Box(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xFF161B22).copy(alpha = 0.90f),
-                                    Color(0xFF0D1117).copy(alpha = 0.95f)
-                                )
-                            )
-                        )
-                        .border(
-                            width = 1.dp,
-                            brush = GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.12f),
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                        .padding(12.dp)
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -148,21 +132,17 @@ fun TerminalScreen(
                             Text(
                                 text = "Ubuntu 24.04 LTS (glibc)",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF58A6FF)
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = "Enable apt for GCC, Python 3, OpenJDK 21, Node.js, Rust, Go, and build tools.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Spacer(Modifier.width(8.dp))
                         Button(
                             onClick = { viewModel.installUbuntuEnvironment() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1F6FEB),
-                                contentColor = Color.White
-                            ),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.height(32.dp)
@@ -175,27 +155,15 @@ fun TerminalScreen(
 
             // Active Ubuntu bootstrap progress banner
             if (uiState.isBootstrapping) {
-                Box(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xFF161B22).copy(alpha = 0.90f),
-                                    Color(0xFF0D1117).copy(alpha = 0.95f)
-                                )
-                            )
-                        )
-                        .border(
-                            width = 1.dp,
-                            brush = GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.12f),
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                        .padding(12.dp)
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 ) {
-                    Column {
+                    Column(modifier = Modifier.padding(12.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -204,13 +172,13 @@ fun TerminalScreen(
                             Text(
                                 text = "Bootstrapping Ubuntu 24.04 LTS...",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF58A6FF)
+                                color = MaterialTheme.colorScheme.primary
                             )
                             if (uiState.bootstrapProgress >= 0f) {
                                 Text(
                                     text = "${(uiState.bootstrapProgress * 100).toInt()}%",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF79C0FF)
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -220,16 +188,14 @@ fun TerminalScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                            color = Color(0xFF58A6FF),
-                            trackColor = Color(0xFF21262D)
+                                .clip(RoundedCornerShape(2.dp))
                         )
                         if (uiState.bootstrapMessage.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = uiState.bootstrapMessage,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -329,9 +295,16 @@ fun TerminalScreen(
             )
         }
 
-        // Floating Top Bar: 24dp curved Liquid Glass capsule floating over terminal
-        val topBarShape = RoundedCornerShape(24.dp)
-        Box(
+        // Floating Material 3 Frosted Top Bar
+        val topBarShape = RoundedCornerShape(28.dp)
+        MaterialFrostedSurface(
+            backdropState = backdropState,
+            shape = topBarShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            blurredAlpha = 0.86f,
+            blurRadius = 20.dp,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
@@ -341,32 +314,7 @@ fun TerminalScreen(
                 .statusBarsPadding()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 14.dp, vertical = 6.dp)
-                .shadow(
-                    elevation = 16.dp,
-                    shape = topBarShape,
-                    ambientColor = Color(0x33000000),
-                    spotColor = Color(0x660F172A)
-                )
-                .liquidGlassBackdrop(
-                    backdropState = backdropState,
-                    shape = topBarShape,
-                    blurRadius = 24.dp,
-                    tintColor = Color(0xC410141E),
-                    specularBorder = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.65f,
-                        dispersionAlpha = 0.28f
-                    ),
-                    borderWidth = 1.dp
-                )
         ) {
-            // Internal Top Refractive Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(30.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -379,7 +327,7 @@ fun TerminalScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back",
-                                tint = Color(0xFFF0F6FC)
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -397,7 +345,7 @@ fun TerminalScreen(
                             Text(
                                 text = uiState.projectName.ifBlank { "Terminal" },
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
@@ -407,42 +355,40 @@ fun TerminalScreen(
                             val isAlpine = !uiState.isUbuntuReady && uiState.isAlpineReady
                             if (uiState.isBootstrapping || isAlpine) {
                                 val isInstalling = uiState.isBootstrapping
-                                val chipDot = if (isInstalling) Color(0xFF58A6FF) else Color(0xFF3FB950)
+                                val chipDot = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
                                 val chipLabel = if (isInstalling) "Installing..." else "Alpine"
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.06f))
-                                        .border(
-                                            width = 0.75.dp,
-                                            brush = GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f),
-                                            shape = RoundedCornerShape(10.dp)
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                                 ) {
-                                    if (isInstalling) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(8.dp),
-                                            strokeWidth = 1.5.dp,
-                                            color = Color(0xFF58A6FF)
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(chipDot)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        if (isInstalling) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(8.dp),
+                                                strokeWidth = 1.5.dp,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(chipDot)
+                                            )
+                                        }
+                                        Text(
+                                            text = chipLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
                                         )
                                     }
-                                    Text(
-                                        text = chipLabel,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (isInstalling) Color(0xFF79C0FF) else Color(0xFF56D364)
-                                    )
                                 }
                             }
                         }
@@ -456,7 +402,7 @@ fun TerminalScreen(
                             Text(
                                 text = displayPath,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = Color(0xFF8B949E),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -469,64 +415,46 @@ fun TerminalScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Soft keyboard toggle
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .then(
-                                    if (isKeyboardOpen) Modifier.background(Color(0xFF1F6FEB).copy(alpha = 0.40f))
-                                    else Modifier.background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                )
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = if (isKeyboardOpen) GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.8f, dispersionAlpha = 0.4f)
-                                    else GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f),
-                                    shape = CircleShape
-                                )
-                                .springPressClickable {
-                                    val view = terminalViewInstance
-                                    if (view != null) {
-                                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                        if (isKeyboardOpen) {
-                                            imm?.hideSoftInputFromWindow(view.windowToken, 0)
-                                        } else {
-                                            view.isFocusable = true
-                                            view.isFocusableInTouchMode = true
-                                            view.requestFocus()
-                                            imm?.showSoftInput(view, 0)
-                                        }
+                        FilledTonalIconButton(
+                            onClick = {
+                                val view = terminalViewInstance
+                                if (view != null) {
+                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                    if (isKeyboardOpen) {
+                                        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+                                    } else {
+                                        view.isFocusable = true
+                                        view.isFocusableInTouchMode = true
+                                        view.requestFocus()
+                                        imm?.showSoftInput(view, 0)
                                     }
-                                },
-                            contentAlignment = Alignment.Center
+                                }
+                            },
+                            modifier = Modifier.size(36.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (isKeyboardOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = if (isKeyboardOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Keyboard,
                                 contentDescription = "Toggle Keyboard",
-                                tint = if (isKeyboardOpen) Color(0xFF79C0FF) else Color(0xFFC9D1D9),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
 
-                        // Overflow menu (Font Size & Restart Session)
                         Box {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = if (moreMenuExpanded) 0.28f else 0.16f, bottomAlpha = 0.06f))
-                                    .border(
-                                        width = 0.75.dp,
-                                        brush = GlassDesign.microGlassBorder(topAlpha = if (moreMenuExpanded) 0.50f else 0.32f, bottomAlpha = 0.08f),
-                                        shape = CircleShape
-                                    )
-                                    .springPressClickable { moreMenuExpanded = true },
-                                contentAlignment = Alignment.Center
+                            FilledTonalIconButton(
+                                onClick = { moreMenuExpanded = true },
+                                modifier = Modifier.size(36.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (moreMenuExpanded) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = if (moreMenuExpanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
                                     contentDescription = "Terminal options",
-                                    tint = if (moreMenuExpanded) Color(0xFF58A6FF) else Color(0xFFC9D1D9),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -534,20 +462,15 @@ fun TerminalScreen(
                             DropdownMenu(
                                 expanded = moreMenuExpanded,
                                 onDismissRequest = { moreMenuExpanded = false },
-                                containerColor = Color(0xFF161B22),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f)
-                                )
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(16.dp)
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Font Size", color = Color(0xFFF0F6FC)) },
+                                    text = { Text("Font Size") },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.FormatSize,
                                             contentDescription = null,
-                                            tint = Color(0xFFC9D1D9),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
@@ -557,12 +480,11 @@ fun TerminalScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Restart Session", color = Color(0xFFF0F6FC)) },
+                                    text = { Text("Restart Session") },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.Refresh,
                                             contentDescription = null,
-                                            tint = Color(0xFFC9D1D9),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
@@ -578,9 +500,16 @@ fun TerminalScreen(
             )
         }
 
-        // Floating Accessory Dock: 20dp curved Liquid Glass capsule floating cleanly above nav bar
+        // Floating Material 3 Frosted Accessory Dock
         val bottomDockShape = RoundedCornerShape(20.dp)
-        Box(
+        MaterialFrostedSurface(
+            backdropState = backdropState,
+            shape = bottomDockShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            blurredAlpha = 0.86f,
+            blurRadius = 20.dp,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
@@ -600,32 +529,7 @@ fun TerminalScreen(
                         else -> 10.dp
                     }
                 )
-                .shadow(
-                    elevation = 16.dp,
-                    shape = bottomDockShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .liquidGlassBackdrop(
-                    backdropState = backdropState,
-                    shape = bottomDockShape,
-                    blurRadius = 24.dp,
-                    tintColor = Color(0xD010141E),
-                    specularBorder = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.65f,
-                        dispersionAlpha = 0.28f
-                    ),
-                    borderWidth = 1.dp
-                )
         ) {
-            // Internal Top Refractive Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(18.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             AccessoryKeyboardBar(
                 onKeyPress = {
                     viewModel.sendAccessoryKey(it)
@@ -655,23 +559,19 @@ fun TerminalSessionTabBar(
     onAddSession: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-            .border(
-                width = 0.75.dp,
-                brush = GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.08f),
-                shape = RoundedCornerShape(14.dp)
-            )
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-            .focusProperties { canFocus = false }
+            .focusProperties { canFocus = false },
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -679,39 +579,33 @@ fun TerminalSessionTabBar(
                 val isSelected = tab.id == activeSessionId
                 val tabShape = RoundedCornerShape(10.dp)
 
-                Box(
+                Surface(
                     modifier = Modifier
                         .height(30.dp)
                         .clip(tabShape)
-                        .then(
-                            if (isSelected) Modifier.background(Color(0xFF1F6FEB).copy(alpha = 0.35f))
-                            else Modifier.background(GlassDesign.microGlassBackground(topAlpha = 0.08f, bottomAlpha = 0.03f))
-                        )
-                        .border(
-                            width = 0.75.dp,
-                            brush = if (isSelected) GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.7f, dispersionAlpha = 0.35f)
-                            else GlassDesign.microGlassBorder(topAlpha = 0.18f, bottomAlpha = 0.05f),
-                            shape = tabShape
-                        )
-                        .springPressClickable { onTabClick(tab.id) }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .expressiveClickable { onTabClick(tab.id) },
+                    shape = tabShape,
+                    color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        width = 0.75.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
                 ) {
                     Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Status dot
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(if (tab.isRunning) TerminalPrompt else Color(0xFF8B949E))
+                                .background(if (tab.isRunning) TerminalPrompt else MaterialTheme.colorScheme.onSurfaceVariant)
                         )
 
-                        // Title
                         Text(
                             text = tab.title,
-                            color = if (isSelected) Color.White else AccessoryKeyContent,
+                            color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             fontFamily = FontFamily.Monospace,
@@ -719,18 +613,17 @@ fun TerminalSessionTabBar(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        // Close button
                         Box(
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(CircleShape)
-                                .springPressClickable { onCloseClick(tab.id) },
+                                .expressiveClickable { onCloseClick(tab.id) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close ${tab.title}",
-                                tint = if (isSelected) Color.White.copy(alpha = 0.85f) else AccessoryKeyContent.copy(alpha = 0.6f),
+                                tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp)
                             )
                         }
@@ -738,24 +631,17 @@ fun TerminalSessionTabBar(
                 }
             }
 
-            // Add session button
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.08f))
-                    .border(
-                        width = 0.75.dp,
-                        brush = GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f),
-                        shape = CircleShape
-                    )
-                    .springPressClickable { onAddSession() },
-                contentAlignment = Alignment.Center
+            FilledTonalIconButton(
+                onClick = onAddSession,
+                modifier = Modifier.size(28.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "New Terminal Session",
-                    tint = AccessoryKeyContent,
                     modifier = Modifier.size(16.dp)
                 )
             }

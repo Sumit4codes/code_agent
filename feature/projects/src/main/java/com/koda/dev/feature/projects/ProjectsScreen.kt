@@ -9,9 +9,9 @@ import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,21 +23,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -56,13 +51,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.koda.dev.core.model.Project
-import com.koda.dev.core.ui.glass.BackdropState
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.LocalFloatingNavBarClearance
-import com.koda.dev.core.ui.glass.captureBackdrop
-import com.koda.dev.core.ui.glass.liquidGlassBackdrop
-import com.koda.dev.core.ui.glass.rememberBackdropState
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
+import com.koda.dev.core.ui.material.MaterialFrostedSurface
+import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.material.rememberBackdropState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
@@ -109,10 +102,10 @@ fun ProjectsScreen(
     var projectToDelete by remember { mutableStateOf<Project?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
-    // Dynamic heights of floating liquid glass capsules
+    // Dynamic height of floating top bar
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
 
-    // Hardware backdrop capture state for optical lens blur and refraction
+    // Backdrop capture state for Material 3 frosted top bar
     val backdropState = rememberBackdropState()
 
     LifecycleResumeEffect(Unit) {
@@ -123,7 +116,7 @@ fun ProjectsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0E14)) // Deep optical slate canvas
+            .background(MaterialTheme.colorScheme.background)
     ) {
         val layoutDirection = LocalLayoutDirection.current
         val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
@@ -131,7 +124,7 @@ fun ProjectsScreen(
         val floatingNavClearance = LocalFloatingNavBarClearance.current
         val defaultTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp
 
-        // Scrolling Project Content Stream (captured into backdrop state for real-time glass refraction)
+        // Scrolling Project Content Stream (captured into backdrop state for Material 3 frosted chrome)
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -183,50 +176,41 @@ fun ProjectsScreen(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.2.sp
                                 ),
-                                color = Color(0xFF7D8590)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
                                 text = "${projects.size} ${if (projects.size == 1) "directory" else "directories"}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF58A6FF)
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
 
                         // Only surface actionable warning badge when full storage permission is missing
                         if (!hasPermission) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.05f))
-                                    .border(
-                                        width = 0.75.dp,
-                                        brush = GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.08f),
-                                        shape = RoundedCornerShape(12.dp)
+                            AssistChip(
+                                onClick = { requestFullStoragePermission(context) },
+                                label = {
+                                    Text(
+                                        text = "Grant Storage",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
                                     )
-                                    .clickable { requestFullStoragePermission(context) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFD29922))
-                                )
-                                Text(
-                                    text = "Grant Storage",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                    color = Color(0xFFE3B341)
-                                )
-                            }
+                                },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFD29922))
+                                    )
+                                }
+                            )
                         }
                     }
                 }
 
                 // Project List Items
                 items(projects, key = { it.id }) { project ->
-                    LiquidGlassProjectItem(
+                    ProjectCard(
                         project = project,
                         onBrowse = {
                             viewModel.markProjectOpened(project)
@@ -242,9 +226,16 @@ fun ProjectsScreen(
             }
         }
 
-        // Floating Top Bar: 24dp curved Liquid Glass capsule floating over scrolling content
-        val topBarShape = RoundedCornerShape(24.dp)
-        Box(
+        // Floating Material 3 Frosted Top Bar
+        val topBarShape = RoundedCornerShape(28.dp)
+        MaterialFrostedSurface(
+            backdropState = backdropState,
+            shape = topBarShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            blurredAlpha = 0.86f,
+            blurRadius = 20.dp,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
@@ -254,32 +245,7 @@ fun ProjectsScreen(
                 .statusBarsPadding()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 14.dp, vertical = 6.dp)
-                .shadow(
-                    elevation = 16.dp,
-                    shape = topBarShape,
-                    ambientColor = Color(0x33000000),
-                    spotColor = Color(0x660F172A)
-                )
-                .liquidGlassBackdrop(
-                    backdropState = backdropState,
-                    shape = topBarShape,
-                    blurRadius = 24.dp,
-                    tintColor = Color(0xC410141E),
-                    specularBorder = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.65f,
-                        dispersionAlpha = 0.28f
-                    ),
-                    borderWidth = 1.dp
-                )
         ) {
-            // Internal Top Refractive Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(30.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -291,23 +257,13 @@ fun ProjectsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Frosted Koda Dev App Icon Logo Disc
-                        Box(
+                        Surface(
                             modifier = Modifier.size(36.dp),
-                            contentAlignment = Alignment.Center
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                    .border(
-                                        width = 0.75.dp,
-                                        brush = GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.15f),
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Image(
                                     painter = painterResource(id = com.koda.dev.app.core.ui.R.drawable.ic_koda_logo),
                                     contentDescription = "Koda Dev Logo",
@@ -320,45 +276,39 @@ fun ProjectsScreen(
                             Text(
                                 text = "Koda Dev",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
                             )
                             Text(
                                 text = "Local AI Workspace",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
                             )
                         }
                     }
                 },
                 actions = {
-                    // Quick Folder Picker / Create Project Action
-                    Box(
+                    FilledTonalIconButton(
+                        onClick = {
+                            if (!hasPermission) {
+                                requestFullStoragePermission(context)
+                            } else {
+                                showFolderDialog = true
+                            }
+                        },
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.08f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f),
-                                shape = CircleShape
-                            )
-                            .springPressClickable {
-                                if (!hasPermission) {
-                                    requestFullStoragePermission(context)
-                                } else {
-                                    showFolderDialog = true
-                                }
-                            },
-                        contentAlignment = Alignment.Center
+                            .size(40.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = "Open or create project folder",
-                            tint = Color(0xFFF0F6FC),
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -397,7 +347,7 @@ fun ProjectsScreen(
 }
 
 /**
- * Liquid Glass Delete Project Confirmation Dialog.
+ * Material 3 Delete Project Confirmation Dialog.
  * Prompts user to confirm deletion before removing the workspace from the app.
  */
 @Composable
@@ -406,47 +356,26 @@ private fun DeleteProjectConfirmationDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    val dialogShape = RoundedCornerShape(26.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.70f,
-                        dispersionAlpha = 0.35f
-                    ),
-                    shape = dialogShape
-                )
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.90f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Header with Crimson Disc and Close Disc
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -456,85 +385,59 @@ private fun DeleteProjectConfirmationDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x26F85149))
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = GlassDesign.liquidGlassBorder(
-                                        topSpecularAlpha = 0.60f,
-                                        dispersionAlpha = 0.25f
-                                    ),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.errorContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = null,
-                                tint = Color(0xFFFF7B72),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = "Delete Project?",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFFFF7B72)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Remove from workspaces",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f),
-                                shape = CircleShape
-                            )
-                            .springPressClickable { onDismiss() },
-                            contentAlignment = Alignment.Center
-                    ) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = Color(0xFF8B949E),
-                            modifier = Modifier.size(16.dp)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                // Project Details / Warning Box
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x1AF85149))
-                        .border(
-                            width = 0.75.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(Color(0x40F85149), Color(0x20F85149))
-                            ),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .padding(14.dp)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
                             text = "Are you sure you want to remove \"${project.name}\" from Koda Dev?",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFFF0F6FC),
+                            color = MaterialTheme.colorScheme.onSurface,
                             lineHeight = 20.sp
                         )
                         Row(
@@ -544,13 +447,13 @@ private fun DeleteProjectConfirmationDialog(
                             Icon(
                                 imageVector = Icons.Default.FolderOpen,
                                 contentDescription = null,
-                                tint = Color(0xFF8B949E),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
                                 text = project.treeUri.removePrefix("file://"),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = Color(0xFF8B949E),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -559,62 +462,37 @@ private fun DeleteProjectConfirmationDialog(
                         Text(
                             text = "Your files on disk will not be deleted.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF8B949E)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                // Action Buttons (Cancel + Delete)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val cancelShape = RoundedCornerShape(12.dp)
-                    Box(
+                    OutlinedButton(
+                        onClick = onDismiss,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(cancelShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.10f),
-                                shape = cancelShape
-                            )
-                            .springPressClickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
+                            .height(44.dp),
+                        shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text(
-                            text = "Cancel",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFFC9D1D9)
-                        )
+                        Text("Cancel")
                     }
 
-                    val deleteShape = RoundedCornerShape(12.dp)
-                    Box(
+                    Button(
+                        onClick = onConfirm,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(deleteShape)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color(0xFFDA3633), Color(0xFFF85149))
-                                )
-                            )
-                            .border(
-                                width = 1.dp,
-                                brush = GlassDesign.liquidGlassBorder(0.70f, 0.35f),
-                                shape = deleteShape
-                            )
-                            .springPressClickable(onClick = onConfirm),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Delete",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
+                            .height(44.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
                         )
+                    ) {
+                        Text("Delete", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -623,11 +501,11 @@ private fun DeleteProjectConfirmationDialog(
 }
 
 /**
- * Exquisite Micro-Glass Project Card with tactile spring press feedback,
- * specular edge lighting, and fast chat/browse actions.
+ * Material 3 Expressive Project Card with tonal elevation, clean hairline border,
+ * ripple + spring press feedback, and fast chat/browse/delete actions.
  */
 @Composable
-private fun LiquidGlassProjectItem(
+private fun ProjectCard(
     project: Project,
     onBrowse: () -> Unit,
     onChat: () -> Unit,
@@ -635,33 +513,15 @@ private fun LiquidGlassProjectItem(
 ) {
     val cardShape = RoundedCornerShape(20.dp)
 
-    Box(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF161B22).copy(alpha = 0.88f),
-                        Color(0xFF0D1117).copy(alpha = 0.94f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f),
-                shape = cardShape
-            )
-            .springPressClickable(onClick = onChat)
+            .expressiveClickable(onClick = onChat),
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
-        // Internal Top Sheen
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(20.dp)
-                .background(GlassDesign.internalGlassSheen())
-        )
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -669,35 +529,28 @@ private fun LiquidGlassProjectItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Leading Frosted Chat Disc
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                    .border(
-                        width = 0.75.dp,
-                        brush = GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.12f),
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Chat,
-                    contentDescription = "Chat with ${project.name}",
-                    modifier = Modifier.size(20.dp),
-                    tint = Color(0xFF58A6FF)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                        contentDescription = "Chat with ${project.name}",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
 
-            // Project Name & Clean Path
             Column(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = project.name,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFFF0F6FC),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -710,63 +563,48 @@ private fun LiquidGlassProjectItem(
                         imageVector = Icons.Default.FolderOpen,
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
-                        tint = Color(0xFF7D8590)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = project.treeUri.removePrefix("file://"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Action Buttons (Browse & Delete)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Browse Files Button
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                        .border(
-                            width = 0.75.dp,
-                            brush = GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f),
-                            shape = CircleShape
-                        )
-                        .springPressClickable(onClick = onBrowse),
-                    contentAlignment = Alignment.Center
+                FilledTonalIconButton(
+                    onClick = onBrowse,
+                    modifier = Modifier.size(40.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Default.Folder,
                         contentDescription = "Browse files",
-                        tint = Color(0xFFC9D1D9),
                         modifier = Modifier.size(18.dp)
                     )
                 }
 
-                // Delete Project Button
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                        .border(
-                            width = 0.75.dp,
-                            brush = GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f),
-                            shape = CircleShape
-                        )
-                        .springPressClickable(onClick = onDelete),
-                    contentAlignment = Alignment.Center
+                FilledTonalIconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(40.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Delete project",
-                        tint = Color(0xFFF85149).copy(alpha = 0.85f),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -776,38 +614,19 @@ private fun LiquidGlassProjectItem(
 }
 
 /**
- * Storage Permission Warning Banner styled with micro-glass aesthetics.
+ * Material 3 Storage Permission Warning Banner.
  */
 @Composable
 private fun StorageAccessBanner(
     onRequestPermission: () -> Unit
 ) {
-    val bannerShape = RoundedCornerShape(20.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(bannerShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF382010).copy(alpha = 0.85f),
-                        Color(0xFF241508).copy(alpha = 0.90f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        Color(0xFFE3B341).copy(alpha = 0.50f),
-                        Color(0xFFD29922).copy(alpha = 0.15f)
-                    )
-                ),
-                shape = bannerShape
-            )
-            .padding(16.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
     ) {
-        Column {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -821,14 +640,14 @@ private fun StorageAccessBanner(
                 Text(
                     text = "Full Storage Access Required",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFFF0F6FC)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "Koda Dev needs All Files Access so AI coding agents, terminal tools, and git can read and edit your projects.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFC9D1D9)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(14.dp))
             Button(
@@ -849,83 +668,59 @@ private fun StorageAccessBanner(
 }
 
 /**
- * Empty Workspace State card styled with micro-glass aesthetics.
+ * Material 3 Empty Workspace State card.
  */
 @Composable
 private fun EmptyProjectsState(
     onOpenFolderClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(24.dp)
-    Box(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 40.dp)
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF161B22).copy(alpha = 0.50f),
-                        Color(0xFF0D1117).copy(alpha = 0.60f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = GlassDesign.microGlassBorder(topAlpha = 0.20f, bottomAlpha = 0.05f),
-                shape = shape
-            )
-            .padding(32.dp),
-        contentAlignment = Alignment.Center
+            .padding(vertical = 40.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         Column(
+            modifier = Modifier.padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                    .border(
-                        width = 0.75.dp,
-                        brush = GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f),
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
+            Surface(
+                modifier = Modifier.size(64.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer
             ) {
-                Icon(
-                    imageVector = Icons.Default.FolderOpen,
-                    contentDescription = null,
-                    modifier = Modifier.size(32.dp),
-                    tint = Color(0xFF79C0FF)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
 
             Text(
                 text = "No projects yet",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = Color(0xFFF0F6FC)
+                color = MaterialTheme.colorScheme.onSurface
             )
 
             Text(
                 text = "Tap Open Folder below or + to select a project directory on your device.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFF8B949E),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
             Spacer(Modifier.height(4.dp))
 
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onOpenFolderClick,
-                shape = RoundedCornerShape(14.dp),
-                border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
-                    brush = GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.15f)
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = Color(0xFF79C0FF)
-                )
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
@@ -968,47 +763,26 @@ fun DirectoryPickerDialog(
     val targetDir = File(currentDir, newFolderName.trim())
     val canCreate = newFolderName.isNotBlank() && currentDir.canWrite() && !targetDir.exists()
 
-    val dialogShape = RoundedCornerShape(26.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.70f,
-                        dispersionAlpha = 0.35f
-                    ),
-                    shape = dialogShape
-                )
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header with Frosted Folder Avatar Disc
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1018,27 +792,17 @@ fun DirectoryPickerDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
+                        Surface(
                             modifier = Modifier.size(40.dp),
-                            contentAlignment = Alignment.Center
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                    .border(
-                                        width = 0.75.dp,
-                                        brush = GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.12f),
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.FolderOpen,
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
-                                    tint = Color(0xFF58A6FF)
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                         }
@@ -1047,34 +811,27 @@ fun DirectoryPickerDialog(
                             Text(
                                 text = "Open or Create Project",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Browse a folder, or enter a new name to create one",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Close Button
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f),
-                                shape = CircleShape
-                            )
-                            .springPressClickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(34.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close dialog",
-                            tint = Color(0xFFC9D1D9),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -1090,47 +847,29 @@ fun DirectoryPickerDialog(
                             currentDir = f
                         }
                     },
-                    label = { Text("Folder Path", color = Color(0xFF8B949E)) },
+                    label = { Text("Folder Path") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        color = Color(0xFFF0F6FC)
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF58A6FF),
-                        unfocusedBorderColor = Color(0xFF30363D),
-                        focusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.90f),
-                        unfocusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.80f)
-                    )
+                    shape = RoundedCornerShape(14.dp),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                 )
 
                 // New Folder Name (leave blank to just select the browsed folder)
                 OutlinedTextField(
                     value = newFolderName,
                     onValueChange = { newFolderName = it },
-                    label = { Text("New Folder Name (to create)", color = Color(0xFF8B949E)) },
-                    placeholder = { Text("Leave blank to select existing folder", color = Color(0xFF6E7681)) },
+                    label = { Text("New Folder Name (to create)") },
+                    placeholder = { Text("Leave blank to select existing folder") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        color = Color(0xFFF0F6FC)
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF58A6FF),
-                        unfocusedBorderColor = Color(0xFF30363D),
-                        focusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.90f),
-                        unfocusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.80f)
-                    )
+                    shape = RoundedCornerShape(14.dp),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                 )
 
                 // Quick jump shortcuts
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val ext = Environment.getExternalStorageDirectory()
                     val docs = File(ext, "Documents")
@@ -1145,52 +884,33 @@ fun DirectoryPickerDialog(
                     shortcuts.forEach { (label, dir) ->
                         if (dir.exists()) {
                             val isCurrent = currentDir.absolutePath == dir.absolutePath
-                            val chipShape = RoundedCornerShape(10.dp)
-
-                            Box(
-                                modifier = Modifier
-                                    .clip(chipShape)
-                                    .then(
-                                        if (isCurrent) {
-                                            Modifier.background(Color(0xFF1F6FEB).copy(alpha = 0.35f))
-                                        } else {
-                                            Modifier.background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                        }
+                            FilterChip(
+                                selected = isCurrent,
+                                onClick = {
+                                    currentDir = dir
+                                    pathInput = dir.absolutePath
+                                },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
                                     )
-                                    .border(
-                                        width = 0.75.dp,
-                                        brush = if (isCurrent) GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.7f, dispersionAlpha = 0.35f)
-                                        else GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.08f),
-                                        shape = chipShape
-                                    )
-                                    .springPressClickable {
-                                        currentDir = dir
-                                        pathInput = dir.absolutePath
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                    color = if (isCurrent) Color(0xFF79C0FF) else Color(0xFFC9D1D9)
-                                )
-                            }
+                                }
+                            )
                         }
                     }
                 }
 
                 // Subdirectories listing card
-                val listCardShape = RoundedCornerShape(16.dp)
-                Box(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
-                        .clip(listCardShape)
-                        .background(Color(0xFF0D1117).copy(alpha = 0.85f))
-                        .border(1.dp, Color(0xFF30363D), listCardShape)
+                        .height(210.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 ) {
                     LazyColumn(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                        // Parent directory item
                         val parent = currentDir.parentFile
                         if (parent != null && parent.canRead()) {
                             item {
@@ -1198,8 +918,8 @@ fun DirectoryPickerDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .springPressClickable {
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .expressiveClickable {
                                             currentDir = parent
                                             pathInput = parent.absolutePath
                                         }
@@ -1208,14 +928,14 @@ fun DirectoryPickerDialog(
                                     Icon(
                                         Icons.AutoMirrored.Filled.ArrowBack,
                                         contentDescription = "Go up",
-                                        tint = Color(0xFF8B949E),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         ".. (Up)",
                                         style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                                        color = Color(0xFF8B949E)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -1230,7 +950,7 @@ fun DirectoryPickerDialog(
                                     Text(
                                         "No subdirectories found",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF8B949E)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -1240,8 +960,8 @@ fun DirectoryPickerDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .springPressClickable {
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .expressiveClickable {
                                             currentDir = dir
                                             pathInput = dir.absolutePath
                                         }
@@ -1250,49 +970,44 @@ fun DirectoryPickerDialog(
                                     Icon(
                                         Icons.Default.Folder,
                                         contentDescription = null,
-                                        tint = Color(0xFF58A6FF),
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = dir.name,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xFFF0F6FC),
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                        }
                     }
                 }
-            }
-        }
 
                 // Target preview when creating a new folder
                 if (newFolderName.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x1A58A6FF))
-                            .border(
-                                width = 0.75.dp,
-                                brush = Brush.verticalGradient(
-                                    listOf(Color(0x4058A6FF), Color(0x2058A6FF))
-                                ),
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            .padding(14.dp)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
                                 text = "Will create:",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
                                 text = targetDir.absolutePath,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = Color(0xFFF0F6FC),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1306,83 +1021,41 @@ fun DirectoryPickerDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Cancel button
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .springPressClickable(onClick = onDismiss)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Cancel",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF8B949E)
-                        )
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel")
                     }
 
                     Spacer(Modifier.width(10.dp))
 
-                    // Select Folder button
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color(0xFF1F6FEB).copy(alpha = 0.50f),
-                                        Color(0xFF238636).copy(alpha = 0.40f)
-                                    )
-                                )
-                            )
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.liquidGlassBorder(
-                                    topSpecularAlpha = 0.80f,
-                                    dispersionAlpha = 0.40f
-                                ),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .springPressClickable {
-                                if (newFolderName.isNotBlank() && canCreate) {
-                                    val projectName = newFolderName.trim()
-                                    val targetPath = targetDir.absolutePath
-                                    coroutineScope?.launch {
-                                        val project = viewModel?.createProject(targetPath, projectName)
-                                        if (project != null) {
-                                            onProjectCreated?.invoke(project)
-                                        }
-                                    }
-                                } else {
-                                    val target = File(pathInput)
-                                    if (target.exists() && target.isDirectory) {
-                                        onFolderSelected(target)
-                                    } else if (currentDir.exists() && currentDir.isDirectory) {
-                                        onFolderSelected(currentDir)
+                    Button(
+                        onClick = {
+                            if (newFolderName.isNotBlank() && canCreate) {
+                                val projectName = newFolderName.trim()
+                                val targetPath = targetDir.absolutePath
+                                coroutineScope?.launch {
+                                    val project = viewModel?.createProject(targetPath, projectName)
+                                    if (project != null) {
+                                        onProjectCreated?.invoke(project)
                                     }
                                 }
+                            } else {
+                                val target = File(pathInput)
+                                if (target.exists() && target.isDirectory) {
+                                    onFolderSelected(target)
+                                } else if (currentDir.exists() && currentDir.isDirectory) {
+                                    onFolderSelected(currentDir)
+                                }
                             }
-                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                        },
+                        shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = Color(0xFF79C0FF)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Text(
-                            text = if (newFolderName.isNotBlank() && canCreate) "Create Project" else "Select Folder",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF0F6FC)
-                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (newFolderName.isNotBlank() && canCreate) "Create Project" else "Select Folder")
                     }
                 }
             }

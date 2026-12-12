@@ -65,8 +65,9 @@ import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.model.DiffHunk
 import com.koda.dev.core.model.DiffLineType
 import com.koda.dev.core.model.PendingChange
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
 import com.koda.dev.core.ui.theme.JetBrainsMono
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,50 +134,16 @@ fun InChatDiffBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color.Transparent,
-        contentColor = Color(0xFFF0F6FC),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = sheetShape,
-        dragHandle = null
+        dragHandle = { BottomSheetDefaults.DragHandle() }
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.92f)
-                .shadow(
-                    elevation = 20.dp,
-                    shape = sheetShape,
-                    ambientColor = Color(0x33000000),
-                    spotColor = Color(0x660F172A)
-                )
-                .clip(sheetShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.35f),
-                    shape = sheetShape
-                )
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
-            Column(
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // Drag Handle
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 10.dp, bottom = 6.dp)
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x40FFFFFF))
-                )
             // Top Bar
             Row(
                 modifier = Modifier
@@ -196,12 +163,12 @@ fun InChatDiffBottomSheet(
                             text = "Proposed Changes",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         )
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF21262D)
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest
                         ) {
                             Text(
                                 text = "${currentIndex + 1} of ${pendingChanges.size}",
@@ -210,7 +177,7 @@ fun InChatDiffBottomSheet(
                                     fontFamily = JetBrainsMono,
                                     fontSize = 11.sp
                                 ),
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -221,7 +188,7 @@ fun InChatDiffBottomSheet(
                             "Review diff before applying"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF8B949E),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -303,10 +270,10 @@ fun InChatDiffBottomSheet(
 
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) Color(0xFF1F242C) else Color(0xFF161B22),
+                            color = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(
                                 1.dp,
-                                if (isSelected) Color(0xFF58A6FF) else Color(0xFF30363D)
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                             ),
                             modifier = Modifier.clickable { selectedChangeId = change.id }
                         ) {
@@ -337,20 +304,20 @@ fun InChatDiffBottomSheet(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                         fontSize = 11.sp
                                     ),
-                                    color = if (isSelected) Color(0xFFF0F6FC) else Color(0xFF8B949E)
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFF21262D))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             }
 
             // Current File Banner
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF161B22))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -362,7 +329,7 @@ fun InChatDiffBottomSheet(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
                     ),
-                    color = Color(0xFF79C0FF),
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -427,7 +394,7 @@ fun InChatDiffBottomSheet(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(Color(0xFF0D1117))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             ) {
                 when (currentChange.changeType) {
                     ChangeType.DELETE -> {
@@ -526,10 +493,10 @@ fun InChatDiffBottomSheet(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
                                         ),
-                                        color = Color(0xFF79C0FF),
+                                        color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(Color(0xFF161B22))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                     for (line in hunk.lines) {
@@ -584,11 +551,11 @@ fun InChatDiffBottomSheet(
                 }
             }
 
-            HorizontalDivider(color = Color(0xFF30363D))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
             // Sticky Bottom Action Bar for Current File
             Surface(
-                color = Color(0xFF161B22),
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
@@ -661,53 +628,50 @@ fun InChatDiffBottomSheet(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val rejectShape = RoundedCornerShape(10.dp)
-                        Box(
+                        Surface(
                             modifier = Modifier
                                 .height(38.dp)
-                                .clip(rejectShape)
-                                .background(Color(0x22F85149))
-                                .border(0.75.dp, Color(0x44F85149), rejectShape)
-                                .springPressClickable {
+                                .expressiveClickable {
                                     onReject(currentChange)
                                     if (pendingChanges.size <= 1) {
                                         onDismiss()
                                     }
-                                }
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFFF7B72))
-                                Text("Reject", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color(0xFFFF7B72), maxLines = 1)
+                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                                Text("Reject", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer, maxLines = 1)
                             }
                         }
 
-                        val applyShape = RoundedCornerShape(10.dp)
-                        Box(
+                        val semanticColors = LocalKodaSemanticColors.current
+                        Surface(
                             modifier = Modifier
                                 .height(38.dp)
-                                .clip(applyShape)
-                                .background(Brush.horizontalGradient(listOf(Color(0xFF238636), Color(0xFF2EA043))))
-                                .border(1.dp, GlassDesign.liquidGlassBorder(0.70f, 0.35f), applyShape)
-                                .springPressClickable {
+                                .expressiveClickable {
                                     onApprove(currentChange)
                                     if (pendingChanges.size <= 1) {
                                         onDismiss()
                                     }
-                                }
-                                .padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.Center
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = semanticColors.diffAddedBackground,
+                            border = BorderStroke(1.dp, semanticColors.diffAdded.copy(alpha = 0.5f))
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
-                                Text("Apply", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White, maxLines = 1)
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp), tint = semanticColors.diffAdded)
+                                Text("Apply", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = semanticColors.diffAdded, maxLines = 1)
                             }
                         }
                     }
@@ -715,5 +679,4 @@ fun InChatDiffBottomSheet(
             }
         }
     }
-}
 }

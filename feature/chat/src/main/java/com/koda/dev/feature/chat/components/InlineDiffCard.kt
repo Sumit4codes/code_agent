@@ -60,8 +60,9 @@ import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.model.DiffHunk
 import com.koda.dev.core.model.DiffLineType
 import com.koda.dev.core.model.PendingChange
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
 import com.koda.dev.core.ui.theme.JetBrainsMono
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 
 /**
  * Rich inline diff card displayed directly inside the chat timeline when the agent
@@ -123,16 +124,12 @@ fun InlineDiffCard(
     }
 
     val cardShape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-            .border(
-                width = 1.dp,
-                brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f),
-                shape = cardShape
-            )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Header Row
@@ -169,7 +166,7 @@ fun InlineDiffCard(
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.sp
                     ),
-                    color = Color(0xFFF0F6FC),
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -333,18 +330,16 @@ fun InlineDiffCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (onReject != null) {
-                                val rejectShape = RoundedCornerShape(8.dp)
-                                Box(
+                                Surface(
                                     modifier = Modifier
                                         .height(30.dp)
-                                        .clip(rejectShape)
-                                        .background(Color(0x22F85149))
-                                        .border(0.75.dp, Color(0x44F85149), rejectShape)
-                                        .springPressClickable { onReject(pendingChange) }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                                    contentAlignment = Alignment.Center
+                                        .expressiveClickable { onReject(pendingChange) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                                 ) {
                                     Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -352,9 +347,9 @@ fun InlineDiffCard(
                                             imageVector = Icons.Default.Close,
                                             contentDescription = null,
                                             modifier = Modifier.size(12.dp),
-                                            tint = Color(0xFFFF7B72)
+                                            tint = MaterialTheme.colorScheme.onErrorContainer
                                         )
-                                        Text("Reject", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF7B72))
+                                        Text("Reject", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
                                     }
                                 }
                             }
@@ -362,18 +357,17 @@ fun InlineDiffCard(
                             Spacer(Modifier.width(8.dp))
 
                             if (onApprove != null) {
-                                val applyShape = RoundedCornerShape(8.dp)
-                                Box(
+                                val semanticColors = LocalKodaSemanticColors.current
+                                Surface(
                                     modifier = Modifier
                                         .height(30.dp)
-                                        .clip(applyShape)
-                                        .background(Brush.horizontalGradient(listOf(Color(0xFF238636), Color(0xFF2EA043))))
-                                        .border(1.dp, GlassDesign.liquidGlassBorder(0.70f, 0.35f), applyShape)
-                                        .springPressClickable { onApprove(pendingChange) }
-                                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                                    contentAlignment = Alignment.Center
+                                        .expressiveClickable { onApprove(pendingChange) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = semanticColors.diffAddedBackground,
+                                    border = BorderStroke(1.dp, semanticColors.diffAdded.copy(alpha = 0.5f))
                                 ) {
                                     Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -381,9 +375,9 @@ fun InlineDiffCard(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = null,
                                             modifier = Modifier.size(12.dp),
-                                            tint = Color.White
+                                            tint = semanticColors.diffAdded
                                         )
-                                        Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = semanticColors.diffAdded)
                                     }
                                 }
                             }
@@ -405,7 +399,7 @@ private fun InlineHunkSection(
     Column(modifier = modifier.fillMaxWidth()) {
         // Hunk Header Range
         Surface(
-            color = Color(0xFF1F242C),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -416,7 +410,7 @@ private fun InlineHunkSection(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
-                color = Color(0xFF79C0FF),
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
             )
         }
@@ -436,9 +430,9 @@ private fun InlineHunkLines(
     val displayedLines = if (expandedAll) lines else lines.take(maxLinesToShow)
 
     Surface(
-        color = Color(0xFF0D1117),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shape = RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp),
-        border = BorderStroke(1.dp, Color(0xFF21262D)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(

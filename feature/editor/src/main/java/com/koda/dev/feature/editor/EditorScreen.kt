@@ -47,12 +47,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.koda.dev.core.files.FileNode
-import com.koda.dev.core.ui.glass.BackdropState
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.captureBackdrop
-import com.koda.dev.core.ui.glass.liquidGlassBackdrop
-import com.koda.dev.core.ui.glass.rememberBackdropState
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.BackdropState
+import com.koda.dev.core.ui.material.MaterialFrostedSurface
+import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.rememberBackdropState
 import com.koda.dev.feature.terminal.WebPreviewSheet
 import com.koda.dev.feature.terminal.WorkspaceTerminalSheet
 import kotlinx.coroutines.launch
@@ -121,7 +119,7 @@ fun EditorScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0E14))
+            .background(MaterialTheme.colorScheme.background)
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -131,12 +129,8 @@ fun EditorScreen(
                 ModalDrawerSheet(
                     modifier = Modifier
                         .widthIn(max = minOf(320.dp, screenWidth * 0.85f))
-                        .fillMaxHeight()
-                        .shadow(elevation = 20.dp, shape = drawerShape)
-                        .clip(drawerShape)
-                        .background(GlassDesign.liquidGlassBackground(topAlpha = 0.96f, midAlpha = 0.94f, bottomAlpha = 0.90f))
-                        .border(1.dp, GlassDesign.liquidGlassBorder(0.65f, 0.25f), drawerShape),
-                    drawerContainerColor = Color.Transparent,
+                        .fillMaxHeight(),
+                    drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     drawerShape = drawerShape
                 ) {
                     val shouldComposeExplorer = !isSplitView && (
@@ -177,7 +171,7 @@ fun EditorScreen(
             }
         ) {
             Scaffold(
-                containerColor = Color(0xFF0B0E14),
+                containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets.navigationBars,
                 snackbarHost = { SnackbarHost(snackbarHostState) }
             ) { padding ->
@@ -329,7 +323,7 @@ fun EditorScreen(
                         }
                     }
 
-                    // Floating Liquid Glass Top App Bar
+                    // Floating Material 3 Frosted Top App Bar
                     EditorTopAppBar(
                         state = state,
                         isSplitView = isSplitView,
@@ -474,57 +468,41 @@ private fun EditorTopAppBar(
     modifier: Modifier = Modifier
 ) {
     val activeTab = state.activeTab
-    val barShape = RoundedCornerShape(22.dp)
+    val barShape = RoundedCornerShape(28.dp)
     var moreMenuExpanded by remember { mutableStateOf(false) }
 
-    Box(
+    MaterialFrostedSurface(
+        backdropState = backdropState,
+        shape = barShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        blurredAlpha = 0.86f,
+        blurRadius = 20.dp,
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .shadow(
-                elevation = 16.dp,
-                shape = barShape,
-                ambientColor = Color(0x33000000),
-                spotColor = Color(0x660F172A)
-            )
-            .liquidGlassBackdrop(
-                backdropState = backdropState,
-                shape = barShape,
-                blurRadius = 24.dp,
-                tintColor = Color(0xC410141E),
-                specularBorder = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.65f, dispersionAlpha = 0.28f),
-                borderWidth = 1.dp
-            )
     ) {
-        // Internal top refractive sheen
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .background(GlassDesign.internalGlassSheen())
-        )
-
         TopAppBar(
             windowInsets = WindowInsets(0, 0, 0, 0),
             navigationIcon = {
                 if (onNavigateBack != null) {
-                    Box(
+                    FilledTonalIconButton(
+                        onClick = onNavigateBack,
                         modifier = Modifier
                             .padding(start = 6.dp)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.06f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.38f, bottomAlpha = 0.10f), CircleShape)
-                            .springPressClickable(onClick = onNavigateBack),
-                        contentAlignment = Alignment.Center
+                            .size(40.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            modifier = Modifier.size(18.dp),
-                            tint = Color(0xFFF0F6FC)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -544,7 +522,7 @@ private fun EditorTopAppBar(
                             text = currentTitle,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             fontFamily = if (activeTab != null) FontFamily.Monospace else FontFamily.Default,
-                            color = Color(0xFFF0F6FC),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -564,7 +542,7 @@ private fun EditorTopAppBar(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = Color(0xFF8B949E),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -577,41 +555,35 @@ private fun EditorTopAppBar(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Run in Terminal Button (Save lives prominently in ProgrammingAccessoryBar + More menu)
                     if (activeTab != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.06f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), CircleShape)
-                                .springPressClickable(onClick = onRunInTerminal),
-                            contentAlignment = Alignment.Center
+                        FilledTonalIconButton(
+                            onClick = onRunInTerminal,
+                            modifier = Modifier.size(36.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
                                 contentDescription = "Run in Terminal",
-                                tint = Color(0xFF58A6FF),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
-                    // More Options Dropdown (...)
                     Box {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = if (moreMenuExpanded) 0.28f else 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = if (moreMenuExpanded) 0.50f else 0.30f, bottomAlpha = 0.10f), CircleShape)
-                                .springPressClickable { moreMenuExpanded = true },
-                            contentAlignment = Alignment.Center
+                        FilledTonalIconButton(
+                            onClick = { moreMenuExpanded = true },
+                            modifier = Modifier.size(36.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (moreMenuExpanded) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = if (moreMenuExpanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
                                 contentDescription = "More options",
-                                tint = if (moreMenuExpanded) Color(0xFF58A6FF) else Color(0xFFC9D1D9),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -619,12 +591,8 @@ private fun EditorTopAppBar(
                         DropdownMenu(
                             expanded = moreMenuExpanded,
                             onDismissRequest = { moreMenuExpanded = false },
-                            containerColor = Color(0xFF161B22),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(
-                                width = 1.dp,
-                                brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f)
-                            )
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(16.dp)
                         ) {
                             if (onOpenChat != null) {
                                 DropdownMenuItem(
@@ -839,165 +807,86 @@ private fun EditorCanvasPane(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(68.dp)
-                        .clip(CircleShape)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                        .border(1.dp, GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.65f, dispersionAlpha = 0.28f), CircleShape),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier.size(68.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer
                 ) {
-                    Icon(
-                        Icons.Default.Code,
-                        contentDescription = null,
-                        tint = Color(0xFF58A6FF),
-                        modifier = Modifier.size(34.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Default.Code,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
                 }
                 Text(
                     "No file open",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFF0F6FC)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     if (isSplitView) "Select a file from the explorer, or create a new file."
                     else "Select a file from the explorer to edit, or create a new file.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF8B949E),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
                 BoxWithConstraints {
                     val isNarrow = maxWidth < 270.dp
                     if (isSplitView) {
-                        // In split view, the File Explorer is already pinned on screen; show prominent primary New File button
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF388BFD))))
-                                .border(0.75.dp, GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.30f), RoundedCornerShape(12.dp))
-                                .springPressClickable(onClick = onNewFile)
-                                .padding(horizontal = 18.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                        Button(
+                            onClick = onNewFile,
+                            shape = RoundedCornerShape(14.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
-                                Text(
-                                    "New File",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("New File", maxLines = 1, softWrap = false)
                         }
                     } else if (isNarrow) {
-                        // Narrow width in single-pane mode: stack buttons vertically
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF388BFD))))
-                                    .border(0.75.dp, GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.30f), RoundedCornerShape(12.dp))
-                                    .springPressClickable(onClick = onNewFile)
-                                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
+                            Button(
+                                onClick = onNewFile,
+                                shape = RoundedCornerShape(14.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
-                                    Text(
-                                        "New File",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                                Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("New File", maxLines = 1, softWrap = false)
                             }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.12f), RoundedCornerShape(12.dp))
-                                    .springPressClickable(onClick = onOpenDrawer)
-                                    .padding(horizontal = 16.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center
+                            FilledTonalButton(
+                                onClick = onOpenDrawer,
+                                shape = RoundedCornerShape(14.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFFF0F6FC))
-                                    Text(
-                                        "Browse Files",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                        color = Color(0xFFF0F6FC),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Browse Files", maxLines = 1, softWrap = false)
                             }
                         }
                     } else {
-                        // Wide width: horizontal Row
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.12f), RoundedCornerShape(12.dp))
-                                    .springPressClickable(onClick = onOpenDrawer)
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center
+                            FilledTonalButton(
+                                onClick = onOpenDrawer,
+                                shape = RoundedCornerShape(14.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFFF0F6FC))
-                                    Text(
-                                        "Browse Files",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                        color = Color(0xFFF0F6FC),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Browse Files", maxLines = 1, softWrap = false)
                             }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF388BFD))))
-                                    .border(0.75.dp, GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.30f), RoundedCornerShape(12.dp))
-                                    .springPressClickable(onClick = onNewFile)
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center
+                            Button(
+                                onClick = onNewFile,
+                                shape = RoundedCornerShape(14.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
-                                    Text(
-                                        "New File",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                                Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("New File", maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -1072,7 +961,7 @@ fun FileExplorerPane(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF10141E))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
         ) {
             Row(
                 modifier = Modifier
@@ -1129,7 +1018,7 @@ fun FileExplorerPane(
         }
         HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF21262D))
 
-        // Compact Obsidian Glass Search Capsule
+        // Compact Material 3 Search Field
         val searchShape = RoundedCornerShape(12.dp)
         Row(
             modifier = Modifier
@@ -1347,20 +1236,18 @@ private fun ExplorerHeaderActionButton(
     tint: Color,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.05f))
-            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), CircleShape)
-            .springPressClickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(34.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = tint
+        )
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            modifier = Modifier.size(16.dp),
-            tint = tint
+            modifier = Modifier.size(16.dp)
         )
     }
 }
@@ -1444,12 +1331,8 @@ fun FileItemRow(
                 DropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
-                    containerColor = Color(0xFF161B22),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.45f, dispersionAlpha = 0.20f)
-                    )
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     if (node.isDirectory) {
                         DropdownMenuItem(

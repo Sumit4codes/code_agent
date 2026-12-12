@@ -1,31 +1,26 @@
 package com.koda.dev.feature.chat.components
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -38,8 +33,11 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,9 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -67,19 +62,22 @@ import com.koda.dev.core.agent.ContextUsageState
 import com.koda.dev.core.model.AttachmentType
 import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.ProviderConfig
+import com.koda.dev.core.ui.material.BackdropState
+import com.koda.dev.core.ui.material.MaterialFrostedSurface
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Modern unified capsule bottom input bar matching the reference design:
- * Single continuous dark capsule holding:
+ * Floating bottom prompt capsule styled with Material 3 Expressive frosted tonal chrome:
  * - Multi-line prompt field with placeholder: "Ask anything..."
  * - Bottom strip with:
- *   - "+" options button (Goal mode, prompt options)
- *   - Model selector pill: Opens registered AI providers from settings
+ *   - "+" options button (Goal mode, file/image attachments)
+ *   - Model selector chip: Opens registered AI providers from settings
  *   - Circular Context Usage meter gauge
- *   - Circular action button (blue arrow "➔" / red stop "■")
+ *   - Action button (Send / Steer / Stop)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,8 +116,7 @@ fun ChatInputBar(
                 showOptionsSheet = false
             },
             onAttachFile = onAttachFile,
-            onAttachImage = onAttachImage,
-            backdropState = backdropState
+            onAttachImage = onAttachImage
         )
     }
 
@@ -130,12 +127,11 @@ fun ChatInputBar(
             onSelectProvider = { providerId ->
                 onSelectProvider?.invoke(providerId)
             },
-            onDismiss = { showProviderSheet = false },
-            backdropState = backdropState
+            onDismiss = { showProviderSheet = false }
         )
     }
 
-    val glassShape = RoundedCornerShape(24.dp)
+    val capsuleShape = RoundedCornerShape(24.dp)
 
     Box(
         modifier = modifier
@@ -144,99 +140,64 @@ fun ChatInputBar(
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
-        // Goal Mode active pill if user typed /goal
         Column(modifier = Modifier.fillMaxWidth()) {
+            // Goal Mode active pill if user typed /goal
             AnimatedVisibility(
                 visible = inputText.trimStart().startsWith("/goal", ignoreCase = true),
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
-                val goalShape = RoundedCornerShape(12.dp)
-                Row(
-                    modifier = Modifier
-                        .padding(bottom = 6.dp)
-                        .clip(goalShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xD91E2A38),
-                                    Color(0xB315202E)
-                                )
-                            )
-                        )
-                        .border(
-                            width = 1.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color(0x8058A6FF),
-                                    Color(0x2658A6FF)
-                                )
-                            ),
-                            shape = goalShape
-                        )
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    modifier = Modifier.padding(bottom = 6.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                 ) {
-                    Text(
-                        text = "🎯 Goal Mode Active",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        color = Color(0xFF79C0FF)
-                    )
-                    IconButton(
-                        onClick = {
-                            val stripped = inputText.trimStart()
-                                .removePrefix("/goal")
-                                .removePrefix("/Goal")
-                                .removePrefix("/GOAL")
-                                .trimStart()
-                            onInputChange(stripped)
-                        },
-                        modifier = Modifier.size(16.dp)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Remove Goal Mode",
-                            modifier = Modifier.size(12.dp),
-                            tint = Color(0xFF79C0FF)
+                        Text(
+                            text = "🎯 Goal Mode Active",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
+                        IconButton(
+                            onClick = {
+                                val stripped = inputText.trimStart()
+                                    .removePrefix("/goal")
+                                    .removePrefix("/Goal")
+                                    .removePrefix("/GOAL")
+                                    .trimStart()
+                                onInputChange(stripped)
+                            },
+                            modifier = Modifier.size(16.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Remove Goal Mode",
+                                modifier = Modifier.size(12.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 }
             }
 
-            // Main Unified Liquid Glass Capsule Card (Liquid Glass Optics: Blur + SDF Refraction)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(
-                        elevation = 16.dp,
-                        shape = glassShape,
-                        ambientColor = Color(0x33000000),
-                        spotColor = Color(0x660F172A)
-                    )
-                    .liquidGlassBackdrop(
-                        backdropState = backdropState,
-                        shape = glassShape,
-                        blurRadius = 24.dp,
-                        tintColor = Color(0xC410141E),
-                        specularBorder = GlassDesign.liquidGlassBorder(
-                            topSpecularAlpha = 0.65f,
-                            dispersionAlpha = 0.28f
-                        ),
-                        borderWidth = 1.dp
-                    )
+            // Main Floating Frosted Composer Capsule
+            MaterialFrostedSurface(
+                backdropState = backdropState,
+                modifier = Modifier.fillMaxWidth(),
+                shape = capsuleShape,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                blurredAlpha = 0.86f,
+                blurRadius = 22.dp,
+                shadowElevation = 8.dp
             ) {
-                // Internal Top Refraction Sheen (subtle light penetration through curved glass)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(36.dp)
-                        .background(GlassDesign.internalGlassSheen())
-                )
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -268,7 +229,7 @@ fun ChatInputBar(
                                     fontSize = 14.5.sp,
                                     lineHeight = 20.sp
                                 ),
-                                color = Color(0xFF94A3B8),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -278,11 +239,11 @@ fun ChatInputBar(
                             value = inputText,
                             onValueChange = onInputChange,
                             textStyle = TextStyle(
-                                color = Color(0xFFF8FAFC),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.5.sp,
                                 lineHeight = 20.sp
                             ),
-                            cursorBrush = SolidColor(Color(0xFF2F81F7)),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -300,61 +261,50 @@ fun ChatInputBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // "+" Button (Chat actions / Goal mode) - Micro-glass frosted disc
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                                    .border(0.5.dp, Color(0x33FFFFFF), CircleShape)
-                                    .springPressClickable { showOptionsSheet = true },
-                                contentAlignment = Alignment.Center
+                            FilledTonalIconButton(
+                                onClick = { showOptionsSheet = true },
+                                modifier = Modifier.size(30.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = "Options and tools",
-                                    modifier = Modifier.size(17.dp),
-                                    tint = Color(0xFFF0F6FC)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
 
-                            // Model Selector Chip (opens Registered AI list) - Liquid Frosted Pill
                             val displayModel = remember(activeProvider, modelName) {
                                 activeProvider?.name?.ifBlank { activeProvider.model }
                                     ?: modelName.ifBlank { "Choose AI" }
                             }
 
-                            val chipShape = RoundedCornerShape(12.dp)
-                            Row(
-                                modifier = Modifier
-                                    .clip(chipShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.09f))
-                                    .border(
-                                        width = 0.75.dp,
-                                        brush = GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f),
-                                        shape = chipShape
-                                    )
-                                    .springPressClickable { showProviderSheet = true }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                modifier = Modifier.expressiveClickable { showProviderSheet = true },
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                             ) {
-                                Text(
-                                    text = displayModel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium
-                                    ),
-                                    color = Color(0xFFF0F6FC),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "Switch model",
-                                    modifier = Modifier.size(13.dp),
-                                    tint = Color(0xFFC9D1D9)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = displayModel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Switch model",
+                                        modifier = Modifier.size(13.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
 
@@ -363,118 +313,61 @@ fun ChatInputBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            // Circular Context Window Meter Gauge
                             ContextWindowButton(
                                 contextUsage = contextUsage,
                                 onCompact = onCompact,
                                 onOpenDetails = onOpenDetails
                             )
 
-                            // Circular Action Button (Send / Steer / Stop)
                             if (isStreaming) {
                                 if (inputText.isNotBlank()) {
-                                    // Steer button when user types mid-run
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color(0xFF388BFF), Color(0xFF1F6FEB))
-                                                )
-                                            )
-                                            .border(0.75.dp, Color(0x66FFFFFF), CircleShape)
-                                            .springPressClickable { onSteer?.invoke() ?: onSend() },
-                                        contentAlignment = Alignment.Center
+                                    FilledIconButton(
+                                        onClick = { onSteer?.invoke() ?: onSend() },
+                                        modifier = Modifier.size(34.dp),
+                                        colors = IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        )
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.Send,
                                             contentDescription = "Steer agent",
-                                            modifier = Modifier.size(16.dp),
-                                            tint = Color.White
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 } else {
-                                    // Stop generation button
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color(0xFFFF5252), Color(0xFFD32F2F))
-                                                )
-                                            )
-                                            .border(0.75.dp, Color(0x66FFFFFF), CircleShape)
-                                            .springPressClickable { onCancel() },
-                                        contentAlignment = Alignment.Center
+                                    FilledIconButton(
+                                        onClick = onCancel,
+                                        modifier = Modifier.size(34.dp),
+                                        colors = IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.error,
+                                            contentColor = MaterialTheme.colorScheme.onError
+                                        )
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Stop,
                                             contentDescription = "Stop generation",
-                                            modifier = Modifier.size(18.dp),
-                                            tint = Color.White
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
                             } else {
                                 val isEnabled = (inputText.isNotBlank() || pendingAttachments.isNotEmpty()) && hasProject
-                                val sendShape = CircleShape
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .shadow(
-                                            elevation = if (isEnabled) 8.dp else 0.dp,
-                                            shape = sendShape,
-                                            ambientColor = Color(0x661F6FEB),
-                                            spotColor = Color(0x991F6FEB)
-                                        )
-                                        .clip(sendShape)
-                                        .background(
-                                            brush = if (isEnabled) {
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        Color(0xFF388BFF),
-                                                        Color(0xFF1F6FEB)
-                                                    )
-                                                )
-                                            } else {
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        Color(0x24FFFFFF),
-                                                        Color(0x0FFFFFFF)
-                                                    )
-                                                )
-                                            }
-                                        )
-                                        .border(
-                                            width = 0.75.dp,
-                                            brush = if (isEnabled) {
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        Color(0x80FFFFFF),
-                                                        Color(0x26FFFFFF)
-                                                    )
-                                                )
-                                            } else {
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        Color(0x26FFFFFF),
-                                                        Color(0x0DFFFFFF)
-                                                    )
-                                                )
-                                            },
-                                            shape = sendShape
-                                        )
-                                        .springPressClickable(enabled = isEnabled) { onSend() },
-                                    contentAlignment = Alignment.Center
+                                FilledIconButton(
+                                    onClick = onSend,
+                                    enabled = isEnabled,
+                                    modifier = Modifier.size(34.dp),
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    )
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                         contentDescription = "Send message",
-                                        modifier = Modifier.size(16.dp),
-                                        tint = if (isEnabled) Color.White else Color(0xFF6E7681)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -522,68 +415,71 @@ private fun PendingAttachmentChip(
         } else null
     }
 
-    Row(
-        modifier = Modifier
-            .clip(chipShape)
-            .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.10f))
-            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.14f), chipShape)
-            .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    Surface(
+        shape = chipShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
-        if (thumbBitmap != null) {
-            Image(
-                bitmap = thumbBitmap!!.asImageBitmap(),
-                contentDescription = attachment.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(6.dp))
-            )
-        } else {
-            Icon(
-                imageVector = if (attachment.type == AttachmentType.IMAGE) Icons.Default.Image else Icons.Default.Description,
-                contentDescription = null,
-                tint = if (attachment.type == AttachmentType.IMAGE) Color(0xFFD2A8FF) else Color(0xFF56D364),
-                modifier = Modifier.size(16.dp)
-            )
-        }
-
-        Column(modifier = Modifier.width(120.dp)) {
-            Text(
-                text = attachment.name,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFFF0F6FC),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val meta = buildString {
-                append(formatAttachmentBytes(attachment.sizeBytes))
-                if (attachment.isTruncated) append(" · truncated")
-            }
-            Text(
-                text = meta,
-                fontSize = 9.5.sp,
-                color = Color(0xFF8B949E),
-                maxLines = 1
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(Color(0x28FFFFFF))
-                .springPressClickable(onClick = onRemove),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Remove attachment",
-                tint = Color(0xFFC9D1D9),
-                modifier = Modifier.size(11.dp)
-            )
+            if (thumbBitmap != null) {
+                Image(
+                    bitmap = thumbBitmap!!.asImageBitmap(),
+                    contentDescription = attachment.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                )
+            } else {
+                Icon(
+                    imageVector = if (attachment.type == AttachmentType.IMAGE) Icons.Default.Image else Icons.Default.Description,
+                    contentDescription = null,
+                    tint = if (attachment.type == AttachmentType.IMAGE) MaterialTheme.colorScheme.secondary else LocalKodaSemanticColors.current.diffAdded,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Column(modifier = Modifier.width(120.dp)) {
+                Text(
+                    text = attachment.name,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val meta = buildString {
+                    append(formatAttachmentBytes(attachment.sizeBytes))
+                    if (attachment.isTruncated) append(" · truncated")
+                }
+                Text(
+                    text = meta,
+                    fontSize = 9.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+
+            Surface(
+                modifier = Modifier
+                    .size(18.dp)
+                    .expressiveClickable(onClick = onRemove),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Remove attachment",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
         }
     }
 }

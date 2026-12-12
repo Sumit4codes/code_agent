@@ -1,8 +1,6 @@
 package com.koda.dev.feature.chat.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,20 +25,24 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,10 +51,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,13 +59,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.koda.dev.core.model.ChatSession
+import com.koda.dev.core.ui.material.expressiveClickable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
  * Bottom sheet displaying previous chat sessions for the current project,
- * styled with the Apple-inspired Liquid Glass optical pipeline.
+ * styled with Material 3 Expressive surface containers.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,7 +79,6 @@ fun SessionHistorySheet(
     onNewSession: () -> Unit,
     onRenameSession: (String, String) -> Unit,
     onDeleteSession: (String) -> Unit,
-    backdropState: BackdropState? = null,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState()
 ) {
@@ -91,280 +89,172 @@ fun SessionHistorySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
         shape = sheetShape,
         modifier = modifier
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(
-                    elevation = 20.dp,
-                    shape = sheetShape,
-                    ambientColor = Color(0x33000000),
-                    spotColor = Color(0x660F172A)
-                )
-                .liquidGlassBackdrop(
-                    backdropState = backdropState,
-                    shape = sheetShape,
-                    blurRadius = 24.dp,
-                    tintColor = Color(0xC410141E),
-                    specularBorder = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.65f,
-                        dispersionAlpha = 0.28f
-                    ),
-                    borderWidth = 1.dp
-                )
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp)
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            // Header Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Frosted Drag Handle (Micro-glass affordance)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(bottom = 14.dp)
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x40FFFFFF))
-                )
-
-                // Header Row
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Surface(
+                        modifier = Modifier.size(36.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer
                     ) {
-                        // Frosted History Icon Disc
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.History,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
-                                tint = Color(0xFF58A6FF)
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                        }
-                        Column {
-                            Text(
-                                text = "Chat History",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
-                            )
-                            if (projectName.isNotBlank()) {
-                                Text(
-                                    text = projectName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF8B949E)
-                                )
-                            }
                         }
                     }
-
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(0.5.dp, Color(0x33FFFFFF), CircleShape)
-                            .springPressClickable { onDismiss() }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close history",
-                            tint = Color(0xFF8B949E),
-                            modifier = Modifier.size(16.dp)
+                    Column {
+                        Text(
+                            text = "Chat History",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+                        if (projectName.isNotBlank()) {
+                            Text(
+                                text = projectName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Start New Chat Action Pill
-                val newChatShape = RoundedCornerShape(14.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(newChatShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color(0x332F81F7),
-                                    Color(0x22238636)
-                                )
-                            )
-                        )
-                        .border(
-                            width = 0.75.dp,
-                            brush = GlassDesign.liquidGlassBorder(
-                                topSpecularAlpha = 0.50f,
-                                dispersionAlpha = 0.20f
-                            ),
-                            shape = newChatShape
-                        )
-                        .springPressClickable {
-                            onNewSession()
-                            onDismiss()
-                        }
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                FilledTonalIconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = Color(0xFF79C0FF)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Start New Chat",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFFF0F6FC)
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close history",
+                        modifier = Modifier.size(16.dp)
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-                // Subtle Optical Edge Separator
+            // Start New Chat Action Pill
+            FilledTonalButton(
+                onClick = {
+                    onNewSession()
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Start New Chat",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Sessions List
+            if (sessions.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(1.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    Color(0x18FFFFFF),
-                                    Color(0x28FFFFFF),
-                                    Color(0x18FFFFFF),
-                                    Color.Transparent
-                                )
-                            )
-                        )
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No previous sessions for this project",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                Text(
+                    text = "${sessions.size} Session${if (sessions.size != 1) "s" else ""}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp)
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Sessions List
-                if (sessions.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No previous sessions for this project",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFF8B949E),
-                            textAlign = TextAlign.Center
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(sessions, key = { it.id }) { session ->
+                        val isSelected = session.id == currentSessionId
+                        SessionHistoryItem(
+                            session = session,
+                            isSelected = isSelected,
+                            onSelect = {
+                                onSelectSession(session)
+                                onDismiss()
+                            },
+                            onRename = { sessionToRename = session },
+                            onDelete = { sessionToDelete = session }
                         )
                     }
-                } else {
-                    Text(
-                        text = "${sessions.size} Session${if (sessions.size != 1) "s" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8B949E),
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(sessions, key = { it.id }) { session ->
-                            val isSelected = session.id == currentSessionId
-                            SessionHistoryItem(
-                                session = session,
-                                isSelected = isSelected,
-                                onSelect = {
-                                    onSelectSession(session)
-                                    onDismiss()
-                                },
-                                onRename = { sessionToRename = session },
-                                onDelete = { sessionToDelete = session }
-                            )
-                        }
-                    }
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 
     // Rename Dialog
     sessionToRename?.let { session ->
         var renameText by remember(session.title) { mutableStateOf(session.title) }
-        val dialogShape = RoundedCornerShape(24.dp)
+        val dialogShape = RoundedCornerShape(28.dp)
 
         Dialog(
             onDismissRequest = { sessionToRename = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .shadow(
-                        elevation = 24.dp,
-                        shape = dialogShape,
-                        ambientColor = Color(0x40000000),
-                        spotColor = Color(0x800F172A)
-                    )
-                    .clip(dialogShape)
-                    .background(GlassDesign.liquidGlassBackground())
-                    .border(
-                        width = 1.dp,
-                        brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.35f),
-                        shape = dialogShape
-                    )
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.92f),
+                shape = dialogShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 16.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             ) {
-                // Internal Top Refraction Sheen
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .background(GlassDesign.internalGlassSheen())
-                )
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Header
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -374,125 +264,83 @@ fun SessionHistorySheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.12f), CircleShape),
-                                contentAlignment = Alignment.Center
+                            Surface(
+                                modifier = Modifier.size(40.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = null,
-                                    tint = Color(0xFF58A6FF),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
 
                             Column {
                                 Text(
                                     text = "Rename Chat Session",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFFF0F6FC)
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "Enter a descriptive name",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF8B949E)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), CircleShape)
-                                .springPressClickable { sessionToRename = null },
-                            contentAlignment = Alignment.Center
+                        FilledTonalIconButton(
+                            onClick = { sessionToRename = null },
+                            modifier = Modifier.size(30.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
-                                tint = Color(0xFF8B949E),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
-                    // Text Input
                     OutlinedTextField(
                         value = renameText,
                         onValueChange = { renameText = it },
-                        label = { Text("Session Title", color = Color(0xFF8B949E)) },
+                        label = { Text("Session Title") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0x33000000),
-                            unfocusedContainerColor = Color(0x22000000),
-                            focusedBorderColor = Color(0xFF58A6FF),
-                            unfocusedBorderColor = Color(0x26FFFFFF),
-                            focusedTextColor = Color(0xFFF0F6FC),
-                            unfocusedTextColor = Color(0xFFF0F6FC)
-                        )
+                        shape = RoundedCornerShape(12.dp)
                     )
 
-                    // Action Buttons (Cancel + Save)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val cancelShape = RoundedCornerShape(12.dp)
-                        Box(
+                        OutlinedButton(
+                            onClick = { sessionToRename = null },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                                .clip(cancelShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.10f), cancelShape)
-                                .springPressClickable { sessionToRename = null },
-                            contentAlignment = Alignment.Center
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text(
-                                text = "Cancel",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                color = Color(0xFFC9D1D9)
-                            )
+                            Text("Cancel")
                         }
 
-                        val saveShape = RoundedCornerShape(12.dp)
                         val isValid = renameText.isNotBlank()
-                        val saveBg = if (isValid) {
-                            Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF388BFD)))
-                        } else {
-                            Brush.horizontalGradient(listOf(Color(0x331F6FEB), Color(0x33388BFD)))
-                        }
-
-                        Box(
+                        Button(
+                            onClick = {
+                                onRenameSession(session.id, renameText.trim())
+                                sessionToRename = null
+                            },
+                            enabled = isValid,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                                .clip(saveShape)
-                                .background(saveBg)
-                                .border(
-                                    width = 1.dp,
-                                    brush = if (isValid) GlassDesign.liquidGlassBorder(0.70f, 0.35f) else GlassDesign.microGlassBorder(0.20f, 0.06f),
-                                    shape = saveShape
-                                )
-                                .springPressClickable(enabled = isValid) {
-                                    onRenameSession(session.id, renameText.trim())
-                                    sessionToRename = null
-                                },
-                            contentAlignment = Alignment.Center
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text(
-                                text = "Save",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (isValid) Color.White else Color(0x66FFFFFF)
-                            )
+                            Text("Save", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -502,44 +350,26 @@ fun SessionHistorySheet(
 
     // Delete Confirmation Dialog
     sessionToDelete?.let { session ->
-        val dialogShape = RoundedCornerShape(24.dp)
+        val dialogShape = RoundedCornerShape(28.dp)
 
         Dialog(
             onDismissRequest = { sessionToDelete = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .shadow(
-                        elevation = 24.dp,
-                        shape = dialogShape,
-                        ambientColor = Color(0x40000000),
-                        spotColor = Color(0x800F172A)
-                    )
-                    .clip(dialogShape)
-                    .background(GlassDesign.liquidGlassBackground())
-                    .border(
-                        width = 1.dp,
-                        brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.35f),
-                        shape = dialogShape
-                    )
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.92f),
+                shape = dialogShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 16.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             ) {
-                // Internal Top Refraction Sheen
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .background(GlassDesign.internalGlassSheen())
-                )
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Header
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -549,113 +379,91 @@ fun SessionHistorySheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x26F85149))
-                                    .border(0.75.dp, GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.60f, dispersionAlpha = 0.25f), CircleShape),
-                                contentAlignment = Alignment.Center
+                            Surface(
+                                modifier = Modifier.size(40.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.errorContainer
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFF7B72),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
 
                             Column {
                                 Text(
                                     text = "Delete Chat Session?",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFFFF7B72)
+                                    color = MaterialTheme.colorScheme.error
                                 )
                                 Text(
                                     text = "Cannot be recovered",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF8B949E)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), CircleShape)
-                                .springPressClickable { sessionToDelete = null },
-                            contentAlignment = Alignment.Center
+                        FilledTonalIconButton(
+                            onClick = { sessionToDelete = null },
+                            modifier = Modifier.size(30.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
-                                tint = Color(0xFF8B949E),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
-                    // Warning Text in frosted container
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x1AF85149))
-                            .border(0.75.dp, Color(0x33F85149), RoundedCornerShape(12.dp))
-                            .padding(14.dp)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
                     ) {
                         Text(
                             text = "This will permanently delete \"${session.title}\" and all of its conversation history.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFF0F6FC),
-                            lineHeight = 20.sp
+                            color = MaterialTheme.colorScheme.onSurface,
+                            lineHeight = 20.sp,
+                            modifier = Modifier.padding(14.dp)
                         )
                     }
 
-                    // Action Buttons (Cancel + Delete)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val cancelShape = RoundedCornerShape(12.dp)
-                        Box(
+                        OutlinedButton(
+                            onClick = { sessionToDelete = null },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                            .clip(cancelShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.10f), cancelShape)
-                            .springPressClickable { sessionToDelete = null },
-                            contentAlignment = Alignment.Center
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text(
-                                text = "Cancel",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                color = Color(0xFFC9D1D9)
-                            )
+                            Text("Cancel")
                         }
 
-                        val deleteShape = RoundedCornerShape(12.dp)
-                        Box(
+                        Button(
+                            onClick = {
+                                onDeleteSession(session.id)
+                                sessionToDelete = null
+                            },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                                .clip(deleteShape)
-                                .background(Brush.horizontalGradient(listOf(Color(0xFFDA3633), Color(0xFFF85149))))
-                                .border(1.dp, GlassDesign.liquidGlassBorder(0.70f, 0.35f), deleteShape)
-                                .springPressClickable {
-                                    onDeleteSession(session.id)
-                                    sessionToDelete = null
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Delete",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
                             )
+                        ) {
+                            Text("Delete", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -677,32 +485,24 @@ private fun SessionHistoryItem(
     val formattedTime = remember(session.updatedAt) { formatSessionTime(session.updatedAt) }
     val itemShape = RoundedCornerShape(14.dp)
 
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(itemShape)
-            .background(
-                if (isSelected) {
-                    GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.10f)
-                } else {
-                    GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f)
-                }
-            )
-            .border(
-                width = if (isSelected) 1.dp else 0.75.dp,
-                brush = if (isSelected) {
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color(0x9958A6FF),
-                            Color(0x442F81F7)
-                        )
-                    )
-                } else {
-                    GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.08f)
-                },
-                shape = itemShape
-            )
-            .springPressClickable { onSelect() }
+            .expressiveClickable { onSelect() },
+        shape = itemShape,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = BorderStroke(
+            width = if (isSelected) 1.25.dp else 1.dp,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            }
+        )
     ) {
         Row(
             modifier = Modifier
@@ -715,7 +515,7 @@ private fun SessionHistoryItem(
                 imageVector = Icons.Default.ChatBubbleOutline,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
-                tint = if (isSelected) Color(0xFF58A6FF) else Color(0xFF8B949E)
+                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Column(modifier = Modifier.weight(1f)) {
@@ -728,26 +528,24 @@ private fun SessionHistoryItem(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                         ),
-                        color = Color(0xFFF0F6FC),
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (isSelected) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0x332F81F7))
-                                .border(0.5.dp, Color(0x6658A6FF), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Text(
                                 text = "Active",
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = Color(0xFF79C0FF)
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
@@ -756,7 +554,7 @@ private fun SessionHistoryItem(
                     Text(
                         text = formattedTime,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -770,20 +568,20 @@ private fun SessionHistoryItem(
                         imageVector = Icons.Default.MoreVert,
                         contentDescription = "Session options",
                         modifier = Modifier.size(16.dp),
-                        tint = Color(0xFF8B949E)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = Color(0xFF1C222C),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Rename", color = Color(0xFFF0F6FC)) },
+                        text = { Text("Rename") },
                         leadingIcon = {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF8B949E))
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
                         onClick = {
                             menuExpanded = false

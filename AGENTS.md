@@ -31,7 +31,7 @@ Koda Dev: Android-native AI coding agent + Linux terminal, Kotlin/Compose multi-
 ## Environment quirks
 
 - JDK 21 (Temurin) is required; scripts search `$HOME/.local/opt/jdk-21` first
-- Android SDK from `local.properties` (`sdk.dir=`) or `ANDROID_HOME`; platform API 37 required (`platforms/android-37`)
+- Android SDK from `local.properties` (`sdk.dir=`) or `ANDROID_HOME`; platform API 37.2 required (`platforms/android-37.2`) — modules set `compileSdk = 37` + `compileSdkMinor = 2` because Compose BOM 2026.12.00 (foundation/ui 1.13.1) requires compileSdk ≥ 37.1 (`:app:checkDebugAarMetadata`). Install with `sdkmanager "platforms;android-37.2"`
 - **ARM64 aapt2 override**: On `aarch64/arm64` hosts, scripts auto-detect and use bundled `tools/bin/arm64-v8a/aapt2` via `android.aapt2FromMavenOverride` to avoid `Exec format error`. On x86_64, standard Google-Maven aapt2 is used.
 - `gradle.properties` enables caching, configuration cache, parallel execution, VFS watching, `-Xmx1536m` Gradle heap, and `-Xmx1024m` Kotlin daemon heap
 - `build.sh` and `test.sh` auto-add `--no-daemon -Dorg.gradle.parallel=false -Dorg.gradle.workers.max=2` on ARM64 to limit LMK risk

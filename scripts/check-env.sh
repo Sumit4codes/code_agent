@@ -135,13 +135,14 @@ fi
 if [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR" ]; then
     pass "Android SDK Path" "$SDK_DIR"
     
-    # Check for platform API 37
-    PLATFORM_JAR="$SDK_DIR/platforms/android-37/android.jar"
+    # Check for platform API 37.2 (compileSdk = 37 + compileSdkMinor = 2 in every module;
+    # Compose BOM 2026.12.00's foundation/ui 1.13.1 requires compileSdk >= 37.1)
+    PLATFORM_JAR="$SDK_DIR/platforms/android-37.2/android.jar"
     if [ -f "$PLATFORM_JAR" ]; then
-        pass "Platform API 37" "android.jar verified ($PLATFORM_JAR)"
+        pass "Platform API 37.2" "android.jar verified ($PLATFORM_JAR)"
     else
-        warn "Platform API 37" "platforms/android-37/android.jar not found in $SDK_DIR."
-        echo -e "      ${YELLOW}→ Required for compileSdk = 37. Download android-37 platform via sdkmanager.${RESET}"
+        warn "Platform API 37.2" "platforms/android-37.2/android.jar not found in $SDK_DIR."
+        echo -e "      ${YELLOW}→ Required for compileSdk = 37 (compileSdkMinor = 2). Install via: sdkmanager \"platforms;android-37.2\".${RESET}"
     fi
 else
     fail "Android SDK" "Android SDK not found (checked local.properties, ANDROID_HOME, ANDROID_SDK_ROOT)."

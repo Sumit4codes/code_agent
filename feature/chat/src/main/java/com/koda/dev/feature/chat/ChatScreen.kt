@@ -49,16 +49,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -86,21 +85,21 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.koda.dev.core.model.MessageRole
 import com.koda.dev.core.model.PendingChange
+import com.koda.dev.core.ui.material.MaterialFrostedSurface
+import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.material.rememberBackdropState
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 import com.koda.dev.feature.chat.components.ActiveTasksStrip
 import com.koda.dev.feature.chat.components.ChatInputBar
 import com.koda.dev.feature.chat.components.ContextUsageDialog
 import com.koda.dev.feature.chat.components.EmptyChatState
-import com.koda.dev.feature.chat.components.GlassDesign
 import com.koda.dev.feature.chat.components.InChatDiffBottomSheet
 import com.koda.dev.feature.chat.components.MessageItem
 import com.koda.dev.feature.chat.components.PendingChangesBanner
 import com.koda.dev.feature.chat.components.SessionHistorySheet
 import com.koda.dev.feature.chat.components.StreamingBubble
-import com.koda.dev.feature.chat.components.captureBackdrop
 import com.koda.dev.feature.chat.components.groupMessagesIntoTurns
-import com.koda.dev.feature.chat.components.liquidGlassBackdrop
-import com.koda.dev.feature.chat.components.rememberBackdropState
-import com.koda.dev.feature.chat.components.springPressClickable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -382,9 +381,10 @@ fun ChatScreen(
                 }
             }
 
-            // Floating Top Bar (Liquid Glass capsule floating over scrolling messages)
+            // Floating Top Bar (Material 3 Expressive frosted tonal capsule)
             val topBarShape = RoundedCornerShape(24.dp)
-            Box(
+            MaterialFrostedSurface(
+                backdropState = backdropState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
@@ -393,52 +393,27 @@ fun ChatScreen(
                     }
                     .statusBarsPadding()
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                    .shadow(
-                        elevation = 16.dp,
-                        shape = topBarShape,
-                        ambientColor = Color(0x33000000),
-                        spotColor = Color(0x660F172A)
-                    )
-                    .liquidGlassBackdrop(
-                        backdropState = backdropState,
-                        shape = topBarShape,
-                        blurRadius = 24.dp,
-                        tintColor = Color(0xC410141E),
-                        specularBorder = GlassDesign.liquidGlassBorder(
-                            topSpecularAlpha = 0.65f,
-                            dispersionAlpha = 0.28f
-                        ),
-                        borderWidth = 1.dp
-                    )
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                shape = topBarShape,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                blurredAlpha = 0.86f,
+                blurRadius = 22.dp,
+                shadowElevation = 8.dp
             ) {
-                // Internal Top Refraction Sheen
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(30.dp)
-                        .background(GlassDesign.internalGlassSheen())
-                )
-
                 TopAppBar(
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     navigationIcon = {
                         if (onNavigateBack != null) {
-                            Box(
+                            FilledTonalIconButton(
+                                onClick = onNavigateBack,
                                 modifier = Modifier
                                     .padding(start = 6.dp)
                                     .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.06f))
-                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), CircleShape)
-                                    .springPressClickable(onClick = onNavigateBack),
-                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back",
-                                    modifier = Modifier.size(18.dp),
-                                    tint = Color(0xFFF0F6FC)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -456,7 +431,7 @@ fun ChatScreen(
                                 Text(
                                     text = state.sessionTitle.ifBlank { "Koda Dev" },
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color(0xFFF0F6FC),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
@@ -488,21 +463,21 @@ fun ChatScreen(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(10.dp),
                                         strokeWidth = 1.5.dp,
-                                        color = Color(0xFF58A6FF)
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 } else if (state.projectName.isNotBlank()) {
                                     Icon(
                                         imageVector = Icons.Default.Folder,
                                         contentDescription = null,
                                         modifier = Modifier.size(12.dp),
-                                        tint = Color(0xFF58A6FF)
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 if (state.projectName.isNotBlank()) {
                                     Text(
                                         text = state.projectName,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF8B949E),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
@@ -511,7 +486,7 @@ fun ChatScreen(
                                         Text(
                                             text = "·",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF8B949E)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -519,7 +494,7 @@ fun ChatScreen(
                                     Text(
                                         text = subtitleText,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (state.isStreaming) Color(0xFF58A6FF) else Color(0xFF8B949E),
+                                        color = if (state.isStreaming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
@@ -529,6 +504,7 @@ fun ChatScreen(
                         }
                     },
                     actions = {
+                        val semanticColors = LocalKodaSemanticColors.current
                         val activePreviewUrl = state.activeBackgroundTasks
                             .firstOrNull { it.detectedUrls.isNotEmpty() }
                             ?.detectedUrls
@@ -543,85 +519,71 @@ fun ChatScreen(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = if (!state.isStreaming) 0.16f else 0.06f, bottomAlpha = 0.05f))
-                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = if (!state.isStreaming) 0.32f else 0.14f, bottomAlpha = 0.08f), CircleShape)
-                                    .springPressClickable(enabled = !state.isStreaming) { viewModel.startNewSession() },
-                                contentAlignment = Alignment.Center
+                            FilledTonalIconButton(
+                                onClick = { viewModel.startNewSession() },
+                                enabled = !state.isStreaming,
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = "New Chat",
-                                    tint = if (!state.isStreaming) Color(0xFFF0F6FC) else Color(0xFF484F58),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
 
                             Box {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                moreMenuExpanded -> GlassDesign.microGlassBackground(topAlpha = 0.28f, bottomAlpha = 0.10f)
-                                                browserState.isAgentActive -> GlassDesign.microGlassBackground(topAlpha = 0.24f, bottomAlpha = 0.12f)
-                                                else -> GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f)
-                                            }
-                                        )
-                                        .border(
-                                            0.75.dp,
-                                            if (moreMenuExpanded || isBrowserLive) {
-                                                GlassDesign.microGlassBorder(topAlpha = 0.50f, bottomAlpha = 0.18f)
-                                            } else {
-                                                GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f)
-                                            },
-                                            CircleShape
-                                        )
-                                        .springPressClickable { moreMenuExpanded = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.MoreVert,
-                                        contentDescription = "Workspace & Chat Menu",
-                                        tint = if (moreMenuExpanded) Color(0xFF58A6FF) else Color(0xFFC9D1D9),
-                                        modifier = Modifier.size(18.dp)
+                                FilledTonalIconButton(
+                                    onClick = { moreMenuExpanded = true },
+                                    modifier = Modifier.size(36.dp),
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = if (moreMenuExpanded || browserState.isAgentActive) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        },
+                                        contentColor = if (moreMenuExpanded || browserState.isAgentActive) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
-                                    if (isBrowserLive) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(4.dp)
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (browserState.isAgentActive) Color(0xFF58A6FF) else Color(0xFF56D364)
-                                                )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "Workspace & Chat Menu",
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
+                                }
+                                if (isBrowserLive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (browserState.isAgentActive) MaterialTheme.colorScheme.primary else semanticColors.diffAdded
+                                            )
+                                    )
                                 }
 
                                 DropdownMenu(
                                     expanded = moreMenuExpanded,
                                     onDismissRequest = { moreMenuExpanded = false },
-                                    containerColor = Color(0xFF161B22),
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(
-                                        width = 1.dp,
-                                        brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f)
-                                    )
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                                 ) {
                                     if (state.projectUri != null && onOpenEditor != null) {
                                         DropdownMenuItem(
-                                            text = { Text("Code Editor", color = Color(0xFFF0F6FC)) },
+                                            text = { Text("Code Editor") },
                                             leadingIcon = {
                                                 Icon(
                                                     imageVector = Icons.Default.Code,
                                                     contentDescription = null,
-                                                    tint = Color(0xFF79C0FF),
+                                                    tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             },
@@ -639,17 +601,17 @@ fun ChatScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Text("Web Preview", color = Color(0xFFF0F6FC))
+                                                    Text("Web Preview")
                                                     if (isBrowserLive) {
                                                         Surface(
                                                             shape = RoundedCornerShape(6.dp),
-                                                            color = if (browserState.isAgentActive) Color(0x2658A6FF) else Color(0x263FB950)
+                                                            color = if (browserState.isAgentActive) MaterialTheme.colorScheme.primaryContainer else semanticColors.diffAddedBackground
                                                         ) {
                                                             Text(
                                                                 text = if (browserState.isAgentActive) "Agent" else "Live",
                                                                 fontSize = 10.sp,
                                                                 fontWeight = FontWeight.SemiBold,
-                                                                color = if (browserState.isAgentActive) Color(0xFF79C0FF) else Color(0xFF56D364),
+                                                                color = if (browserState.isAgentActive) MaterialTheme.colorScheme.onPrimaryContainer else semanticColors.diffAdded,
                                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                                             )
                                                         }
@@ -661,9 +623,9 @@ fun ChatScreen(
                                                     imageVector = Icons.Default.Public,
                                                     contentDescription = null,
                                                     tint = when {
-                                                        browserState.isAgentActive -> Color(0xFF58A6FF)
-                                                        isBrowserLive -> Color(0xFF56D364)
-                                                        else -> Color(0xFFC9D1D9)
+                                                        browserState.isAgentActive -> MaterialTheme.colorScheme.primary
+                                                        isBrowserLive -> semanticColors.diffAdded
+                                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                     },
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -676,12 +638,11 @@ fun ChatScreen(
                                         )
 
                                         DropdownMenuItem(
-                                            text = { Text("Project Terminal", color = Color(0xFFF0F6FC)) },
+                                            text = { Text("Project Terminal") },
                                             leadingIcon = {
                                                 Icon(
                                                     imageVector = Icons.Default.Terminal,
                                                     contentDescription = null,
-                                                    tint = Color(0xFFC9D1D9),
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             },
@@ -697,17 +658,17 @@ fun ChatScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Text("Workspace Skills", color = Color(0xFFF0F6FC))
+                                                    Text("Workspace Skills")
                                                     if (state.skills.installedSkills.isNotEmpty()) {
                                                         Surface(
                                                             shape = RoundedCornerShape(6.dp),
-                                                            color = Color(0x2658A6FF)
+                                                            color = MaterialTheme.colorScheme.primaryContainer
                                                         ) {
                                                             Text(
                                                                 text = "${state.skills.installedSkills.size}",
                                                                 fontSize = 10.sp,
                                                                 fontWeight = FontWeight.SemiBold,
-                                                                color = Color(0xFF79C0FF),
+                                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                                             )
                                                         }
@@ -718,7 +679,7 @@ fun ChatScreen(
                                                 Icon(
                                                     imageVector = Icons.Default.AutoAwesome,
                                                     contentDescription = null,
-                                                    tint = Color(0xFF79C0FF),
+                                                    tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             },
@@ -730,18 +691,17 @@ fun ChatScreen(
                                         )
 
                                         HorizontalDivider(
-                                            color = Color(0xFF30363D),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                             modifier = Modifier.padding(vertical = 4.dp)
                                         )
                                     }
 
                                     DropdownMenuItem(
-                                        text = { Text("Chat History", color = Color(0xFFF0F6FC)) },
+                                        text = { Text("Chat History") },
                                         leadingIcon = {
                                             Icon(
                                                 imageVector = Icons.Default.History,
                                                 contentDescription = null,
-                                                tint = Color(0xFFC9D1D9),
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         },
@@ -760,7 +720,7 @@ fun ChatScreen(
                 )
             }
 
-            // Floating Input Deck (Liquid Glass capsule floating over scrolling messages)
+            // Floating Input Deck (Material 3 Expressive frosted tonal capsule)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -853,43 +813,23 @@ fun ChatScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .padding(bottom = with(LocalDensity.current) { inputBarHeightPx.toDp() } + 10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = CircleShape,
-                            ambientColor = Color(0x60000000),
-                            spotColor = Color(0x90000000)
-                        )
-                        .clip(CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF242B38), Color(0xFF151922))
-                            )
-                        )
-                        .border(
-                            width = 0.75.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(Color(0x66FFFFFF), Color(0x18FFFFFF))
-                            ),
-                            shape = CircleShape
-                        )
-                        .springPressClickable {
-                            userScrolledUp = false
-                            coroutineScope.launch {
-                                if (totalItemsCount > 0) {
-                                    listState.animateScrollToItem(totalItemsCount - 1)
-                                }
+                SmallFloatingActionButton(
+                    onClick = {
+                        userScrolledUp = false
+                        coroutineScope.launch {
+                            if (totalItemsCount > 0) {
+                                listState.animateScrollToItem(totalItemsCount - 1)
                             }
-                        },
-                    contentAlignment = Alignment.Center
+                        }
+                    },
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = "Scroll to bottom",
-                        modifier = Modifier.size(20.dp),
-                        tint = Color(0xFFF0F6FC)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -913,8 +853,7 @@ fun ChatScreen(
             },
             onDeleteSession = { sessionId ->
                 viewModel.deleteSession(sessionId)
-            },
-            backdropState = backdropState
+            }
         )
     }
 
@@ -997,14 +936,13 @@ private fun ErrorBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bannerShape = RoundedCornerShape(14.dp)
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(bannerShape)
-            .background(Color(0xFF281214).copy(alpha = 0.92f))
-            .border(0.75.dp, Color(0x66F85149), bannerShape)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1014,26 +952,26 @@ private fun ErrorBanner(
             Icon(
                 imageVector = Icons.Default.ErrorOutline,
                 contentDescription = null,
-                tint = Color(0xFFFF7B72),
+                tint = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.size(20.dp)
             )
             Text(
                 text = error,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFFFB4AE),
+                color = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .springPressClickable(onClick = onDismiss),
+                    .expressiveClickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Dismiss error",
-                    tint = Color(0xFFFF7B72),
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.size(16.dp)
                 )
             }

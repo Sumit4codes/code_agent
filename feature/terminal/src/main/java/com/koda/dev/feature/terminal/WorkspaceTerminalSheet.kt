@@ -49,13 +49,13 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -67,11 +67,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -161,36 +158,18 @@ fun WorkspaceTerminalSheet(
             )
         }
 
-        // Terminal Liquid Glass Sheet Panel
-        val sheetShape = if (isExpanded) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-        Box(
+        // Terminal Material 3 Sheet Panel
+        val sheetShape = if (isExpanded) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(sheetHeightFraction)
-                .shadow(
-                    elevation = if (isExpanded) 0.dp else 24.dp,
-                    shape = sheetShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(sheetShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = if (isExpanded) 0.dp else 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.35f),
-                    shape = sheetShape
-                )
+                .fillMaxHeight(sheetHeightFraction),
+            shape = sheetShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = if (isExpanded) 0.dp else 6.dp,
+            shadowElevation = if (isExpanded) 0.dp else 12.dp,
+            border = if (isExpanded) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            if (!isExpanded) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .background(GlassDesign.internalGlassSheen())
-                )
-            }
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -206,31 +185,29 @@ fun WorkspaceTerminalSheet(
                             orientation = Orientation.Vertical,
                             onDragStopped = { dragAccumulator = 0f }
                         )
-                        .padding(top = 8.dp, bottom = 4.dp),
+                        .padding(top = 10.dp, bottom = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
                             .width(36.dp)
                             .height(4.dp)
-                            .background(Color(0xFF8B949E).copy(alpha = 0.6f), CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape)
                     )
                 }
 
                 // Terminal Sheet Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                        .border(
-                            width = 0.5.dp,
-                            brush = GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.06f),
-                            shape = androidx.compose.ui.graphics.RectangleShape
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                     // Left: Title + Environment Status Chip + Path
                     Column(
                         modifier = Modifier
@@ -305,51 +282,45 @@ fun WorkspaceTerminalSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Soft keyboard toggle
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), CircleShape)
-                                .springPressClickable {
-                                    if (isKeyboardOpen) {
-                                        keyboardController?.hide()
-                                    } else {
-                                        val view = terminalViewInstance
-                                        if (view != null) {
-                                            view.isFocusable = true
-                                            view.isFocusableInTouchMode = true
-                                            view.requestFocus()
-                                        }
-                                        keyboardController?.show()
+                        FilledTonalIconButton(
+                            onClick = {
+                                if (isKeyboardOpen) {
+                                    keyboardController?.hide()
+                                } else {
+                                    val view = terminalViewInstance
+                                    if (view != null) {
+                                        view.isFocusable = true
+                                        view.isFocusableInTouchMode = true
+                                        view.requestFocus()
                                     }
-                                },
-                            contentAlignment = Alignment.Center
+                                    keyboardController?.show()
+                                }
+                            },
+                            modifier = Modifier.size(34.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (isKeyboardOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = if (isKeyboardOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Keyboard,
                                 contentDescription = "Toggle Keyboard",
-                                tint = if (isKeyboardOpen) Color(0xFF58A6FF) else Color(0xFFC9D1D9),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
 
-                        // Overflow Menu (Fullscreen, Font Size, Restart)
                         Box {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = if (moreMenuExpanded) 0.28f else 0.14f, bottomAlpha = 0.05f))
-                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = if (moreMenuExpanded) 0.45f else 0.28f, bottomAlpha = 0.08f), CircleShape)
-                                    .springPressClickable { moreMenuExpanded = true },
-                                contentAlignment = Alignment.Center
+                            FilledTonalIconButton(
+                                onClick = { moreMenuExpanded = true },
+                                modifier = Modifier.size(34.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (moreMenuExpanded) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = if (moreMenuExpanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
                                     contentDescription = "Terminal options",
-                                    tint = if (moreMenuExpanded) Color(0xFF58A6FF) else Color(0xFFC9D1D9),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -357,20 +328,15 @@ fun WorkspaceTerminalSheet(
                             DropdownMenu(
                                 expanded = moreMenuExpanded,
                                 onDismissRequest = { moreMenuExpanded = false },
-                                containerColor = Color(0xFF161B22),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f)
-                                )
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(16.dp)
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text(if (isFullScreen) "Half Screen" else "Fullscreen", color = Color(0xFFF0F6FC)) },
+                                    text = { Text(if (isFullScreen) "Half Screen" else "Fullscreen") },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                                             contentDescription = null,
-                                            tint = Color(0xFFC9D1D9),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
@@ -380,12 +346,11 @@ fun WorkspaceTerminalSheet(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Font Size", color = Color(0xFFF0F6FC)) },
+                                    text = { Text("Font Size") },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.FormatSize,
                                             contentDescription = null,
-                                            tint = Color(0xFFC9D1D9),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
@@ -395,12 +360,11 @@ fun WorkspaceTerminalSheet(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Restart Session", color = Color(0xFFF0F6FC)) },
+                                    text = { Text("Restart Session") },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.Refresh,
                                             contentDescription = null,
-                                            tint = Color(0xFFC9D1D9),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
@@ -412,27 +376,25 @@ fun WorkspaceTerminalSheet(
                             }
                         }
 
-                        // Close sheet
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), CircleShape)
-                                .springPressClickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center
+                        FilledTonalIconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(34.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close Terminal",
-                                tint = Color(0xFFC9D1D9),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                 }
+                }
 
-                HorizontalDivider(color = Color(0xFF30363D), thickness = 0.5.dp)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
 
                 // Optional banner when Linux environment is not ready
                 if (!uiState.isUbuntuReady && !uiState.isAlpineReady && !uiState.isRunning && !uiState.isBootstrapping) {

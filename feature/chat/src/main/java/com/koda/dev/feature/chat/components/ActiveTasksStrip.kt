@@ -35,14 +35,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,9 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +61,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.koda.dev.core.terminal.DevServerUrlDetector
 import com.koda.dev.core.terminal.TaskStatusInfo
 import com.koda.dev.core.terminal.TaskSummary
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 
 @Composable
 fun ActiveTasksStrip(
@@ -84,29 +82,20 @@ fun ActiveTasksStrip(
     val hasStalled = remember(tasks) { tasks.any { it.isStalled } }
 
     val stripShape = RoundedCornerShape(14.dp)
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .shadow(
-                elevation = 8.dp,
-                shape = stripShape,
-                ambientColor = Color(0x30000000),
-                spotColor = Color(0x500F172A)
-            )
-            .clip(stripShape)
-            .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.08f))
-            .border(
-                width = 1.dp,
-                brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f),
-                shape = stripShape
-            )
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = stripShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         if (tasks.isEmpty() && browserActive) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .springPressClickable { onWatchBrowser?.invoke() }
+                    .expressiveClickable { onWatchBrowser?.invoke() }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -119,14 +108,14 @@ fun ActiveTasksStrip(
                     Icon(
                         imageVector = Icons.Default.Public,
                         contentDescription = null,
-                        tint = Color(0xFF58A6FF),
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = browserActionLabel ?: "Agent controlling sandboxed browser...",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFFF0F6FC),
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -135,7 +124,7 @@ fun ActiveTasksStrip(
                     text = "Watch",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF79C0FF),
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 10.dp)
                 )
             }
@@ -203,36 +192,35 @@ fun ActiveTasksStrip(
                 ) {
                     if (browserActive && onWatchBrowser != null) {
                         item(key = "live_browser_chip") {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xE6132238))
-                                    .border(0.75.dp, Color(0xFF58A6FF).copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                                    .springPressClickable { onWatchBrowser() }
-                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                            Surface(
+                                modifier = Modifier.expressiveClickable { onWatchBrowser() },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
                             ) {
                                 Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Public,
                                         contentDescription = null,
-                                        tint = Color(0xFF58A6FF),
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
                                         text = browserActionLabel?.take(22) ?: "Browser",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color(0xFFF0F6FC),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         maxLines = 1
                                     )
                                     Text(
                                         text = "Watch",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF79C0FF)
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -283,27 +271,17 @@ private fun TaskChip(
     val isStalled = task.isStalled
     val chipShape = RoundedCornerShape(10.dp)
 
-    Box(
-        modifier = Modifier
-            .clip(chipShape)
-            .then(
-                if (isStalled) {
-                    Modifier.background(Color(0x22F85149))
-                } else {
-                    Modifier.background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                }
-            )
-            .then(
-                if (isStalled) {
-                    Modifier.border(0.75.dp, GlassDesign.liquidGlassBorder(0.60f, 0.25f), chipShape)
-                } else {
-                    Modifier.border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), chipShape)
-                }
-            )
-            .springPressClickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+    Surface(
+        modifier = Modifier.expressiveClickable(onClick = onClick),
+        shape = chipShape,
+        color = if (isStalled) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isStalled) MaterialTheme.colorScheme.error.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        )
     ) {
         Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -311,14 +289,14 @@ private fun TaskChip(
                 Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = "Stalled",
-                    tint = Color(0xFFFF7B72),
+                    tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(12.dp)
                 )
             } else {
                 CircularProgressIndicator(
                     modifier = Modifier.size(10.dp),
                     strokeWidth = 1.5.dp,
-                    color = Color(0xFF58A6FF)
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
 
@@ -327,49 +305,48 @@ private fun TaskChip(
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isStalled) Color(0xFFFF7B72) else Color(0xFFF0F6FC)
+                color = if (isStalled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
             )
 
             Text(
                 text = task.command.take(20) + if (task.command.length > 20) "…" else "",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
-                color = Color(0xFF8B949E),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
 
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isStalled) Color(0x33F85149) else Color(0x22FFFFFF))
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = if (isStalled) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest
             ) {
                 Text(
                     text = if (isStalled) "${task.silenceSeconds}s silent" else "${task.runtimeSeconds}s",
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (isStalled) Color(0xFFFF7B72) else Color(0xFF8B949E)
+                    color = if (isStalled) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
+            val semanticColors = LocalKodaSemanticColors.current
             val previewUrl = task.detectedUrls.firstOrNull()
             if (previewUrl != null && onOpenPreview != null) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0x283FB950))
-                        .border(0.75.dp, Color(0x663FB950), RoundedCornerShape(6.dp))
-                        .springPressClickable { onOpenPreview(previewUrl) }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                Surface(
+                    modifier = Modifier.expressiveClickable { onOpenPreview(previewUrl) },
+                    shape = RoundedCornerShape(6.dp),
+                    color = semanticColors.diffAddedBackground,
+                    border = BorderStroke(0.75.dp, semanticColors.diffAdded.copy(alpha = 0.5f))
                 ) {
                     Text(
                         text = "${DevServerUrlDetector.formatPortLabel(previewUrl)} ↗",
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF56D364)
+                        color = semanticColors.diffAdded
                     )
                 }
             }
@@ -378,13 +355,13 @@ private fun TaskChip(
                 modifier = Modifier
                     .size(20.dp)
                     .clip(CircleShape)
-                    .springPressClickable(onClick = onKill),
+                    .expressiveClickable(onClick = onKill),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Kill Task",
-                    tint = if (isStalled) Color(0xFFFF7B72) else Color(0xFF8B949E),
+                    tint = if (isStalled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(13.dp)
                 )
             }
@@ -401,39 +378,23 @@ private fun TaskDetailsDialog(
     onOpenPreview: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val semanticColors = LocalKodaSemanticColors.current
     var inputMessage by remember { mutableStateOf("") }
     val output = details?.recentOutput ?: "(No output captured yet)"
-    val dialogShape = RoundedCornerShape(24.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.35f),
-                    shape = dialogShape
-                )
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -450,76 +411,67 @@ private fun TaskDetailsDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.12f), CircleShape),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Terminal,
-                                contentDescription = null,
-                                tint = Color(0xFF58A6FF),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Terminal,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = "${task.taskId} Details",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (task.isStalled) Color(0x33F85149) else Color(0x33238636))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (task.isStalled) MaterialTheme.colorScheme.errorContainer else semanticColors.diffAddedBackground
                             ) {
                                 Text(
                                     text = if (task.isStalled) "STALLED" else "RUNNING",
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (task.isStalled) Color(0xFFFF7B72) else Color(0xFF39D353)
+                                    color = if (task.isStalled) MaterialTheme.colorScheme.onErrorContainer else semanticColors.diffAdded
                                 )
                             }
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), CircleShape)
-                            .springPressClickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = Color(0xFF8B949E),
                             modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
                 // Command display
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x22000000))
-                        .border(0.75.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
-                        .padding(10.dp)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 ) {
                     Text(
                         text = "$ ${task.command}",
+                        modifier = Modifier.padding(10.dp),
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
-                        color = Color(0xFF58A6FF)
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -531,12 +483,12 @@ private fun TaskDetailsDialog(
                     Text(
                         text = "Runtime: ${task.runtimeSeconds}s",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = "Silence: ${task.silenceSeconds}s",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (task.isStalled) Color(0xFFFF7B72) else Color(0xFF8B949E)
+                        color = if (task.isStalled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -544,22 +496,22 @@ private fun TaskDetailsDialog(
                 Text(
                     text = "Recent Terminal Output:",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFFC9D1D9)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Box(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 160.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x33000000))
-                        .border(0.75.dp, Color(0x26FFFFFF), RoundedCornerShape(10.dp))
+                        .heightIn(max = 160.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 ) {
                     val scrollState = rememberScrollState()
                     Text(
                         text = output,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
-                        color = Color(0xFFF0F6FC),
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
                             .padding(10.dp)
                             .verticalScroll(scrollState)
@@ -575,36 +527,23 @@ private fun TaskDetailsDialog(
                     OutlinedTextField(
                         value = inputMessage,
                         onValueChange = { inputMessage = it },
-                        placeholder = { Text("Send stdin input…", fontSize = 11.sp, color = Color(0xFF6E7681)) },
+                        placeholder = { Text("Send stdin input…", fontSize = 11.sp) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0x22000000),
-                            unfocusedContainerColor = Color(0x18000000),
-                            focusedBorderColor = Color(0xFF58A6FF),
-                            unfocusedBorderColor = Color(0x20FFFFFF),
-                            focusedTextColor = Color(0xFFF0F6FC),
-                            unfocusedTextColor = Color(0xFFF0F6FC)
-                        )
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.06f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), CircleShape)
-                            .springPressClickable(enabled = inputMessage.isNotEmpty()) {
-                                onSendInput(inputMessage + "\n")
-                                inputMessage = ""
-                            },
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = {
+                            onSendInput(inputMessage + "\n")
+                            inputMessage = ""
+                        },
+                        enabled = inputMessage.isNotEmpty(),
+                        modifier = Modifier.size(38.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Send stdin",
-                            tint = if (inputMessage.isNotEmpty()) Color(0xFF58A6FF) else Color(0xFF6E7681),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -612,30 +551,26 @@ private fun TaskDetailsDialog(
 
                 val detectedUrl = (details?.detectedUrls?.firstOrNull() ?: task.detectedUrls.firstOrNull())
                 if (detectedUrl != null && onOpenPreview != null) {
-                    val previewShape = RoundedCornerShape(12.dp)
-                    Row(
+                    FilledTonalButton(
+                        onClick = { onOpenPreview(detectedUrl) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
-                            .clip(previewShape)
-                            .background(Color(0x263FB950))
-                            .border(0.75.dp, Color(0x803FB950), previewShape)
-                            .springPressClickable { onOpenPreview(detectedUrl) }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                            .height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = semanticColors.diffAddedBackground,
+                            contentColor = semanticColors.diffAdded
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Public,
                             contentDescription = null,
-                            tint = Color(0xFF56D364),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Open Web Preview ($detectedUrl)",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFF56D364),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -647,40 +582,28 @@ private fun TaskDetailsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val closeShape = RoundedCornerShape(12.dp)
-                    Box(
+                    OutlinedButton(
+                        onClick = onDismiss,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(closeShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.10f), closeShape)
-                            .springPressClickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(
-                            text = "Close",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFFC9D1D9)
-                        )
+                        Text("Close")
                     }
 
-                    val killShape = RoundedCornerShape(12.dp)
-                    Box(
+                    Button(
+                        onClick = onKill,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(killShape)
-                            .background(Brush.horizontalGradient(listOf(Color(0xFFDA3633), Color(0xFFF85149))))
-                            .border(1.dp, GlassDesign.liquidGlassBorder(0.70f, 0.35f), killShape)
-                            .springPressClickable { onKill() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Kill Task",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
                         )
+                    ) {
+                        Text("Kill Task", fontWeight = FontWeight.Bold)
                     }
                 }
             }

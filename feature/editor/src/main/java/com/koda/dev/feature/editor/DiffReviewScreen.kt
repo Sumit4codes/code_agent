@@ -1,7 +1,7 @@
 package com.koda.dev.feature.editor
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,8 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -31,14 +29,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.model.DiffHunk
-import com.koda.dev.core.model.DiffLine
 import com.koda.dev.core.model.DiffLineType
 import com.koda.dev.core.model.PendingChange
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.captureBackdrop
-import com.koda.dev.core.ui.glass.liquidGlassBackdrop
-import com.koda.dev.core.ui.glass.rememberBackdropState
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.MaterialFrostedSurface
+import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.rememberBackdropState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,7 +45,7 @@ fun DiffReviewScreen(
     onRejectAll: () -> Unit,
     onNavigateBack: (() -> Unit)? = null
 ) {
-    val barShape = RoundedCornerShape(22.dp)
+    val barShape = RoundedCornerShape(28.dp)
     val backdropState = rememberBackdropState()
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
@@ -61,7 +56,7 @@ fun DiffReviewScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0E14))
+            .background(MaterialTheme.colorScheme.background)
     ) {
         if (pendingChanges.isEmpty()) {
             Box(
@@ -75,30 +70,30 @@ fun DiffReviewScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                            .border(1.dp, GlassDesign.liquidGlassBorder(0.60f, 0.25f), CircleShape),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        modifier = Modifier.size(64.dp),
+                        shape = CircleShape,
+                        color = Color(0xFF238636).copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, Color(0xFF39D353).copy(alpha = 0.45f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = Color(0xFF39D353),
-                            modifier = Modifier.size(32.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF39D353),
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
                     }
                     Text(
                         "No pending changes",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFFF0F6FC)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         "All suggested changes have been reviewed.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -124,36 +119,30 @@ fun DiffReviewScreen(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), RoundedCornerShape(12.dp))
-                                    .springPressClickable(onClick = onRejectAll)
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            OutlinedButton(
+                                onClick = onRejectAll,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Text(
-                                    "Reject All",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = Color(0xFFF85149)
-                                )
+                                Text("Reject All", style = MaterialTheme.typography.labelMedium)
                             }
 
                             Spacer(Modifier.width(10.dp))
 
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF238636).copy(alpha = 0.35f))
-                                    .border(0.75.dp, Color(0xFF39D353).copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                                    .springPressClickable(onClick = onApproveAll)
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            Button(
+                                onClick = onApproveAll,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF238636),
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Text(
-                                    "Apply All (${pendingChanges.size})",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color(0xFF39D353)
-                                )
+                                Text("Apply All (${pendingChanges.size})", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -169,8 +158,15 @@ fun DiffReviewScreen(
             }
         }
 
-        // Floating Liquid Glass Top Bar
-        Box(
+        // Floating Material 3 Frosted Top Bar
+        MaterialFrostedSurface(
+            backdropState = backdropState,
+            shape = barShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            blurredAlpha = 0.86f,
+            blurRadius = 20.dp,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
@@ -180,49 +176,26 @@ fun DiffReviewScreen(
                 .statusBarsPadding()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 12.dp, vertical = 6.dp)
-                .shadow(
-                    elevation = 16.dp,
-                    shape = barShape,
-                    ambientColor = Color(0x33000000),
-                    spotColor = Color(0x660F172A)
-                )
-                .liquidGlassBackdrop(
-                    backdropState = backdropState,
-                    shape = barShape,
-                    blurRadius = 24.dp,
-                    tintColor = Color(0xC410141E),
-                    specularBorder = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.65f, dispersionAlpha = 0.28f),
-                    borderWidth = 1.dp
-                )
         ) {
-            // Internal top refractive sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 navigationIcon = {
                     if (onNavigateBack != null) {
-                        Box(
+                        FilledTonalIconButton(
+                            onClick = onNavigateBack,
                             modifier = Modifier
                                 .padding(start = 6.dp)
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.06f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.38f, bottomAlpha = 0.10f), CircleShape)
-                                .springPressClickable(onClick = onNavigateBack),
-                            contentAlignment = Alignment.Center
+                                .size(40.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back",
-                                modifier = Modifier.size(18.dp),
-                                tint = Color(0xFFF0F6FC)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -232,34 +205,33 @@ fun DiffReviewScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), CircleShape),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(34.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Difference,
-                                contentDescription = null,
-                                tint = Color(0xFF58A6FF),
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Difference,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = "Pending Changes",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${pendingChanges.size} ${if (pendingChanges.size == 1) "file" else "files"} to review",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -277,25 +249,16 @@ private fun PendingChangeCard(
 ) {
     val cardShape = RoundedCornerShape(18.dp)
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 10.dp,
-                shape = cardShape,
-                ambientColor = Color(0x33000000),
-                spotColor = Color(0x660F172A)
-            )
-            .clip(cardShape)
-            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-            .border(
-                width = 0.75.dp,
-                brush = GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f),
-                shape = cardShape
-            )
-            .padding(14.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             // Header: file path & change type badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -311,12 +274,12 @@ private fun PendingChangeCard(
                         imageVector = Icons.Default.Description,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
-                        tint = Color(0xFF58A6FF)
+                        tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
                         text = change.filePath,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFFF0F6FC),
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -328,79 +291,78 @@ private fun PendingChangeCard(
                     ChangeType.CREATE -> Triple("CREATE", Color(0xFF39D353), Color(0x25238636))
                     ChangeType.DELETE -> Triple("DELETE", Color(0xFFF85149), Color(0x25DA3633))
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(bgTint)
-                        .border(0.5.dp, labelColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = bgTint,
+                    border = BorderStroke(0.5.dp, labelColor.copy(alpha = 0.4f))
                 ) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = labelColor
+                        color = labelColor,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
             }
 
-            // Diff container (dark code block)
-            val codeShape = RoundedCornerShape(10.dp)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(codeShape)
-                    .background(Color(0xFF0D1117))
-                    .border(0.5.dp, Color(0xFF30363D), codeShape)
-                    .padding(8.dp)
+            // Diff container
+            val codeShape = RoundedCornerShape(12.dp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = codeShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             ) {
-                if (change.changeType == ChangeType.DELETE) {
-                    Text(
-                        "This file will be deleted.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = Color(0xFFF85149),
-                        modifier = Modifier.padding(4.dp)
-                    )
-                } else if (change.changeType == ChangeType.CREATE) {
-                    val lines = (change.proposedContent ?: "").lines()
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        for ((i, line) in lines.take(50).withIndex()) {
-                            Text(
-                                buildAnnotatedString {
-                                    withStyle(SpanStyle(color = Color(0xFF6E7681))) {
-                                        append(String.format("%3d ", i + 1))
-                                    }
-                                    withStyle(SpanStyle(color = Color(0xFF39D353), fontFamily = FontFamily.Monospace)) {
-                                        append("+ $line")
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
-                            )
-                        }
-                        if (lines.size > 50) {
-                            Text(
-                                text = "Showing first 50 of ${lines.size} lines",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = Color(0xFF8B949E),
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                } else {
-                    val hunks = com.koda.dev.core.files.DiffEngine.computeDiff(
-                        change.originalContent ?: "",
-                        change.proposedContent ?: "",
-                        change.filePath
-                    )
-                    if (hunks.isEmpty()) {
+                Box(modifier = Modifier.padding(8.dp)) {
+                    if (change.changeType == ChangeType.DELETE) {
                         Text(
-                            "No differences detected.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF8B949E),
+                            "This file will be deleted.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(4.dp)
                         )
+                    } else if (change.changeType == ChangeType.CREATE) {
+                        val lines = (change.proposedContent ?: "").lines()
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            for ((i, line) in lines.take(50).withIndex()) {
+                                Text(
+                                    buildAnnotatedString {
+                                        withStyle(SpanStyle(color = Color(0xFF6E7681))) {
+                                            append(String.format("%3d ", i + 1))
+                                        }
+                                        withStyle(SpanStyle(color = Color(0xFF39D353), fontFamily = FontFamily.Monospace)) {
+                                            append("+ $line")
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                )
+                            }
+                            if (lines.size > 50) {
+                                Text(
+                                    text = "Showing first 50 of ${lines.size} lines",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     } else {
-                        DiffViewer(hunks = hunks, modifier = Modifier.fillMaxWidth())
+                        val hunks = com.koda.dev.core.files.DiffEngine.computeDiff(
+                            change.originalContent ?: "",
+                            change.proposedContent ?: "",
+                            change.filePath
+                        )
+                        if (hunks.isEmpty()) {
+                            Text(
+                                "No differences detected.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(4.dp)
+                            )
+                        } else {
+                            DiffViewer(hunks = hunks, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
@@ -411,36 +373,28 @@ private fun PendingChangeCard(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f))
-                        .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.08f), RoundedCornerShape(10.dp))
-                        .springPressClickable(onClick = onReject)
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                OutlinedButton(
+                    onClick = onReject,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Text(
-                        "Reject",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                        color = Color(0xFFF85149)
-                    )
+                    Text("Reject", style = MaterialTheme.typography.labelMedium)
                 }
 
                 Spacer(Modifier.width(10.dp))
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF238636).copy(alpha = 0.35f))
-                        .border(0.75.dp, Color(0xFF39D353).copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                        .springPressClickable(onClick = onApprove)
-                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                Button(
+                    onClick = onApprove,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF238636),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
                 ) {
-                    Text(
-                        "Apply",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFF39D353)
-                    )
+                    Text("Apply", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                 }
             }
         }

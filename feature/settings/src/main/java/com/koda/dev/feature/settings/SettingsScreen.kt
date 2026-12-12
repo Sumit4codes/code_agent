@@ -56,13 +56,11 @@ import com.koda.dev.core.model.PopularProvider
 import com.koda.dev.core.model.PopularProviders
 import com.koda.dev.core.model.ProviderType
 import com.koda.dev.core.model.WebSearchEngine
-import com.koda.dev.core.ui.glass.BackdropState
-import com.koda.dev.core.ui.glass.GlassDesign
+import com.koda.dev.core.ui.material.MaterialFrostedSurface
+import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.material.rememberBackdropState
 import com.koda.dev.core.ui.skills.SkillManagerDialog
-import com.koda.dev.core.ui.glass.captureBackdrop
-import com.koda.dev.core.ui.glass.liquidGlassBackdrop
-import com.koda.dev.core.ui.glass.rememberBackdropState
-import com.koda.dev.core.ui.glass.springPressClickable
 import com.koda.dev.feature.settings.qr.QrScannerDialog
 import kotlinx.coroutines.launch
 
@@ -90,22 +88,22 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         }
     }
 
-    // Dynamic heights of floating liquid glass capsules
+    // Dynamic height of floating top bar
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
 
-    // Hardware backdrop capture state for optical lens blur and refraction
+    // Backdrop capture state for Material 3 frosted top bar
     val backdropState = rememberBackdropState()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0E14)) // Deep optical slate canvas
+            .background(MaterialTheme.colorScheme.background)
     ) {
         val layoutDirection = LocalLayoutDirection.current
         val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
         val navBarsBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-        // Scrolling Settings Content Stream (captured into backdrop state for real-time glass refraction)
+        // Scrolling Settings Content Stream (captured into backdrop state for Material 3 frosted chrome)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -139,7 +137,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     color = Color(0xFFF0F6FC)
                 )
 
-                LiquidGlassCard(verticalSpacing = 2.dp) {
+                SettingsGroupCard(verticalSpacing = 2.dp) {
                     SettingsPreferenceRow(
                         icon = Icons.Default.Tune,
                         iconTint = Color(0xFF58A6FF),
@@ -225,9 +223,16 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             Spacer(Modifier.height(16.dp))
         }
 
-        // Floating Top Bar: 24dp curved Liquid Glass capsule floating over settings
-        val topBarShape = RoundedCornerShape(24.dp)
-        Box(
+        // Floating Material 3 Frosted Top Bar
+        val topBarShape = RoundedCornerShape(28.dp)
+        MaterialFrostedSurface(
+            backdropState = backdropState,
+            shape = topBarShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            blurredAlpha = 0.86f,
+            blurRadius = 20.dp,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
@@ -237,32 +242,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 .statusBarsPadding()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 14.dp, vertical = 6.dp)
-                .shadow(
-                    elevation = 16.dp,
-                    shape = topBarShape,
-                    ambientColor = Color(0x33000000),
-                    spotColor = Color(0x660F172A)
-                )
-                .liquidGlassBackdrop(
-                    backdropState = backdropState,
-                    shape = topBarShape,
-                    blurRadius = 24.dp,
-                    tintColor = Color(0xC410141E),
-                    specularBorder = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.65f,
-                        dispersionAlpha = 0.28f
-                    ),
-                    borderWidth = 1.dp
-                )
         ) {
-            // Internal Top Refractive Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(30.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -274,53 +254,43 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(36.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Tune,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp),
-                                tint = Color(0xFF58A6FF)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
                         }
 
                         Text(
                             text = "Settings",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF0F6FC),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1
                         )
                     }
                 },
                 actions = {
-                    Box(
+                    FilledTonalIconButton(
+                        onClick = { activeSheet = SettingsDetailSheet.REPO_INFO },
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f),
-                                shape = CircleShape
-                            )
-                            .springPressClickable { activeSheet = SettingsDetailSheet.REPO_INFO },
-                        contentAlignment = Alignment.Center
+                            .size(40.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.primary
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Info,
                             contentDescription = "Repository info",
-                            tint = Color(0xFF79C0FF),
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -593,158 +563,97 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         )
     }
 
-    // DELETE CONFIRMATION DIALOG (Liquid Glass Modal)
+    // DELETE CONFIRMATION DIALOG (Material 3 Expressive Modal)
     val deletingProvider = providerToDelete
     if (deletingProvider != null) {
-        val deleteDialogShape = RoundedCornerShape(24.dp)
+        val deleteDialogShape = RoundedCornerShape(28.dp)
         Dialog(
             onDismissRequest = { providerToDelete = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.88f)
-                    .shadow(
-                        elevation = 24.dp,
-                        shape = deleteDialogShape,
-                        ambientColor = Color(0x40000000),
-                        spotColor = Color(0x800F172A)
-                    )
-                    .clip(deleteDialogShape)
-                    .background(GlassDesign.liquidGlassBackground())
-                    .border(
-                        width = 1.dp,
-                        brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.35f),
-                        shape = deleteDialogShape
-                    )
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.88f),
+                shape = deleteDialogShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 12.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             ) {
-                // Internal Top Refraction Sheen
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .background(GlassDesign.internalGlassSheen())
-                )
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Header with Danger Icon Disc
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFDA3633).copy(alpha = 0.16f))
-                                .border(
-                                    width = 0.75.dp,
-                                    color = Color(0xFFF85149).copy(alpha = 0.40f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.errorContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = null,
-                                tint = Color(0xFFF85149),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = "Delete Provider?",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "This action cannot be undone",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Warning Body
                     Text(
                         text = "Are you sure you want to delete '${deletingProvider.name}' and its stored API key?" +
                                 if (deletingProvider.isDefault) " Another configured provider will automatically become active." else "",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFC9D1D9)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    // Footer Action Buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Cancel pill button
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .springPressClickable { providerToDelete = null }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Cancel",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF8B949E)
-                            )
+                        TextButton(onClick = { providerToDelete = null }) {
+                            Text("Cancel")
                         }
 
                         Spacer(Modifier.width(10.dp))
 
-                        // Delete button
-                        val deleteBtnShape = RoundedCornerShape(12.dp)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clip(deleteBtnShape)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color(0xFFDA3633).copy(alpha = 0.75f),
-                                            Color(0xFF8E1515).copy(alpha = 0.85f)
-                                        )
-                                    )
-                                )
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.80f, dispersionAlpha = 0.30f),
-                                    shape = deleteBtnShape
-                                )
-                                .springPressClickable {
-                                    viewModel.deleteProvider(deletingProvider.id)
-                                    providerToDelete = null
-                                }
-                                .padding(horizontal = 16.dp, vertical = 9.dp)
+                        Button(
+                            onClick = {
+                                viewModel.deleteProvider(deletingProvider.id)
+                                providerToDelete = null
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = null,
-                                tint = Color(0xFFFF7B72),
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Text(
-                                text = "Delete",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
-                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Delete", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -754,37 +663,18 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun LiquidGlassCard(
+private fun SettingsGroupCard(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(18.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     verticalSpacing: androidx.compose.ui.unit.Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF161B22).copy(alpha = 0.75f),
-                        Color(0xFF0D1117).copy(alpha = 0.85f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = GlassDesign.microGlassBorder(topAlpha = 0.24f, bottomAlpha = 0.06f),
-                shape = shape
-            )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(18.dp)
-                .background(GlassDesign.internalGlassSheen())
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -815,92 +705,71 @@ private fun ProvidersSection(
             Text(
                 text = "AI Providers",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFFF0F6FC)
+                color = MaterialTheme.colorScheme.onSurface
             )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                        .border(
-                            width = 0.75.dp,
-                            brush = GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f),
-                            shape = CircleShape
-                        )
-                        .springPressClickable(onClick = onScanQrCode),
-                    contentAlignment = Alignment.Center
+                FilledTonalIconButton(
+                    onClick = onScanQrCode,
+                    modifier = Modifier.size(34.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Default.QrCodeScanner,
                         contentDescription = "Scan Antiroute QR",
-                        tint = Color(0xFF79C0FF),
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                        .border(
-                            width = 0.75.dp,
-                            brush = GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .springPressClickable(onClick = onAddProvider)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                FilledTonalButton(
+                    onClick = onAddProvider,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF58A6FF), modifier = Modifier.size(15.dp))
-                        Text(
-                            "Add",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF0F6FC)
-                        )
-                    }
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
                 }
             }
         }
 
         if (providers.isEmpty()) {
-            LiquidGlassCard(verticalSpacing = 12.dp) {
+            SettingsGroupCard(verticalSpacing = 12.dp) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.06f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f), CircleShape),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        modifier = Modifier.size(38.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CloudQueue,
-                            contentDescription = null,
-                            tint = Color(0xFF58A6FF),
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.CloudQueue,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     Column {
                         Text(
                             text = "No provider configured",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF0F6FC)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "Pick a preset below or scan a QR code",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF8B949E)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -912,21 +781,15 @@ private fun ProvidersSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     PopularProviders.allPopular.filterNot { it.isCustom }.forEach { preset ->
-                        val chipShape = RoundedCornerShape(10.dp)
-                        Box(
-                            modifier = Modifier
-                                .clip(chipShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), chipShape)
-                                .springPressClickable { onAddSpecificPreset(preset) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = preset.name,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = Color(0xFFC9D1D9)
-                            )
-                        }
+                        SuggestionChip(
+                            onClick = { onAddSpecificPreset(preset) },
+                            label = {
+                                Text(
+                                    text = preset.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+                                )
+                            }
+                        )
                     }
                 }
             }
@@ -952,40 +815,19 @@ private fun ProviderCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val cardShape = RoundedCornerShape(18.dp)
-    Box(
+    val cardShape = RoundedCornerShape(20.dp)
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(
-                if (isActive) Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF1B2434).copy(alpha = 0.88f),
-                        Color(0xFF101622).copy(alpha = 0.94f)
-                    )
-                ) else Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF161B22).copy(alpha = 0.75f),
-                        Color(0xFF0D1117).copy(alpha = 0.85f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = if (isActive) GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.65f, dispersionAlpha = 0.28f)
-                else GlassDesign.microGlassBorder(topAlpha = 0.24f, bottomAlpha = 0.06f),
-                shape = cardShape
-            )
-            .springPressClickable(onClick = onSelect)
+            .expressiveClickable(onClick = onSelect),
+        shape = cardShape,
+        color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            width = if (isActive) 1.25.dp else 1.dp,
+            color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
     ) {
-        if (isActive) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(20.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -993,30 +835,24 @@ private fun ProviderCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Active Liquid Indicator
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .then(
-                        if (isActive) Modifier.background(Color(0xFF1F6FEB).copy(alpha = 0.35f))
-                        else Modifier.background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f))
-                    )
-                    .border(
-                        width = 1.dp,
-                        brush = if (isActive) GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.85f, dispersionAlpha = 0.40f)
-                        else GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.08f),
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
+            Surface(
+                modifier = Modifier.size(22.dp),
+                shape = CircleShape,
+                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                )
             ) {
                 if (isActive) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Active",
-                        tint = Color(0xFF79C0FF),
-                        modifier = Modifier.size(13.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Active",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
             }
 
@@ -1121,44 +957,32 @@ private fun ProviderCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                        .border(
-                            width = 0.75.dp,
-                            brush = GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f),
-                            shape = CircleShape
-                        )
-                        .springPressClickable(onClick = onEdit),
-                    contentAlignment = Alignment.Center
+                FilledTonalIconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.size(34.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "Edit provider",
-                        tint = Color(0xFFC9D1D9),
                         modifier = Modifier.size(16.dp)
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                        .border(
-                            width = 0.75.dp,
-                            brush = GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f),
-                            shape = CircleShape
-                        )
-                        .springPressClickable(onClick = onDelete),
-                    contentAlignment = Alignment.Center
+                FilledTonalIconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(34.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Delete provider",
-                        tint = Color(0xFFF85149).copy(alpha = 0.85f),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1189,64 +1013,44 @@ private fun ProviderEditorDialog(
     val context = LocalContext.current
     val currentTemplate = PopularProviders.findById(editorState.selectedTemplateId)
 
-    val dialogShape = RoundedCornerShape(26.dp)
-    val textFieldShape = RoundedCornerShape(12.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
+    val textFieldShape = RoundedCornerShape(14.dp)
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = Color(0xFF58A6FF),
-        unfocusedBorderColor = Color(0xFF30363D),
-        focusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.90f),
-        unfocusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.75f),
-        focusedTextColor = Color(0xFFF0F6FC),
-        unfocusedTextColor = Color(0xFFF0F6FC),
-        focusedLabelColor = Color(0xFF58A6FF),
-        unfocusedLabelColor = Color(0xFF8B949E),
-        focusedPlaceholderColor = Color(0xFF6E7681),
-        unfocusedPlaceholderColor = Color(0xFF6E7681),
-        focusedLeadingIconColor = Color(0xFF58A6FF),
-        unfocusedLeadingIconColor = Color(0xFF8B949E),
-        focusedTrailingIconColor = Color(0xFF58A6FF),
-        unfocusedTrailingIconColor = Color(0xFF8B949E)
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+        focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
+        unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        focusedTrailingIconColor = MaterialTheme.colorScheme.primary,
+        unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.92f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.70f,
-                        dispersionAlpha = 0.35f
-                    ),
-                    shape = dialogShape
-                )
+                .fillMaxHeight(0.92f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
-                // Dialog Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1256,91 +1060,66 @@ private fun ProviderEditorDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.12f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = if (editorState.isEditing) Icons.Default.Tune else Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = Color(0xFF58A6FF)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (editorState.isEditing) Icons.Default.Tune else Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = if (editorState.isEditing) "Edit AI Provider" else "Add AI Provider",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (editorState.isEditing) "Configure endpoint & credentials" else "Connect a new LLM provider",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Close Button
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f),
-                                shape = CircleShape
-                            )
-                            .springPressClickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(34.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close dialog",
-                            tint = Color(0xFFC9D1D9),
                             modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp)
-                        .height(1.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    Color(0xFF30363D).copy(alpha = 0.6f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                 )
 
-                // Scrollable Form Content
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Popular Providers Preset Selector
                     Text(
                         text = "Choose Provider Preset",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(
                         modifier = Modifier
@@ -1350,84 +1129,40 @@ private fun ProviderEditorDialog(
                     ) {
                         PopularProviders.allPopular.forEach { preset ->
                             val isSelected = editorState.selectedTemplateId == preset.id
-                            val chipShape = RoundedCornerShape(10.dp)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .clip(chipShape)
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier
-                                                .background(Color(0xFF1F6FEB).copy(alpha = 0.28f))
-                                                .border(
-                                                    width = 1.dp,
-                                                    brush = Brush.verticalGradient(
-                                                        listOf(Color(0xFF58A6FF).copy(alpha = 0.75f), Color(0xFF1F6FEB).copy(alpha = 0.35f))
-                                                    ),
-                                                    shape = chipShape
-                                                )
-                                        } else {
-                                            Modifier
-                                                .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f))
-                                                .border(
-                                                    width = 0.75.dp,
-                                                    brush = GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.06f),
-                                                    shape = chipShape
-                                                )
-                                        }
-                                    )
-                                    .springPressClickable { onSelectTemplate(preset) }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color(0xFF58A6FF),
-                                        modifier = Modifier.size(14.dp)
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onSelectTemplate(preset) },
+                                leadingIcon = if (isSelected) {
+                                    {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                } else null,
+                                label = {
+                                    Text(
+                                        text = preset.name,
+                                        style = MaterialTheme.typography.labelSmall
                                     )
                                 }
-                                Text(
-                                    text = preset.name,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                    ),
-                                    color = if (isSelected) Color(0xFFF0F6FC) else Color(0xFFC9D1D9)
-                                )
-                            }
-                        }
-                    }
-
-                    // Antiroute QR Scan Action
-                    if (editorState.selectedTemplateId == "antiroute" || editorState.providerType == ProviderType.ANTIROUTE) {
-                        val qrBtnShape = RoundedCornerShape(12.dp)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(qrBtnShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f),
-                                    shape = qrBtnShape
-                                )
-                                .springPressClickable(onClick = onScanQrCode)
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color(0xFF58A6FF), modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Scan Antiroute Tunnel QR Code",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                color = Color(0xFF79C0FF)
                             )
                         }
                     }
 
-                    // Provider Name
+                    if (editorState.selectedTemplateId == "antiroute" || editorState.providerType == ProviderType.ANTIROUTE) {
+                        FilledTonalButton(
+                            onClick = onScanQrCode,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Scan Antiroute Tunnel QR Code")
+                        }
+                    }
+
                     OutlinedTextField(
                         value = editorState.name,
                         onValueChange = onNameChange,
@@ -1439,7 +1174,6 @@ private fun ProviderEditorDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // Base URL
                     OutlinedTextField(
                         value = editorState.baseUrl,
                         onValueChange = onBaseUrlChange,
@@ -1457,12 +1191,11 @@ private fun ProviderEditorDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // Protocol (if custom)
                     if (editorState.selectedTemplateId == "custom") {
                         Text(
                             text = "API Protocol",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFF8B949E)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
@@ -1470,57 +1203,24 @@ private fun ProviderEditorDialog(
                                 ProviderType.ANTHROPIC to "Anthropic"
                             ).forEach { (type, label) ->
                                 val isSelected = editorState.providerType == type
-                                val chipShape = RoundedCornerShape(10.dp)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier
-                                        .clip(chipShape)
-                                        .then(
-                                            if (isSelected) {
-                                                Modifier
-                                                    .background(Color(0xFF1F6FEB).copy(alpha = 0.28f))
-                                                    .border(
-                                                        width = 1.dp,
-                                                        brush = Brush.verticalGradient(
-                                                            listOf(Color(0xFF58A6FF).copy(alpha = 0.75f), Color(0xFF1F6FEB).copy(alpha = 0.35f))
-                                                        ),
-                                                        shape = chipShape
-                                                    )
-                                            } else {
-                                                Modifier
-                                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f))
-                                                    .border(
-                                                        width = 0.75.dp,
-                                                        brush = GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.06f),
-                                                        shape = chipShape
-                                                    )
-                                            }
-                                        )
-                                        .springPressClickable { onProviderTypeChange(type) }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = Color(0xFF58A6FF),
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                        ),
-                                        color = if (isSelected) Color(0xFFF0F6FC) else Color(0xFFC9D1D9)
-                                    )
-                                }
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onProviderTypeChange(type) },
+                                    leadingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    label = { Text(text = label, style = MaterialTheme.typography.labelSmall) }
+                                )
                             }
                         }
                     }
 
-                    // API Key
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedTextField(
                             value = editorState.apiKey,
@@ -1550,44 +1250,32 @@ private fun ProviderEditorDialog(
                             Text(
                                 text = "No API key required. Connects directly to Kilo free models (~200 req/hr per IP).",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF79C0FF)
+                                color = MaterialTheme.colorScheme.primary
                             )
                         } else if (!helpUrl.isNullOrBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .springPressClickable {
-                                        try {
-                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(helpUrl))
-                                            context.startActivity(intent)
-                                        } catch (_: Exception) {}
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            TextButton(
+                                onClick = {
+                                    try {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(helpUrl))
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {}
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color(0xFF58A6FF), modifier = Modifier.size(14.dp))
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(
-                                    "Get API key from ${currentTemplate.name}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF58A6FF)
-                                )
+                                Text("Get API key from ${currentTemplate.name}", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
 
                     // DYNAMIC MODEL SELECTION & FETCH
                     val modelCardShape = RoundedCornerShape(16.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(modelCardShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f),
-                                shape = modelCardShape
-                            )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = modelCardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -1603,62 +1291,32 @@ private fun ProviderEditorDialog(
                                 Text(
                                     text = "Model Selection",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color(0xFFF0F6FC)
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
 
-                                // Frosted Fetch Models Pill Button
                                 val fetchEnabled = !editorState.isFetchingModels && editorState.baseUrl.isNotBlank()
-                                val fetchPillShape = RoundedCornerShape(10.dp)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier
-                                        .clip(fetchPillShape)
-                                        .then(
-                                            if (fetchEnabled) Modifier.background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                            else Modifier.background(Color(0xFF21262D).copy(alpha = 0.4f))
-                                        )
-                                        .border(
-                                            width = 0.75.dp,
-                                            brush = if (fetchEnabled) GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f)
-                                                    else Brush.linearGradient(listOf(Color(0xFF30363D), Color(0xFF21262D))),
-                                            shape = fetchPillShape
-                                        )
-                                        .then(
-                                            if (fetchEnabled) Modifier.springPressClickable(onClick = onFetchModels)
-                                            else Modifier
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                FilledTonalButton(
+                                    onClick = onFetchModels,
+                                    enabled = fetchEnabled,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
                                 ) {
                                     if (editorState.isFetchingModels) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(13.dp),
-                                            strokeWidth = 2.dp,
-                                            color = Color(0xFF79C0FF)
+                                            strokeWidth = 2.dp
                                         )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            "Fetching…",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF8B949E)
-                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Fetching…", style = MaterialTheme.typography.labelSmall)
                                     } else {
-                                        Icon(
-                                            Icons.Default.AutoAwesome,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(14.dp),
-                                            tint = if (fetchEnabled) Color(0xFF79C0FF) else Color(0xFF484F58)
-                                        )
-                                        Text(
-                                            "Fetch Models",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                            color = if (fetchEnabled) Color(0xFF79C0FF) else Color(0xFF484F58)
-                                        )
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Fetch Models", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
 
-                            // Chosen Model Display / Picker Button
                             OutlinedTextField(
                                 value = editorState.model,
                                 onValueChange = onModelChange,
@@ -1667,7 +1325,7 @@ private fun ProviderEditorDialog(
                                 trailingIcon = {
                                     if (editorState.availableModels.isNotEmpty()) {
                                         IconButton(onClick = { showModelSelectorSheet = true }) {
-                                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose model", tint = Color(0xFF79C0FF))
+                                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose model")
                                         }
                                     }
                                 },
@@ -1677,12 +1335,11 @@ private fun ProviderEditorDialog(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            // Quick Model Suggestions Chips
                             if (editorState.availableModels.isNotEmpty()) {
                                 Text(
                                     text = "Available Models (${editorState.availableModels.size}):",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF8B949E)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Row(
                                     modifier = Modifier
@@ -1691,107 +1348,64 @@ private fun ProviderEditorDialog(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     editorState.availableModels.take(8).forEach { modelName ->
-                                        val isChosen = editorState.model == modelName
-                                        val chipShape = RoundedCornerShape(8.dp)
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(chipShape)
-                                                .then(
-                                                    if (isChosen) {
-                                                        Modifier
-                                                            .background(Color(0xFF1F6FEB).copy(alpha = 0.30f))
-                                                            .border(
-                                                                width = 1.dp,
-                                                                brush = Brush.verticalGradient(
-                                                                    listOf(Color(0xFF58A6FF).copy(alpha = 0.75f), Color(0xFF1F6FEB).copy(alpha = 0.35f))
-                                                                ),
-                                                                shape = chipShape
-                                                            )
-                                                    } else {
-                                                        Modifier
-                                                            .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f))
-                                                            .border(
-                                                                width = 0.75.dp,
-                                                                brush = GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.06f),
-                                                                shape = chipShape
-                                                            )
-                                                    }
+                                        FilterChip(
+                                            selected = editorState.model == modelName,
+                                            onClick = { onModelChange(modelName) },
+                                            label = {
+                                                Text(
+                                                    text = modelName,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
                                                 )
-                                                .springPressClickable { onModelChange(modelName) }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = modelName,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = if (isChosen) FontWeight.SemiBold else FontWeight.Normal,
-                                                    fontFamily = FontFamily.Monospace
-                                                ),
-                                                color = if (isChosen) Color(0xFFF0F6FC) else Color(0xFFC9D1D9)
-                                            )
-                                        }
+                                            }
+                                        )
                                     }
                                     if (editorState.availableModels.size > 8) {
-                                        val moreShape = RoundedCornerShape(8.dp)
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(moreShape)
-                                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                                .border(
-                                                    width = 0.75.dp,
-                                                    brush = GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f),
-                                                    shape = moreShape
+                                        AssistChip(
+                                            onClick = { showModelSelectorSheet = true },
+                                            label = {
+                                                Text(
+                                                    text = "+${editorState.availableModels.size - 8} more",
+                                                    style = MaterialTheme.typography.labelSmall
                                                 )
-                                                .springPressClickable { showModelSelectorSheet = true }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = "+${editorState.availableModels.size - 8} more",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                                color = Color(0xFF58A6FF)
-                                            )
-                                        }
+                                            }
+                                        )
                                     }
                                 }
                             }
 
-                            // Connection / Fetch Result Banner
                             if (editorState.connectionTestMessage != null) {
                                 val isSuccess = editorState.connectionTestSuccess == true
-                                val bannerShape = RoundedCornerShape(10.dp)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(bannerShape)
-                                        .background(
-                                            if (isSuccess) Color(0xFF238636).copy(alpha = 0.18f)
-                                            else Color(0xFFDA3633).copy(alpha = 0.18f)
-                                        )
-                                        .border(
-                                            width = 0.75.dp,
-                                            color = if (isSuccess) Color(0xFF3FB950).copy(alpha = 0.40f) else Color(0xFFF85149).copy(alpha = 0.40f),
-                                            shape = bannerShape
-                                        )
-                                        .padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSuccess) Color(0xFF238636).copy(alpha = 0.18f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                                    border = BorderStroke(
+                                        0.75.dp,
+                                        if (isSuccess) Color(0xFF3FB950).copy(alpha = 0.45f) else MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                                    )
                                 ) {
-                                    Icon(
-                                        imageVector = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = if (isSuccess) Color(0xFF3FB950) else Color(0xFFF85149),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = editorState.connectionTestMessage,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (isSuccess) Color(0xFF7EE787) else Color(0xFFFF7B72)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = if (isSuccess) Color(0xFF3FB950) else MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = editorState.connectionTestMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isSuccess) Color(0xFF7EE787) else MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // Set as active provider switch
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1800,133 +1414,48 @@ private fun ProviderEditorDialog(
                         Text(
                             text = "Set as active provider",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFFF0F6FC)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Switch(
                             checked = editorState.isDefault,
-                            onCheckedChange = onIsDefaultChange,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFF1F6FEB),
-                                uncheckedThumbColor = Color(0xFF8B949E),
-                                uncheckedTrackColor = Color(0xFF21262D)
-                            )
+                            onCheckedChange = onIsDefaultChange
                         )
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp)
-                        .height(1.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    Color(0xFF30363D).copy(alpha = 0.6f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                 )
 
-                // Action Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Cancel button
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .springPressClickable(onClick = onDismiss)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Cancel",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF8B949E)
-                        )
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel")
                     }
 
                     Spacer(Modifier.width(10.dp))
 
-                    // Save Provider button
                     val canSave = !isSaving && editorState.name.isNotBlank() && editorState.baseUrl.isNotBlank()
-                    val saveBtnShape = RoundedCornerShape(14.dp)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(saveBtnShape)
-                            .background(
-                                if (canSave) {
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color(0xFF1F6FEB).copy(alpha = 0.65f),
-                                            Color(0xFF238636).copy(alpha = 0.50f)
-                                        )
-                                    )
-                                } else {
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color(0xFF21262D).copy(alpha = 0.40f),
-                                            Color(0xFF161B22).copy(alpha = 0.40f)
-                                        )
-                                    )
-                                }
-                            )
-                            .border(
-                                width = 0.75.dp,
-                                brush = if (canSave) {
-                                    GlassDesign.liquidGlassBorder(
-                                        topSpecularAlpha = 0.80f,
-                                        dispersionAlpha = 0.40f
-                                    )
-                                } else {
-                                    Brush.linearGradient(listOf(Color(0xFF30363D), Color(0xFF21262D)))
-                                },
-                                shape = saveBtnShape
-                            )
-                            .then(
-                                if (canSave) Modifier.springPressClickable(onClick = onSave)
-                                else Modifier
-                            )
-                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                    Button(
+                        onClick = onSave,
+                        enabled = canSave,
+                        shape = RoundedCornerShape(14.dp)
                     ) {
                         if (isSaving) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = Color(0xFFF0F6FC)
+                                strokeWidth = 2.dp
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(
-                                "Saving…",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
-                            )
+                            Text("Saving…")
                         } else {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = if (canSave) Color(0xFF79C0FF) else Color(0xFF6E7681)
-                            )
-                            Text(
-                                text = "Save Provider",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (canSave) Color(0xFFF0F6FC) else Color(0xFF6E7681)
-                            )
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Save Provider")
                         }
                     }
                 }
@@ -1961,58 +1490,23 @@ private fun ModelSelectorDialog(
         else models.filter { it.contains(searchQuery.trim(), ignoreCase = true) }
     }
 
-    val dialogShape = RoundedCornerShape(26.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
     val textFieldShape = RoundedCornerShape(12.dp)
-    val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = Color(0xFF58A6FF),
-        unfocusedBorderColor = Color(0xFF30363D),
-        focusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.90f),
-        unfocusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.75f),
-        focusedTextColor = Color(0xFFF0F6FC),
-        unfocusedTextColor = Color(0xFFF0F6FC),
-        focusedLabelColor = Color(0xFF58A6FF),
-        unfocusedLabelColor = Color(0xFF8B949E),
-        focusedPlaceholderColor = Color(0xFF6E7681),
-        unfocusedPlaceholderColor = Color(0xFF6E7681),
-        focusedLeadingIconColor = Color(0xFF58A6FF),
-        unfocusedLeadingIconColor = Color(0xFF8B949E),
-        focusedTrailingIconColor = Color(0xFF58A6FF),
-        unfocusedTrailingIconColor = Color(0xFF8B949E)
-    )
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.85f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.70f,
-                        dispersionAlpha = 0.35f
-                    ),
-                    shape = dialogShape
-                )
+                .fillMaxHeight(0.85f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2028,58 +1522,42 @@ private fun ModelSelectorDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.12f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(38.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = Color(0xFF58A6FF)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = "Choose Model",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "${filteredModels.size} of ${models.size} models available",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Close Button
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(
-                                width = 0.75.dp,
-                                brush = GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f),
-                                shape = CircleShape
-                            )
-                            .springPressClickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close dialog",
-                            tint = Color(0xFFC9D1D9),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -2096,27 +1574,26 @@ private fun ModelSelectorDialog(
                     trailingIcon = if (searchQuery.isNotEmpty()) {
                         {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear search", tint = Color(0xFF8B949E))
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
                             }
                         }
                     } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = textFieldShape,
-                    colors = textFieldColors
+                    shape = textFieldShape
                 )
 
                 Spacer(Modifier.height(12.dp))
 
                 // Model Items in LazyColumn
                 val listShape = RoundedCornerShape(16.dp)
-                Box(
+                Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .clip(listShape)
-                        .background(Color(0xFF0D1117).copy(alpha = 0.75f))
-                        .border(1.dp, Color(0xFF30363D).copy(alpha = 0.7f), listShape)
+                        .fillMaxWidth(),
+                    shape = listShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 ) {
                     if (filteredModels.isEmpty()) {
                         Box(
@@ -2126,7 +1603,7 @@ private fun ModelSelectorDialog(
                             Text(
                                 "No models found matching '$searchQuery'",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     } else {
@@ -2141,22 +1618,20 @@ private fun ModelSelectorDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(itemShape)
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                            else Color.Transparent
+                                        )
                                         .then(
                                             if (isSelected) {
-                                                Modifier
-                                                    .background(Color(0xFF1F6FEB).copy(alpha = 0.28f))
-                                                    .border(
-                                                        width = 1.dp,
-                                                        brush = Brush.verticalGradient(
-                                                            listOf(Color(0xFF58A6FF).copy(alpha = 0.75f), Color(0xFF1F6FEB).copy(alpha = 0.35f))
-                                                        ),
-                                                        shape = itemShape
-                                                    )
-                                            } else {
-                                                Modifier.background(Color.Transparent)
-                                            }
+                                                Modifier.border(
+                                                    width = 1.dp,
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                                    shape = itemShape
+                                                )
+                                            } else Modifier
                                         )
-                                        .springPressClickable { onSelect(modelName) }
+                                        .expressiveClickable { onSelect(modelName) }
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -2167,13 +1642,13 @@ private fun ModelSelectorDialog(
                                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                             fontFamily = FontFamily.Monospace
                                         ),
-                                        color = if (isSelected) Color(0xFFF0F6FC) else Color(0xFFC9D1D9)
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     if (isSelected) {
                                         Icon(
                                             Icons.Default.Check,
                                             contentDescription = null,
-                                            tint = Color(0xFF58A6FF),
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -2227,7 +1702,7 @@ private fun ConnectSyncDialog(
         }
     }
 
-    val dialogShape = RoundedCornerShape(26.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
 
     Dialog(
         onDismissRequest = {
@@ -2238,34 +1713,14 @@ private fun ConnectSyncDialog(
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.70f,
-                        dispersionAlpha = 0.35f
-                    ),
-                    shape = dialogShape
-                )
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2273,7 +1728,7 @@ private fun ConnectSyncDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header with Frosted CloudSync Disc & Close Button
+                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2283,240 +1738,178 @@ private fun ConnectSyncDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        val discShape = CircleShape
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(discShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.15f), discShape),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(42.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudSync,
-                                contentDescription = null,
-                                tint = Color(0xFF58A6FF),
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.CloudSync,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = "GitHub Cloud Sync",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Encrypted Vault Synchronization",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Circular Close Button
-                    val closeShape = CircleShape
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(closeShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.08f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), closeShape)
-                            .springPressClickable {
-                                if (deviceAuthState.isAuthorizing) {
-                                    onCancelDeviceFlow()
-                                }
-                                onDismiss()
-                            },
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = {
+                            if (deviceAuthState.isAuthorizing) {
+                                onCancelDeviceFlow()
+                            }
+                            onDismiss()
+                        },
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = Color(0xFF8B949E),
                             modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
                 if (!deviceAuthState.isAuthorizing) {
-                    val tabShape = RoundedCornerShape(12.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(tabShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), tabShape)
-                            .padding(3.dp)
-                    ) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            listOf("1-Tap Browser Sign-In", "Personal Token").forEachIndexed { idx, label ->
-                                val isSelected = tabIndex == idx
-                                val itemShape = RoundedCornerShape(10.dp)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(itemShape)
-                                        .background(if (isSelected) Color(0x3358A6FF) else Color.Transparent)
-                                        .border(
-                                            0.75.dp,
-                                            if (isSelected) GlassDesign.liquidGlassBorder(0.60f, 0.25f) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)),
-                                            itemShape
-                                        )
-                                        .springPressClickable { tabIndex = idx }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        listOf("1-Tap Browser Sign-In", "Personal Token").forEachIndexed { idx, label ->
+                            SegmentedButton(
+                                selected = tabIndex == idx,
+                                onClick = { tabIndex = idx },
+                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2),
+                                label = {
                                     Text(
                                         text = label,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                        ),
-                                        color = if (isSelected) Color(0xFF58A6FF) else Color(0xFF8B949E)
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
+                            )
                         }
                     }
                 }
 
                 if (deviceAuthState.isAuthorizing) {
                     // ACTIVE DEVICE FLOW IN PROGRESS
-                    val authBoxShape = RoundedCornerShape(16.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(authBoxShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.08f))
-                            .border(1.dp, GlassDesign.liquidGlassBorder(0.60f, 0.25f), authBoxShape)
-                            .padding(16.dp)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
                                 text = "Your GitHub Authorization Code",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
                             val code = deviceAuthState.userCode ?: "..."
-                            val codePillShape = RoundedCornerShape(12.dp)
-                            Box(
-                                modifier = Modifier
-                                    .clip(codePillShape)
-                                    .background(Color(0x330D1117))
-                                    .border(1.dp, Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF58A6FF))), codePillShape)
-                                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                             ) {
                                 Text(
                                     text = code,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 2.sp,
                                         fontFamily = FontFamily.Monospace
                                     ),
-                                    color = Color(0xFF58A6FF)
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
 
                             Text(
                                 text = if (codeCopied) "Code copied to clipboard! Paste it on GitHub." else "Copy the code and enter it on GitHub.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFC9D1D9)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                val copyBtnShape = RoundedCornerShape(10.dp)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp)
-                                        .clip(copyBtnShape)
-                                        .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.08f))
-                                        .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), copyBtnShape)
-                                        .springPressClickable {
-                                            clipboardManager.setText(AnnotatedString(code))
-                                            codeCopied = true
-                                        },
-                                    contentAlignment = Alignment.Center
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(code))
+                                        codeCopied = true
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFC9D1D9))
-                                        Text("Copy Code", style = MaterialTheme.typography.labelMedium, color = Color(0xFFC9D1D9))
-                                    }
+                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Copy Code", style = MaterialTheme.typography.labelMedium)
                                 }
 
-                                val openBtnShape = RoundedCornerShape(10.dp)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1.2f)
-                                        .height(40.dp)
-                                        .clip(openBtnShape)
-                                        .background(Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF388BFD))))
-                                        .border(1.dp, GlassDesign.liquidGlassBorder(0.70f, 0.35f), openBtnShape)
-                                        .springPressClickable {
-                                            val uri = deviceAuthState.verificationUri ?: "https://github.com/login/device"
-                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-                                            context.startActivity(intent)
-                                        },
-                                    contentAlignment = Alignment.Center
+                                Button(
+                                    onClick = {
+                                        val uri = deviceAuthState.verificationUri ?: "https://github.com/login/device"
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+                                        context.startActivity(intent)
+                                    },
+                                    modifier = Modifier.weight(1.2f),
+                                    shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                                        Text("Open GitHub", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                                    }
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Open GitHub", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                                 }
                             }
 
-                            val checkBtnShape = RoundedCornerShape(10.dp)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(42.dp)
-                                    .clip(checkBtnShape)
-                                    .background(Brush.horizontalGradient(listOf(Color(0xFF238636), Color(0xFF2EA043))))
-                                    .border(1.dp, GlassDesign.liquidGlassBorder(0.70f, 0.35f), checkBtnShape)
-                                    .springPressClickable(enabled = !isSyncing, onClick = onCheckDeviceFlowNow),
-                                contentAlignment = Alignment.Center
+                            FilledTonalButton(
+                                onClick = onCheckDeviceFlowNow,
+                                enabled = !isSyncing,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                                    Text("I've Approved on GitHub (Check Now)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                                }
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("I've Approved on GitHub (Check Now)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                             }
 
                             val activeErr = deviceAuthState.error ?: errorMessage
                             if (!activeErr.isNullOrBlank()) {
-                                val errShape = RoundedCornerShape(10.dp)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(errShape)
-                                        .background(Color(0x22F85149))
-                                        .border(0.75.dp, Color(0x55F85149), errShape)
-                                        .padding(10.dp)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                                 ) {
                                     Row(
+                                        modifier = Modifier.padding(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFFFF7B72), modifier = Modifier.size(18.dp))
-                                        Text(text = activeErr, color = Color(0xFFFF7B72), style = MaterialTheme.typography.bodySmall)
+                                        Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
+                                        Text(text = activeErr, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }
@@ -2526,11 +1919,11 @@ private fun ConnectSyncDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF58A6FF))
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                                     Text(
                                         text = "Waiting for authorization in browser...",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF8B949E)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -2541,18 +1934,11 @@ private fun ConnectSyncDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        val cancelShape = RoundedCornerShape(10.dp)
-                        Box(
-                            modifier = Modifier
-                                .height(38.dp)
-                                .clip(cancelShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), cancelShape)
-                                .springPressClickable(onClick = onCancelDeviceFlow)
-                                .padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.Center
+                        OutlinedButton(
+                            onClick = onCancelDeviceFlow,
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Cancel", style = MaterialTheme.typography.labelMedium, color = Color(0xFFC9D1D9))
+                            Text("Cancel")
                         }
                     }
                 } else if (tabIndex == 0) {
@@ -2560,18 +1946,7 @@ private fun ConnectSyncDialog(
                     Text(
                         text = "Sign in via GitHub in your browser with zero manual token generation. Set your encryption passphrase below to secure your API keys with AES-256-GCM.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF8B949E)
-                    )
-
-                    val textFieldColors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color(0x330D1117),
-                        unfocusedContainerColor = Color(0x220D1117),
-                        focusedBorderColor = Color(0xFF58A6FF),
-                        unfocusedBorderColor = Color(0x3330363D),
-                        focusedTextColor = Color(0xFFF0F6FC),
-                        unfocusedTextColor = Color(0xFFF0F6FC),
-                        focusedLabelColor = Color(0xFF58A6FF),
-                        unfocusedLabelColor = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     // Sync Passphrase Field
@@ -2585,15 +1960,13 @@ private fun ConnectSyncDialog(
                         placeholder = { Text("Secret passphrase for E2EE") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showPassphrase = !showPassphrase }) {
                                 Icon(
                                     imageVector = if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showPassphrase) "Hide" else "Show",
-                                    tint = Color(0xFF8B949E)
+                                    contentDescription = if (showPassphrase) "Hide" else "Show"
                                 )
                             }
                         }
@@ -2610,36 +1983,34 @@ private fun ConnectSyncDialog(
                         placeholder = { Text("Re-enter your secret passphrase") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation()
                     )
 
                     // Expandable Advanced OAuth Configuration
-                    val advShape = RoundedCornerShape(12.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(advShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.06f), advShape)
-                            .springPressClickable { showAdvancedOAuth = !showAdvancedOAuth }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .expressiveClickable { showAdvancedOAuth = !showAdvancedOAuth }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
                                 text = "OAuth App Client ID (Advanced)",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF58A6FF)
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Icon(
                                 imageVector = if (showAdvancedOAuth) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                 contentDescription = null,
-                                tint = Color(0xFF58A6FF),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -2650,7 +2021,7 @@ private fun ConnectSyncDialog(
                             Text(
                                 text = "GitHub Device Flow requires a registered GitHub OAuth App with 'Enable Device Flow' checked. Enter your Client ID below, or create one for free.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
                             OutlinedTextField(
@@ -2660,51 +2031,38 @@ private fun ConnectSyncDialog(
                                 placeholder = { Text(com.koda.dev.core.data.sync.GitHubGistSyncClient.DEFAULT_CLIENT_ID) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
-                                colors = textFieldColors,
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            val regShape = RoundedCornerShape(10.dp)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(38.dp)
-                                    .clip(regShape)
-                                    .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                    .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), regShape)
-                                    .springPressClickable {
-                                        val url = "https://github.com/settings/applications/new"
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                        context.startActivity(intent)
-                                    },
-                                contentAlignment = Alignment.Center
+                            OutlinedButton(
+                                onClick = {
+                                    val url = "https://github.com/settings/applications/new"
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                    context.startActivity(intent)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF58A6FF))
-                                    Text("Register Free OAuth App on GitHub", style = MaterialTheme.typography.labelSmall, color = Color(0xFF58A6FF))
-                                }
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Register Free OAuth App on GitHub", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
 
                     val activeError = localValidation ?: errorMessage
                     if (!activeError.isNullOrBlank()) {
-                        val errShape = RoundedCornerShape(12.dp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(errShape)
-                                .background(Color(0x22F85149))
-                                .border(0.75.dp, Color(0x55F85149), errShape)
-                                .padding(12.dp)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                         ) {
                             Text(
                                 text = activeError,
-                                color = Color(0xFFFF7B72),
-                                style = MaterialTheme.typography.bodySmall
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(12.dp)
                             )
                         }
                     }
@@ -2713,56 +2071,38 @@ private fun ConnectSyncDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val cancelShape = RoundedCornerShape(12.dp)
-                        Box(
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            enabled = !isSyncing,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                                .clip(cancelShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), cancelShape)
-                                .springPressClickable(enabled = !isSyncing) { onDismiss() },
-                            contentAlignment = Alignment.Center
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Cancel", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium), color = Color(0xFFC9D1D9))
+                            Text("Cancel")
                         }
 
-                        val submitShape = RoundedCornerShape(12.dp)
-                        Box(
+                        Button(
+                            onClick = {
+                                if (passphrase.length < 6) {
+                                    localValidation = "Passphrase must be at least 6 characters"
+                                    return@Button
+                                }
+                                if (passphrase != confirmPassphrase) {
+                                    localValidation = "Passphrases do not match"
+                                    return@Button
+                                }
+                                onStartDeviceFlow(passphrase, customClientId.trim().ifBlank { null })
+                            },
+                            enabled = !isSyncing,
                             modifier = Modifier
                                 .weight(1.5f)
-                                .height(44.dp)
-                                .clip(submitShape)
-                                .background(
-                                    if (!isSyncing) Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF388BFD)))
-                                    else Brush.horizontalGradient(listOf(Color(0x3321262D), Color(0x3321262D)))
-                                )
-                                .border(
-                                    1.dp,
-                                    if (!isSyncing) GlassDesign.liquidGlassBorder(0.70f, 0.35f)
-                                    else Brush.verticalGradient(listOf(Color(0x2230363D), Color(0x1130363D))),
-                                    submitShape
-                                )
-                                .springPressClickable(enabled = !isSyncing) {
-                                    if (passphrase.length < 6) {
-                                        localValidation = "Passphrase must be at least 6 characters"
-                                        return@springPressClickable
-                                    }
-                                    if (passphrase != confirmPassphrase) {
-                                        localValidation = "Passphrases do not match"
-                                        return@springPressClickable
-                                    }
-                                    onStartDeviceFlow(passphrase, customClientId.trim().ifBlank { null })
-                                },
-                            contentAlignment = Alignment.Center
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                                Text("Sign in with GitHub", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                            }
+                            Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sign in with GitHub", fontWeight = FontWeight.Bold)
                         }
                     }
                 } else {
@@ -2770,43 +2110,22 @@ private fun ConnectSyncDialog(
                     Text(
                         text = "Instant 10-second setup with 100% reliability! Paste an existing GitHub Personal Access Token (PAT) with 'gist' scope.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    val patShape = RoundedCornerShape(10.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp)
-                            .clip(patShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f), patShape)
-                            .springPressClickable {
-                                val url = "https://github.com/settings/tokens/new?scopes=gist&description=KodaDev%20Sync"
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                context.startActivity(intent)
-                            },
-                        contentAlignment = Alignment.Center
+                    OutlinedButton(
+                        onClick = {
+                            val url = "https://github.com/settings/tokens/new?scopes=gist&description=KodaDev%20Sync"
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF58A6FF))
-                            Text("Create Token on GitHub (gist scope)", style = MaterialTheme.typography.labelSmall, color = Color(0xFF58A6FF))
-                        }
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Create Token on GitHub (gist scope)", style = MaterialTheme.typography.labelSmall)
                     }
-
-                    val textFieldColors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color(0x330D1117),
-                        unfocusedContainerColor = Color(0x220D1117),
-                        focusedBorderColor = Color(0xFF58A6FF),
-                        unfocusedBorderColor = Color(0x3330363D),
-                        focusedTextColor = Color(0xFFF0F6FC),
-                        unfocusedTextColor = Color(0xFFF0F6FC),
-                        focusedLabelColor = Color(0xFF58A6FF),
-                        unfocusedLabelColor = Color(0xFF8B949E)
-                    )
 
                     OutlinedTextField(
                         value = manualToken,
@@ -2818,15 +2137,13 @@ private fun ConnectSyncDialog(
                         placeholder = { Text("ghp_xxxxxxxxxxxx") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showManualToken) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showManualToken = !showManualToken }) {
                                 Icon(
                                     imageVector = if (showManualToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showManualToken) "Hide" else "Show",
-                                    tint = Color(0xFF8B949E)
+                                    contentDescription = if (showManualToken) "Hide" else "Show"
                                 )
                             }
                         }
@@ -2842,15 +2159,13 @@ private fun ConnectSyncDialog(
                         placeholder = { Text("Secret passphrase for E2EE") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showPassphrase = !showPassphrase }) {
                                 Icon(
                                     imageVector = if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showPassphrase) "Hide" else "Show",
-                                    tint = Color(0xFF8B949E)
+                                    contentDescription = if (showPassphrase) "Hide" else "Show"
                                 )
                             }
                         }
@@ -2858,19 +2173,17 @@ private fun ConnectSyncDialog(
 
                     val activeError = localValidation ?: errorMessage
                     if (!activeError.isNullOrBlank()) {
-                        val errShape = RoundedCornerShape(12.dp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(errShape)
-                                .background(Color(0x22F85149))
-                                .border(0.75.dp, Color(0x55F85149), errShape)
-                                .padding(12.dp)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                         ) {
                             Text(
                                 text = activeError,
-                                color = Color(0xFFFF7B72),
-                                style = MaterialTheme.typography.bodySmall
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(12.dp)
                             )
                         }
                     }
@@ -2879,50 +2192,36 @@ private fun ConnectSyncDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val cancelShape = RoundedCornerShape(12.dp)
-                        Box(
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            enabled = !isSyncing,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                                .clip(cancelShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), cancelShape)
-                                .springPressClickable(enabled = !isSyncing) { onDismiss() },
-                            contentAlignment = Alignment.Center
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Cancel", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium), color = Color(0xFFC9D1D9))
+                            Text("Cancel")
                         }
 
-                        val connectShape = RoundedCornerShape(12.dp)
-                        Box(
+                        Button(
+                            onClick = {
+                                if (manualToken.isBlank()) {
+                                    localValidation = "Token cannot be empty"
+                                    return@Button
+                                }
+                                if (passphrase.length < 6) {
+                                    localValidation = "Passphrase must be at least 6 characters"
+                                    return@Button
+                                }
+                                onManualConnect(manualToken, passphrase)
+                            },
+                            enabled = !isSyncing,
                             modifier = Modifier
                                 .weight(1.5f)
-                                .height(44.dp)
-                                .clip(connectShape)
-                                .background(
-                                    if (!isSyncing) Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF388BFD)))
-                                    else Brush.horizontalGradient(listOf(Color(0x3321262D), Color(0x3321262D)))
-                                )
-                                .border(
-                                    1.dp,
-                                    if (!isSyncing) GlassDesign.liquidGlassBorder(0.70f, 0.35f)
-                                    else Brush.verticalGradient(listOf(Color(0x2230363D), Color(0x1130363D))),
-                                    connectShape
-                                )
-                                .springPressClickable(enabled = !isSyncing) {
-                                    if (manualToken.isBlank()) {
-                                        localValidation = "Token cannot be empty"
-                                        return@springPressClickable
-                                    }
-                                    if (passphrase.length < 6) {
-                                        localValidation = "Passphrase must be at least 6 characters"
-                                        return@springPressClickable
-                                    }
-                                    onManualConnect(manualToken, passphrase)
-                                },
-                            contentAlignment = Alignment.Center
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Connect & Sync", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                            Text("Connect & Sync", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -2940,47 +2239,27 @@ private fun PassphrasePromptDialog(
 ) {
     var passphrase by remember { mutableStateOf("") }
     var showPassphrase by remember { mutableStateOf(false) }
-    val dialogShape = RoundedCornerShape(26.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.70f,
-                        dispersionAlpha = 0.35f
-                    ),
-                    shape = dialogShape
-                )
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Header with Frosted Avatar Disc & Close Button
+                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2990,52 +2269,43 @@ private fun PassphrasePromptDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        val discShape = CircleShape
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(discShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.15f), discShape),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(42.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = if (action == SyncAction.SYNC) Icons.Default.CloudSync else Icons.Default.LockReset,
-                                contentDescription = null,
-                                tint = Color(0xFF58A6FF),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (action == SyncAction.SYNC) Icons.Default.CloudSync else Icons.Default.LockReset,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = if (action == SyncAction.SYNC) "Encrypt & Sync Vault" else "Decrypt & Restore Vault",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Zero-Knowledge AES-256-GCM",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Circular Close Button
-                    val closeShape = CircleShape
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(closeShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.08f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), closeShape)
-                            .springPressClickable(enabled = !isSyncing) { onDismiss() },
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        enabled = !isSyncing,
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = Color(0xFF8B949E),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -3047,7 +2317,7 @@ private fun PassphrasePromptDialog(
                     else
                         "Enter your sync passphrase to decrypt your providers from GitHub.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFC9D1D9)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 OutlinedTextField(
@@ -3056,24 +2326,13 @@ private fun PassphrasePromptDialog(
                     label = { Text("Passphrase") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color(0x330D1117),
-                        unfocusedContainerColor = Color(0x220D1117),
-                        focusedBorderColor = Color(0xFF58A6FF),
-                        unfocusedBorderColor = Color(0x3330363D),
-                        focusedTextColor = Color(0xFFF0F6FC),
-                        unfocusedTextColor = Color(0xFFF0F6FC),
-                        focusedLabelColor = Color(0xFF58A6FF),
-                        unfocusedLabelColor = Color(0xFF8B949E)
-                    ),
                     modifier = Modifier.fillMaxWidth(),
                     visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showPassphrase = !showPassphrase }) {
                             Icon(
                                 imageVector = if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (showPassphrase) "Hide" else "Show",
-                                tint = Color(0xFF8B949E)
+                                contentDescription = if (showPassphrase) "Hide" else "Show"
                             )
                         }
                     }
@@ -3083,53 +2342,32 @@ private fun PassphrasePromptDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val cancelShape = RoundedCornerShape(12.dp)
-                    Box(
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !isSyncing,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(cancelShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), cancelShape)
-                            .springPressClickable(enabled = !isSyncing) { onDismiss() },
-                        contentAlignment = Alignment.Center
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(
-                            text = "Cancel",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFFC9D1D9)
-                        )
+                        Text("Cancel")
                     }
 
-                    val submitShape = RoundedCornerShape(12.dp)
                     val canSubmit = passphrase.isNotBlank() && !isSyncing
-                    Box(
+                    Button(
+                        onClick = { onSubmit(passphrase) },
+                        enabled = canSubmit,
                         modifier = Modifier
                             .weight(1.3f)
-                            .height(44.dp)
-                            .clip(submitShape)
-                            .background(
-                                if (canSubmit) {
-                                    Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF388BFD)))
-                                } else {
-                                    Brush.horizontalGradient(listOf(Color(0x3321262D), Color(0x3321262D)))
-                                }
-                            )
-                            .border(
-                                1.dp,
-                                if (canSubmit) GlassDesign.liquidGlassBorder(0.70f, 0.35f) else Brush.verticalGradient(listOf(Color(0x2230363D), Color(0x1130363D))),
-                                submitShape
-                            )
-                            .springPressClickable(enabled = canSubmit) { onSubmit(passphrase) },
-                        contentAlignment = Alignment.Center
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         if (isSyncing) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                         } else {
                             Text(
                                 text = if (action == SyncAction.SYNC) "Sync Vault" else "Restore Vault",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (canSubmit) Color.White else Color(0xFF484F58)
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -3153,40 +2391,20 @@ private fun BackupDialog(
     var showPassphrase by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
-    val dialogShape = RoundedCornerShape(26.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.70f,
-                        dispersionAlpha = 0.35f
-                    ),
-                    shape = dialogShape
-                )
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3194,7 +2412,7 @@ private fun BackupDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header with Frosted Avatar Disc & Close Button
+                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3204,114 +2422,65 @@ private fun BackupDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        val discShape = CircleShape
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(discShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.15f), discShape),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(42.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = Color(0xFF58A6FF),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = "Encrypted Vault Backup",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Zero-Knowledge Local Export / Import",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Circular Close Button
-                    val closeShape = CircleShape
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(closeShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.08f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f), closeShape)
-                            .springPressClickable { onDismiss() },
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = Color(0xFF8B949E),
                             modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
-                // Micro-glass Segmented Tabs: Export / Import
-                val tabShape = RoundedCornerShape(12.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(tabShape)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                        .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), tabShape)
-                        .padding(3.dp)
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        listOf("Export", "Import").forEachIndexed { idx, label ->
-                            val isSelected = tabIndex == idx
-                            val itemShape = RoundedCornerShape(10.dp)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(itemShape)
-                                    .background(if (isSelected) Color(0x3358A6FF) else Color.Transparent)
-                                    .border(
-                                        0.75.dp,
-                                        if (isSelected) GlassDesign.liquidGlassBorder(0.60f, 0.25f) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)),
-                                        itemShape
-                                    )
-                                    .springPressClickable { tabIndex = idx }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                    ),
-                                    color = if (isSelected) Color(0xFF58A6FF) else Color(0xFF8B949E)
-                                )
-                            }
-                        }
+                // Segmented Tabs: Export / Import
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    listOf("Export", "Import").forEachIndexed { idx, label ->
+                        SegmentedButton(
+                            selected = tabIndex == idx,
+                            onClick = { tabIndex = idx },
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2),
+                            label = { Text(label) }
+                        )
                     }
                 }
-
-                val textFieldColors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color(0x330D1117),
-                    unfocusedContainerColor = Color(0x220D1117),
-                    focusedBorderColor = Color(0xFF58A6FF),
-                    unfocusedBorderColor = Color(0x3330363D),
-                    focusedTextColor = Color(0xFFF0F6FC),
-                    unfocusedTextColor = Color(0xFFF0F6FC),
-                    focusedLabelColor = Color(0xFF58A6FF),
-                    unfocusedLabelColor = Color(0xFF8B949E)
-                )
 
                 if (tabIndex == 0) {
                     // EXPORT TAB
                     Text(
                         text = "Generate a zero-knowledge encrypted backup payload. You can transfer this text to another device offline.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     OutlinedTextField(
@@ -3320,47 +2489,30 @@ private fun BackupDialog(
                         label = { Text("Encryption Passphrase (min 6 chars)") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showPassphrase = !showPassphrase }) {
                                 Icon(
                                     imageVector = if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null,
-                                    tint = Color(0xFF8B949E)
+                                    contentDescription = null
                                 )
                             }
                         }
                     )
 
                     val canExport = passphrase.length >= 6
-                    val exportBtnShape = RoundedCornerShape(12.dp)
-                    Box(
+                    Button(
+                        onClick = { onExport(passphrase) },
+                        enabled = canExport,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(exportBtnShape)
-                            .background(
-                                if (canExport) Brush.horizontalGradient(listOf(Color(0xFF1F6FEB), Color(0xFF388BFD)))
-                                else Brush.horizontalGradient(listOf(Color(0x3321262D), Color(0x3321262D)))
-                            )
-                            .border(
-                                1.dp,
-                                if (canExport) GlassDesign.liquidGlassBorder(0.70f, 0.35f)
-                                else Brush.verticalGradient(listOf(Color(0x2230363D), Color(0x1130363D))),
-                                exportBtnShape
-                            )
-                            .springPressClickable(enabled = canExport) { onExport(passphrase) },
-                        contentAlignment = Alignment.Center
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (canExport) Color.White else Color(0xFF484F58))
-                            Text("Generate Encrypted Payload", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = if (canExport) Color.White else Color(0xFF484F58))
-                        }
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Generate Encrypted Payload", fontWeight = FontWeight.Bold)
                     }
 
                     if (!exportJsonText.isNullOrBlank()) {
@@ -3370,33 +2522,24 @@ private fun BackupDialog(
                             readOnly = true,
                             label = { Text("Encrypted Payload JSON") },
                             shape = RoundedCornerShape(14.dp),
-                            colors = textFieldColors,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(120.dp)
                         )
 
-                        val copyBtnShape = RoundedCornerShape(12.dp)
-                        Box(
+                        FilledTonalButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(exportJsonText))
+                                copied = true
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp)
-                                .clip(copyBtnShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                                .border(1.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), copyBtnShape)
-                                .springPressClickable {
-                                    clipboardManager.setText(AnnotatedString(exportJsonText))
-                                    copied = true
-                                },
-                            contentAlignment = Alignment.Center
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF58A6FF))
-                                Text(if (copied) "Copied to Clipboard!" else "Copy Encrypted Payload", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFF58A6FF))
-                            }
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (copied) "Copied to Clipboard!" else "Copy Encrypted Payload", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 } else {
@@ -3404,7 +2547,7 @@ private fun BackupDialog(
                     Text(
                         text = "Paste an encrypted backup payload from another device and provide the passphrase used to encrypt it.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     OutlinedTextField(
@@ -3413,7 +2556,6 @@ private fun BackupDialog(
                         label = { Text("Encrypted Payload JSON") },
                         placeholder = { Text("Paste payload JSON here") },
                         shape = RoundedCornerShape(14.dp),
-                        colors = textFieldColors,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(120.dp)
@@ -3425,64 +2567,49 @@ private fun BackupDialog(
                         label = { Text("Decryption Passphrase") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showPassphrase = !showPassphrase }) {
                                 Icon(
                                     imageVector = if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null,
-                                    tint = Color(0xFF8B949E)
+                                    contentDescription = null
                                 )
                             }
                         }
                     )
 
                     val canImport = importJson.isNotBlank() && passphrase.isNotBlank()
-                    val importBtnShape = RoundedCornerShape(12.dp)
-                    Box(
+                    Button(
+                        onClick = { onImport(importJson, passphrase) },
+                        enabled = canImport,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(importBtnShape)
-                            .background(
-                                if (canImport) Brush.horizontalGradient(listOf(Color(0xFF238636), Color(0xFF2EA043)))
-                                else Brush.horizontalGradient(listOf(Color(0x3321262D), Color(0x3321262D)))
-                            )
-                            .border(
-                                1.dp,
-                                if (canImport) GlassDesign.liquidGlassBorder(0.70f, 0.35f)
-                                else Brush.verticalGradient(listOf(Color(0x2230363D), Color(0x1130363D))),
-                                importBtnShape
-                            )
-                            .springPressClickable(enabled = canImport) { onImport(importJson, passphrase) },
-                        contentAlignment = Alignment.Center
+                            .height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiary
+                        )
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (canImport) Color.White else Color(0xFF484F58))
-                            Text("Decrypt & Restore Providers", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = if (canImport) Color.White else Color(0xFF484F58))
-                        }
+                        Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Decrypt & Restore Providers", fontWeight = FontWeight.Bold)
                     }
                 }
 
                 if (!errorMessage.isNullOrBlank()) {
-                    val errShape = RoundedCornerShape(12.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(errShape)
-                            .background(Color(0x22F85149))
-                            .border(0.75.dp, Color(0x55F85149), errShape)
-                            .padding(12.dp)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                     ) {
                         Text(
                             text = errorMessage,
-                            color = Color(0xFFFF7B72),
-                            style = MaterialTheme.typography.bodySmall
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
@@ -3491,18 +2618,11 @@ private fun BackupDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    val closeBtnShape = RoundedCornerShape(12.dp)
-                    Box(
-                        modifier = Modifier
-                            .height(40.dp)
-                            .clip(closeBtnShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.14f, bottomAlpha = 0.05f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), closeBtnShape)
-                            .springPressClickable { onDismiss() }
-                            .padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.Center
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Close", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium), color = Color(0xFFC9D1D9))
+                        Text("Close")
                     }
                 }
             }

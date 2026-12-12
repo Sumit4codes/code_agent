@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.koda.dev.app.core.files"
     compileSdk = 37
+    compileSdkMinor = 2
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

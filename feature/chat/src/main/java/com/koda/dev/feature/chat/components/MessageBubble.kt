@@ -44,9 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -61,7 +58,8 @@ import com.koda.dev.core.model.Message
 import com.koda.dev.core.model.MessageRole
 import com.koda.dev.core.model.PendingChange
 import com.koda.dev.core.ui.components.MarkdownText
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -101,12 +99,12 @@ fun MessageItem(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF21262D)
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     Text(
                         text = message.content,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8B949E),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -158,43 +156,25 @@ fun UserMessageBubble(
             bottomStart = 20.dp,
             bottomEnd = 6.dp
         )
-        val bubbleBackground = if (isSteering) {
-            Brush.linearGradient(
-                listOf(
-                    Color(0xFF1F6FEB).copy(alpha = 0.40f),
-                    Color(0xFF0F172A).copy(alpha = 0.85f)
-                )
-            )
-        } else {
-            GlassDesign.microGlassBackground(topAlpha = 0.18f, bottomAlpha = 0.08f)
-        }
-        val bubbleBorder = if (isSteering) {
-            GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.75f, dispersionAlpha = 0.35f)
-        } else {
-            GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f)
-        }
 
-        Box(
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .shadow(
-                    elevation = 8.dp,
-                    shape = bubbleShape,
-                    ambientColor = Color(0x30000000),
-                    spotColor = Color(0x600F172A)
-                )
-                .clip(bubbleShape)
-                .background(bubbleBackground)
-                .border(1.dp, bubbleBorder, bubbleShape)
+        Surface(
+            modifier = Modifier.widthIn(max = 560.dp),
+            shape = bubbleShape,
+            color = if (isSteering) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            tonalElevation = if (isSteering) 4.dp else 2.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isSteering) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                }
+            )
         ) {
-            // Internal top highlight sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(18.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 if (isSteering) {
                     Row(
@@ -206,7 +186,7 @@ fun UserMessageBubble(
                             imageVector = Icons.Default.Navigation,
                             contentDescription = null,
                             modifier = Modifier.size(13.dp),
-                            tint = Color(0xFF58A6FF)
+                            tint = MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = "Mid-Run Steering",
@@ -214,7 +194,7 @@ fun UserMessageBubble(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
                             ),
-                            color = Color(0xFF58A6FF)
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -239,7 +219,11 @@ fun UserMessageBubble(
                             fontSize = 14.5.sp,
                             lineHeight = 21.sp
                         ),
-                        color = Color(0xFFF0F6FC)
+                        color = if (isSteering) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
                     )
                 }
             }
@@ -261,48 +245,50 @@ private fun SentAttachmentChip(attachment: ChatAttachment) {
     }
 
     val shape = RoundedCornerShape(10.dp)
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(Color(0x280D1117))
-            .border(0.75.dp, Color(0x36FFFFFF), shape)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
-        if (thumbBitmap != null) {
-            Image(
-                bitmap = thumbBitmap!!.asImageBitmap(),
-                contentDescription = attachment.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(6.dp))
-            )
-        } else {
-            Icon(
-                imageVector = if (attachment.type == AttachmentType.IMAGE) Icons.Default.Image else Icons.Default.Description,
-                contentDescription = null,
-                tint = if (attachment.type == AttachmentType.IMAGE) Color(0xFFD2A8FF) else Color(0xFF56D364),
-                modifier = Modifier.size(15.dp)
-            )
-        }
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (thumbBitmap != null) {
+                Image(
+                    bitmap = thumbBitmap!!.asImageBitmap(),
+                    contentDescription = attachment.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                )
+            } else {
+                Icon(
+                    imageVector = if (attachment.type == AttachmentType.IMAGE) Icons.Default.Image else Icons.Default.Description,
+                    contentDescription = null,
+                    tint = if (attachment.type == AttachmentType.IMAGE) MaterialTheme.colorScheme.secondary else LocalKodaSemanticColors.current.diffAdded,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
 
-        Column(modifier = Modifier.widthIn(max = 160.dp)) {
-            Text(
-                text = attachment.name,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFFF0F6FC),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = formatAttachmentBytes(attachment.sizeBytes),
-                fontSize = 9.5.sp,
-                color = Color(0xFF8B949E),
-                maxLines = 1
-            )
+            Column(modifier = Modifier.widthIn(max = 160.dp)) {
+                Text(
+                    text = attachment.name,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = formatAttachmentBytes(attachment.sizeBytes),
+                    fontSize = 9.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -392,30 +378,35 @@ fun AssistantMessageBubble(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.5.sp
                     ),
-                    color = Color(0xFF8B949E)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.width(12.dp))
             }
 
+            val semanticColors = LocalKodaSemanticColors.current
             // Copy action button
-            Box(
+            Surface(
                 modifier = Modifier
                     .size(28.dp)
-                    .clip(CircleShape)
-                    .background(GlassDesign.microGlassBackground(topAlpha = if (copied) 0.22f else 0.12f, bottomAlpha = 0.04f))
-                    .border(0.5.dp, GlassDesign.microGlassBorder(topAlpha = if (copied) 0.50f else 0.25f, bottomAlpha = 0.08f), CircleShape)
-                    .springPressClickable {
+                    .expressiveClickable {
                         clipboardManager.setText(AnnotatedString(message.content))
                         copied = true
                     },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (copied) Icons.Default.Done else Icons.Default.ContentCopy,
-                    contentDescription = "Copy message",
-                    modifier = Modifier.size(14.dp),
-                    tint = if (copied) Color(0xFF3FB950) else Color(0xFF8B949E)
+                shape = CircleShape,
+                color = if (copied) semanticColors.diffAddedBackground else MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    1.dp,
+                    if (copied) semanticColors.diffAdded.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                 )
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (copied) Icons.Default.Done else Icons.Default.ContentCopy,
+                        contentDescription = "Copy message",
+                        modifier = Modifier.size(14.dp),
+                        tint = if (copied) semanticColors.diffAdded else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

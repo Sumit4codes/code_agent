@@ -1,14 +1,11 @@
 package com.koda.dev.feature.terminal
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
@@ -29,36 +25,27 @@ import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
 
 internal val TerminalBg = Color(0xFF0D1117)
 internal val TerminalPrompt = Color(0xFF39D353)
@@ -73,43 +60,25 @@ internal fun TerminalFontSizeDialog(
     onFontSizeChange: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val dialogShape = RoundedCornerShape(24.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.35f),
-                    shape = dialogShape
-                )
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header with Frosted FormatSize disc + title + close button
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -119,50 +88,46 @@ internal fun TerminalFontSizeDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.12f), CircleShape),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.FormatSize,
-                                contentDescription = null,
-                                tint = Color(0xFF58A6FF),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.FormatSize,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Column {
                             Text(
                                 text = "Terminal Text Size",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Current: $currentFontSizeSp sp",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF58A6FF)
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
 
-                    // Close Button
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), CircleShape)
-                            .springPressClickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(34.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close dialog",
-                            tint = Color(0xFFC9D1D9),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -174,19 +139,14 @@ internal fun TerminalFontSizeDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), CircleShape)
-                            .then(if (currentFontSizeSp > 9) Modifier.springPressClickable { onFontSizeChange(currentFontSizeSp - 1) } else Modifier),
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = { if (currentFontSizeSp > 9) onFontSizeChange(currentFontSizeSp - 1) },
+                        enabled = currentFontSizeSp > 9,
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             Icons.Default.Remove,
                             contentDescription = "Decrease",
-                            tint = if (currentFontSizeSp > 9) Color(0xFFF0F6FC) else Color(0xFF484F58),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -199,25 +159,20 @@ internal fun TerminalFontSizeDialog(
                         modifier = Modifier.weight(1f)
                     )
 
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), CircleShape)
-                            .then(if (currentFontSizeSp < 28) Modifier.springPressClickable { onFontSizeChange(currentFontSizeSp + 1) } else Modifier),
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = { if (currentFontSizeSp < 28) onFontSizeChange(currentFontSizeSp + 1) },
+                        enabled = currentFontSizeSp < 28,
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             Icons.Default.Add,
                             contentDescription = "Increase",
-                            tint = if (currentFontSizeSp < 28) Color(0xFFF0F6FC) else Color(0xFF484F58),
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                // Quick Presets with frosted micro-glass chips
+                // Quick Presets
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -231,78 +186,52 @@ internal fun TerminalFontSizeDialog(
                         18 to "Large",
                         22 to "Huge"
                     ).forEach { (size, label) ->
-                        val isChosen = currentFontSizeSp == size
-                        val chipShape = RoundedCornerShape(8.dp)
-                        Box(
-                            modifier = Modifier
-                                .clip(chipShape)
-                                .then(
-                                    if (isChosen) {
-                                        Modifier
-                                            .background(Color(0xFF1F6FEB).copy(alpha = 0.30f))
-                                            .border(1.dp, Brush.verticalGradient(listOf(Color(0xFF58A6FF).copy(alpha = 0.75f), Color(0xFF1F6FEB).copy(alpha = 0.35f))), chipShape)
-                                    } else {
-                                        Modifier
-                                            .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f))
-                                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.25f, bottomAlpha = 0.06f), chipShape)
-                                    }
+                        FilterChip(
+                            selected = currentFontSizeSp == size,
+                            onClick = { onFontSizeChange(size) },
+                            label = {
+                                Text(
+                                    text = "$size sp ($label)",
+                                    style = MaterialTheme.typography.labelSmall
                                 )
-                                .springPressClickable { onFontSizeChange(size) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "$size sp ($label)",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (isChosen) FontWeight.SemiBold else FontWeight.Normal),
-                                color = if (isChosen) Color(0xFFF0F6FC) else Color(0xFFC9D1D9)
-                            )
-                        }
+                            }
+                        )
                     }
                 }
 
-                // Live Preview Box (frosted dark container with code font)
-                val previewShape = RoundedCornerShape(12.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(previewShape)
-                        .background(Color(0xFF0D1117).copy(alpha = 0.85f))
-                        .border(1.dp, Color(0xFF30363D), previewShape)
-                        .padding(12.dp)
+                // Live Preview Box
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 ) {
-                    Column {
+                    Column(modifier = Modifier.padding(12.dp)) {
                         Text(
                             text = "$ ls -la",
-                            color = Color(0xFF39D353),
+                            color = TerminalPrompt,
                             fontFamily = FontFamily.Monospace,
                             fontSize = currentFontSizeSp.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
                             text = "total 24\n-rw-r--r-- 1 user 1024 main.py",
-                            color = Color(0xFFC9D1D9),
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontFamily = FontFamily.Monospace,
                             fontSize = currentFontSizeSp.sp
                         )
                     }
                 }
 
-                // Footer Done button
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    val doneBtnShape = RoundedCornerShape(12.dp)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(doneBtnShape)
-                            .background(Brush.horizontalGradient(listOf(Color(0xFF1F6FEB).copy(alpha = 0.65f), Color(0xFF238636).copy(alpha = 0.50f))))
-                            .border(0.75.dp, GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.80f, dispersionAlpha = 0.35f), doneBtnShape)
-                        .springPressClickable(onClick = onDismiss)
-                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Done", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFFF0F6FC))
+                        Text("Done")
                     }
                 }
             }
@@ -311,48 +240,43 @@ internal fun TerminalFontSizeDialog(
 }
 
 @Composable
-private fun GlassKeycap(
+private fun AccessoryKeycap(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    backgroundColor: Color? = null,
-    borderBrush: Brush? = null,
-    shape: RoundedCornerShape = RoundedCornerShape(9.dp),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    shape: RoundedCornerShape = RoundedCornerShape(10.dp),
     content: @Composable () -> Unit
 ) {
-    Box(
+    Surface(
         modifier = modifier
             .height(32.dp)
             .clip(shape)
-            .then(
-                if (backgroundColor != null) Modifier.background(backgroundColor)
-                else Modifier.background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.05f))
-            )
-            .border(
-                width = 0.75.dp,
-                brush = borderBrush ?: GlassDesign.microGlassBorder(topAlpha = 0.28f, bottomAlpha = 0.08f),
-                shape = shape
-            )
-            .springPressClickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+            .expressiveClickable(onClick = onClick),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(0.75.dp, borderColor)
     ) {
-        content()
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
     }
 }
 
 @Composable
-private fun GlassTextKey(
+private fun AccessoryTextKey(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    backgroundColor: Color? = null,
-    borderBrush: Brush? = null,
-    textColor: Color = AccessoryKeyContent,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
     isBold: Boolean = true
 ) {
-    GlassKeycap(
+    AccessoryKeycap(
         onClick = onClick,
-        backgroundColor = backgroundColor,
-        borderBrush = borderBrush,
+        containerColor = containerColor,
+        borderColor = borderColor,
         modifier = modifier
     ) {
         Text(
@@ -367,14 +291,14 @@ private fun GlassTextKey(
 }
 
 @Composable
-private fun GlassIconKey(
+private fun AccessoryIconKey(
     imageVector: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    iconTint: Color = AccessoryKeyContent
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
-    GlassKeycap(
+    AccessoryKeycap(
         onClick = onClick,
         modifier = modifier.size(32.dp)
     ) {
@@ -408,75 +332,66 @@ internal fun AccessoryKeyboardBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // ESC key (crucial for Vim mode switching - accent blue glass)
-        GlassTextKey(
+        AccessoryTextKey(
             text = "ESC",
             onClick = { onKeyPress("ESC") },
-            backgroundColor = Color(0xFF1F6FEB).copy(alpha = 0.40f),
-            borderBrush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.75f, dispersionAlpha = 0.35f),
-            textColor = Color.White
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+            textColor = MaterialTheme.colorScheme.onPrimaryContainer
         )
 
-        // TAB key (autocompletion)
-        GlassTextKey(
+        AccessoryTextKey(
             text = "TAB",
             onClick = { onKeyPress("TAB") },
-            textColor = Color(0xFFF0F6FC)
+            textColor = MaterialTheme.colorScheme.onSurface
         )
 
-        // CTRL toggle modifier (glows green when active)
-        GlassTextKey(
+        AccessoryTextKey(
             text = "CTRL",
             onClick = { onKeyPress("CTRL") },
-            backgroundColor = if (isControlActive) TerminalPrompt.copy(alpha = 0.35f) else null,
-            borderBrush = if (isControlActive) GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.80f, dispersionAlpha = 0.40f) else null,
-            textColor = if (isControlActive) Color(0xFF7EE787) else Color(0xFFF0F6FC)
+            containerColor = if (isControlActive) TerminalPrompt.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+            borderColor = if (isControlActive) TerminalPrompt.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            textColor = if (isControlActive) TerminalPrompt else MaterialTheme.colorScheme.onSurface
         )
 
-        // CTRL-C interrupt key (accent red glass)
-        GlassTextKey(
+        AccessoryTextKey(
             text = "CTRL-C",
             onClick = { onKeyPress("CTRL-C") },
-            backgroundColor = Color(0xFFDA3633).copy(alpha = 0.35f),
-            borderBrush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.75f, dispersionAlpha = 0.35f),
-            textColor = Color(0xFFFF7B72)
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.55f),
+            textColor = MaterialTheme.colorScheme.onErrorContainer
         )
 
-        // Arrow Left
-        GlassIconKey(
+        AccessoryIconKey(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
             contentDescription = "Left Arrow",
             onClick = { onKeyPress("LEFT") }
         )
 
-        // Arrow Up
-        GlassIconKey(
+        AccessoryIconKey(
             imageVector = Icons.Default.KeyboardArrowUp,
             contentDescription = "Up Arrow",
             onClick = { onKeyPress("UP") }
         )
 
-        // Arrow Down
-        GlassIconKey(
+        AccessoryIconKey(
             imageVector = Icons.Default.KeyboardArrowDown,
             contentDescription = "Down Arrow",
             onClick = { onKeyPress("DOWN") }
         )
 
-        // Arrow Right
-        GlassIconKey(
+        AccessoryIconKey(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = "Right Arrow",
             onClick = { onKeyPress("RIGHT") }
         )
 
-        // Quick keys & tokens
         quickTokens.forEach { token ->
-            GlassTextKey(
+            AccessoryTextKey(
                 text = token,
                 onClick = { onKeyPress(token) },
                 isBold = false,
-                textColor = Color(0xFFC9D1D9)
+                textColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

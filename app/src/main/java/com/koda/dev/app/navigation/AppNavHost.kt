@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,16 +38,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,13 +59,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.koda.dev.core.ui.glass.BackdropState
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.LocalFloatingNavBarClearance
-import com.koda.dev.core.ui.glass.captureBackdrop
-import com.koda.dev.core.ui.glass.liquidGlassBackdrop
-import com.koda.dev.core.ui.glass.rememberBackdropState
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.BackdropState
+import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
+import com.koda.dev.core.ui.material.MaterialFrostedSurface
+import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.material.rememberBackdropState
 import com.koda.dev.feature.chat.ChatScreen
 import com.koda.dev.feature.chat.ChatViewModel
 import com.koda.dev.feature.editor.DiffReviewScreen
@@ -133,7 +131,7 @@ fun AppNavHost(
         selectedTabIndex = TopLevelTab.PROJECTS.ordinal
     }
 
-    // Hardware backdrop capture state for floating liquid glass navigation bar
+    // Backdrop capture state for Material 3 frosted floating navigation bar
     val navBackdropState = rememberBackdropState()
     val bottomNavClearance = if (isTopLevelRoute && !isKeyboardOpen) 82.dp else 0.dp
 
@@ -141,10 +139,9 @@ fun AppNavHost(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0B0E14))
+                .background(MaterialTheme.colorScheme.background)
         ) {
-            // Main Screen NavHost with backdrop capture for real-time glass refraction
-            // and fluid physical page & screen transitions
+            // Main Screen NavHost with backdrop capture for Material 3 frosted chrome
             NavHost(
             navController = navController,
             startDestination = Routes.PROJECTS,
@@ -329,14 +326,14 @@ fun AppNavHost(
             }
         }
 
-        // Floating Liquid Glass Bottom Navigation Bar
+        // Floating Material 3 Frosted Bottom Navigation Bar
         AnimatedVisibility(
             visible = isTopLevelRoute && !isKeyboardOpen,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            FloatingLiquidGlassNavBar(
+            FloatingMaterialNavBar(
                 tabTransition = tabTransition,
                 backdropState = navBackdropState,
                 onSelectTab = { index ->
@@ -457,65 +454,49 @@ private fun TopLevelTabContainer(
 }
 
 /**
- * Floating Liquid Glass Navigation Bar with 26dp curved corners,
- * real-time physical backdrop blur, AGSL lens refraction, and a spring-animated sliding pill
- * synchronized with [tabTransition].
+ * Floating Material 3 Expressive Navigation Bar with frosted tonal surface and
+ * spring-animated sliding indicator pill synchronized with [tabTransition].
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FloatingLiquidGlassNavBar(
+private fun FloatingMaterialNavBar(
     tabTransition: Transition<Int>,
     backdropState: BackdropState?,
     onSelectTab: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val navBarShape = RoundedCornerShape(26.dp)
+    val navBarShape = RoundedCornerShape(28.dp)
     val navItems = TopLevelTab.entries
     val density = LocalDensity.current
+    val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val colorSpec = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>()
 
     val indicatorPosition by tabTransition.animateFloat(
-        transitionSpec = { TopLevelTabSpring },
+        transitionSpec = { spatialSpec },
         label = "nav_pill_position"
     ) { target -> target.toFloat() }
 
-    Box(
+    MaterialFrostedSurface(
+        backdropState = backdropState,
         modifier = modifier
             .fillMaxWidth()
-            .height(62.dp)
-            .shadow(
-                elevation = 20.dp,
-                shape = navBarShape,
-                ambientColor = Color(0x40000000),
-                spotColor = Color(0x800F172A)
-            )
-            .liquidGlassBackdrop(
-                backdropState = backdropState,
-                shape = navBarShape,
-                blurRadius = 24.dp,
-                tintColor = Color(0xD410141E),
-                specularBorder = GlassDesign.liquidGlassBorder(
-                    topSpecularAlpha = 0.65f,
-                    dispersionAlpha = 0.28f
-                ),
-                borderWidth = 1.dp
-            )
+            .height(64.dp),
+        shape = navBarShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        blurredAlpha = 0.86f,
+        blurRadius = 20.dp,
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        shadowElevation = 8.dp
     ) {
-        // Internal Top Refractive Sheen
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(26.dp)
-                .background(GlassDesign.internalGlassSheen())
-        )
-
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
             val itemWidth = maxWidth / navItems.size
-            val itemShape = RoundedCornerShape(20.dp)
+            val itemShape = RoundedCornerShape(22.dp)
 
-            // Single sliding Liquid Glass selection pill driven by the shared tabTransition
+            // Material 3 Expressive active pill indicator driven by shared tabTransition
             Box(
                 modifier = Modifier
                     .width(itemWidth)
@@ -524,22 +505,7 @@ private fun FloatingLiquidGlassNavBar(
                         translationX = with(density) { (itemWidth * indicatorPosition).toPx() }
                     }
                     .clip(itemShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color(0xFF1F6FEB).copy(alpha = 0.35f),
-                                Color(0xFF238636).copy(alpha = 0.25f)
-                            )
-                        )
-                    )
-                    .border(
-                        width = 0.75.dp,
-                        brush = GlassDesign.liquidGlassBorder(
-                            topSpecularAlpha = 0.70f,
-                            dispersionAlpha = 0.35f
-                        ),
-                        shape = itemShape
-                    )
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
             )
 
             Row(
@@ -547,17 +513,15 @@ private fun FloatingLiquidGlassNavBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 navItems.forEachIndexed { index, tab ->
-                    val iconTint by tabTransition.animateColor(
-                        transitionSpec = { spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f) },
-                        label = "nav_icon_tint_$index"
+                    val contentColor by tabTransition.animateColor(
+                        transitionSpec = { colorSpec },
+                        label = "nav_content_color_$index"
                     ) { target ->
-                        if (target == index) Color(0xFF79C0FF) else Color(0xFF7D8590)
-                    }
-                    val labelColor by tabTransition.animateColor(
-                        transitionSpec = { spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f) },
-                        label = "nav_label_color_$index"
-                    ) { target ->
-                        if (target == index) Color(0xFFF0F6FC) else Color(0xFF7D8590)
+                        if (target == index) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     }
 
                     Box(
@@ -565,7 +529,7 @@ private fun FloatingLiquidGlassNavBar(
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(itemShape)
-                            .springPressClickable { onSelectTab(index) },
+                            .expressiveClickable(role = Role.Tab) { onSelectTab(index) },
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -576,14 +540,14 @@ private fun FloatingLiquidGlassNavBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 modifier = Modifier.size(19.dp),
-                                tint = iconTint
+                                tint = contentColor
                             )
                             Text(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = labelColor
+                                color = contentColor
                             )
                         }
                     }

@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 import com.koda.dev.core.model.ActiveToolExecution
 import com.koda.dev.core.model.ToolExecutionStatus
 import com.koda.dev.core.model.ToolNames
@@ -139,16 +141,12 @@ fun ActiveToolRuntimeCard(
     }
 
     val cardShape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-            .border(
-                width = 1.dp,
-                brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f),
-                shape = cardShape
-            )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             // Header row with Icon, Name, and Status indicator
@@ -157,28 +155,26 @@ fun ActiveToolRuntimeCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                val iconShape = RoundedCornerShape(8.dp)
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(iconShape)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                        .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), iconShape),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier.size(28.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
                 ) {
-                    Icon(
-                        imageVector = info.icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = Color(0xFF58A6FF)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = info.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = info.title,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFFF0F6FC)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     if (argPreview.isNotBlank()) {
                         Text(
@@ -187,7 +183,7 @@ fun ActiveToolRuntimeCard(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp
                             ),
-                            color = Color(0xFF8B949E),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -198,39 +194,36 @@ fun ActiveToolRuntimeCard(
                 val statusShape = RoundedCornerShape(12.dp)
                 when (activeTool.status) {
                     ToolExecutionStatus.RUNNING -> {
-                        Box(
-                            modifier = Modifier
-                                .clip(statusShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), statusShape)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        Surface(
+                            shape = statusShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(10.dp),
                                     strokeWidth = 1.5.dp,
-                                    color = Color(0xFF58A6FF)
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = "Running…",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                    color = Color(0xFF58A6FF)
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                         }
                     }
                     ToolExecutionStatus.SUCCESS -> {
-                        Box(
-                            modifier = Modifier
-                                .clip(statusShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.40f, bottomAlpha = 0.12f), statusShape)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        val semanticColors = LocalKodaSemanticColors.current
+                        Surface(
+                            shape = statusShape,
+                            color = semanticColors.diffAddedBackground
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -238,25 +231,23 @@ fun ActiveToolRuntimeCard(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
                                     modifier = Modifier.size(12.dp),
-                                    tint = Color(0xFF39D353)
+                                    tint = semanticColors.diffAdded
                                 )
                                 Text(
                                     text = if (activeTool.durationMs != null) "${activeTool.durationMs}ms" else "Done",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                    color = Color(0xFF39D353)
+                                    color = semanticColors.diffAdded
                                 )
                             }
                         }
                     }
                     ToolExecutionStatus.ERROR -> {
-                        Box(
-                            modifier = Modifier
-                                .clip(statusShape)
-                                .background(Color(0x22F85149))
-                                .border(0.75.dp, Color(0x44F85149), statusShape)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        Surface(
+                            shape = statusShape,
+                            color = MaterialTheme.colorScheme.errorContainer
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -264,7 +255,7 @@ fun ActiveToolRuntimeCard(
                                     imageVector = Icons.Default.ErrorOutline,
                                     contentDescription = null,
                                     modifier = Modifier.size(12.dp),
-                                    tint = Color(0xFFFF7B72)
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
                                 )
                                 Text(
                                     text = "Failed",

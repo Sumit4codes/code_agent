@@ -6,8 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +32,7 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -308,21 +308,18 @@ private fun TerminalOutputCard(
         }
     }
 
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clip(cardShape)
-            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-            .border(
-                width = 0.75.dp,
-                brush = GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f),
-                shape = cardShape
-            )
-            .padding(10.dp)
+            .padding(vertical = 4.dp),
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Scrollable code & output block
@@ -342,7 +339,7 @@ private fun TerminalOutputCard(
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = Color(0xFF8B949E)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = action.commandLine,
@@ -351,7 +348,7 @@ private fun TerminalOutputCard(
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = Color(0xFFF0F6FC)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -365,7 +362,7 @@ private fun TerminalOutputCard(
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         ),
-                        color = if (action.isError) Color(0xFFF85149) else Color(0xFFC9D1D9)
+                        color = if (action.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     Text(
@@ -374,7 +371,7 @@ private fun TerminalOutputCard(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp
                         ),
-                        color = Color(0xFF6E7681)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
                 }
             }
@@ -395,19 +392,19 @@ private fun TerminalOutputCard(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.5.sp
                         ),
-                        color = Color(0xFF58A6FF)
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Icon(
                         imageVector = if (showFullOutput) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                         contentDescription = if (showFullOutput) "Show less" else "Show more",
                         modifier = Modifier.size(13.dp),
-                        tint = Color(0xFF58A6FF)
+                        tint = MaterialTheme.colorScheme.primary
                     )
                     if (!showFullOutput && lines.size > 8) {
                         Text(
                             text = "(${lines.size - 8} more lines)",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = Color(0xFF8B949E)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

@@ -7,22 +7,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -41,9 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,9 +43,9 @@ import androidx.compose.ui.unit.sp
 import com.koda.dev.core.model.ChangeStatus
 import com.koda.dev.core.model.PendingChange
 import com.koda.dev.core.model.ToolCallData
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.springPressClickable
 import com.koda.dev.core.model.ToolNames
+import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -124,81 +115,67 @@ fun ToolCallsAccordion(
 
     val isRunning = isLive && toolCalls.any { it.result == null }
 
+    val semanticColors = LocalKodaSemanticColors.current
     Column(modifier = modifier.fillMaxWidth()) {
-        // Summary Header Pill - Micro Glass Accordion
-        val headerShape = RoundedCornerShape(12.dp)
-        Box(
+        // Summary Header Pill
+        val headerShape = RoundedCornerShape(14.dp)
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(headerShape)
-                .then(
-                    if (hasFailure) Modifier.background(Color(0x22F85149))
-                    else Modifier.background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                )
-                .border(
-                    width = 0.75.dp,
-                    brush = when {
-                        hasFailure -> Brush.verticalGradient(listOf(Color(0x88F85149), Color(0x44F85149)))
-                        pendingReviewCount > 0 -> Brush.verticalGradient(listOf(Color(0x88D29922), Color(0x44D29922)))
-                        else -> GlassDesign.microGlassBorder(topAlpha = 0.35f, bottomAlpha = 0.10f)
-                    },
-                    shape = headerShape
-                )
-                .springPressClickable {
+                .expressiveClickable {
                     userToggled = true
                     isExpanded = !isExpanded
+                },
+            shape = headerShape,
+            color = if (hasFailure) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 1.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = when {
+                    hasFailure -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                    pendingReviewCount > 0 -> semanticColors.diffModified.copy(alpha = 0.55f)
+                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 }
-                .padding(horizontal = 12.dp, vertical = 9.dp)
+            )
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Leading status indicator in frosted micro-disc
-                val discShape = CircleShape
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(discShape)
-                        .background(
-                            when {
-                                hasFailure -> Color(0x33F85149)
-                                isRunning -> Color(0x3358A6FF)
-                                else -> Color(0x2239D353)
-                            }
-                        )
-                        .border(
-                            0.75.dp,
-                            when {
-                                hasFailure -> Color(0x66F85149)
-                                isRunning -> Color(0x6658A6FF)
-                                else -> Color(0x4439D353)
-                            },
-                            discShape
-                        ),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier.size(24.dp),
+                    shape = CircleShape,
+                    color = when {
+                        hasFailure -> MaterialTheme.colorScheme.errorContainer
+                        isRunning -> MaterialTheme.colorScheme.primaryContainer
+                        else -> semanticColors.diffAddedBackground
+                    }
                 ) {
-                    if (isRunning) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 2.dp,
-                            color = Color(0xFF58A6FF)
-                        )
-                    } else if (hasFailure) {
-                        Icon(
-                            imageVector = Icons.Default.Error,
-                            contentDescription = "Tool failure",
-                            modifier = Modifier.size(13.dp),
-                            tint = Color(0xFFFF7B72)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp),
-                            tint = Color(0xFF39D353)
-                        )
+                    Box(contentAlignment = Alignment.Center) {
+                        if (isRunning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else if (hasFailure) {
+                            Icon(
+                                imageVector = Icons.Default.Error,
+                                contentDescription = "Tool failure",
+                                modifier = Modifier.size(13.dp),
+                                tint = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp),
+                                tint = semanticColors.diffAdded
+                            )
+                        }
                     }
                 }
 
@@ -211,24 +188,22 @@ fun ToolCallsAccordion(
                         Text(
                             text = if (isRunning) "Running tools..." else toolLabel,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF0F6FC)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         if (pendingReviewCount > 0) {
-                            val badgeShape = RoundedCornerShape(6.dp)
-                            Box(
-                                modifier = Modifier
-                                    .clip(badgeShape)
-                                    .background(Color(0x33D29922))
-                                    .border(0.75.dp, Color(0x66D29922), badgeShape)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = semanticColors.diffModifiedBackground,
+                                border = BorderStroke(0.75.dp, semanticColors.diffModified.copy(alpha = 0.45f))
                             ) {
                                 Text(
                                     text = "$pendingReviewCount pending review",
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
-                                    color = Color(0xFFE3B341)
+                                    color = semanticColors.diffModified
                                 )
                             }
                         }
@@ -240,28 +215,26 @@ fun ToolCallsAccordion(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp
                             ),
-                            color = Color(0xFF8B949E),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // Expand/collapse arrow indicator in micro-glass disc
-                val chevronDisc = CircleShape
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(chevronDisc)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f)),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier.size(24.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (isExpanded) "Collapse" else "Expand",
-                        modifier = Modifier.size(16.dp),
-                        tint = Color(0xFF8B949E)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

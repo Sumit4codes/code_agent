@@ -38,8 +38,7 @@ import com.koda.dev.core.data.sync.SyncAccountInfo
 import com.koda.dev.core.model.GitHostPreset
 import com.koda.dev.core.model.WebSearchEngine
 import com.koda.dev.core.terminal.GitEnvironmentManager
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
 
 internal enum class SettingsDetailSheet {
     AGENT,
@@ -64,43 +63,39 @@ internal fun SettingsPreferenceRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .springPressClickable(onClick = onClick)
+            .expressiveClickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                .border(
-                    width = 0.75.dp,
-                    brush = GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f),
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
+        Surface(
+            modifier = Modifier.size(36.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(17.dp)
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = Color(0xFFF0F6FC),
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF8B949E),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -109,7 +104,7 @@ internal fun SettingsPreferenceRow(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = Color(0xFF6E7681),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -124,36 +119,21 @@ internal fun SettingsDetailDialog(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val dialogShape = RoundedCornerShape(24.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 680.dp)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.35f),
-                    shape = dialogShape
-                )
+                .heightIn(max = 680.dp),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -170,48 +150,45 @@ internal fun SettingsDetailDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(GlassDesign.microGlassBackground(topAlpha = 0.22f, bottomAlpha = 0.08f))
-                                .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.45f, bottomAlpha = 0.12f), CircleShape),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = iconTint,
-                                modifier = Modifier.size(19.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                         Column {
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), CircleShape)
-                            .springPressClickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(34.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = Color(0xFFC9D1D9),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -383,23 +360,14 @@ internal fun TerminalPreferencesDialogContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                    .border(
-                        width = 0.75.dp,
-                        brush = GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f),
-                        shape = CircleShape
-                    )
-                    .springPressClickable(enabled = fontSizeSp > 9) { onFontSizeChange(fontSizeSp - 1) },
-                contentAlignment = Alignment.Center
+            FilledTonalIconButton(
+                onClick = { if (fontSizeSp > 9) onFontSizeChange(fontSizeSp - 1) },
+                enabled = fontSizeSp > 9,
+                modifier = Modifier.size(36.dp)
             ) {
                 Icon(
                     Icons.Default.Remove,
                     contentDescription = "Decrease font size",
-                    tint = if (fontSizeSp > 9) Color(0xFFC9D1D9) else Color(0xFF484F58),
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -412,23 +380,14 @@ internal fun TerminalPreferencesDialogContent(
                 modifier = Modifier.weight(1f)
             )
 
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                    .border(
-                        width = 0.75.dp,
-                        brush = GlassDesign.microGlassBorder(topAlpha = 0.32f, bottomAlpha = 0.08f),
-                        shape = CircleShape
-                    )
-                    .springPressClickable(enabled = fontSizeSp < 28) { onFontSizeChange(fontSizeSp + 1) },
-                contentAlignment = Alignment.Center
+            FilledTonalIconButton(
+                onClick = { if (fontSizeSp < 28) onFontSizeChange(fontSizeSp + 1) },
+                enabled = fontSizeSp < 28,
+                modifier = Modifier.size(36.dp)
             ) {
                 Icon(
                     Icons.Default.Add,
                     contentDescription = "Increase font size",
-                    tint = if (fontSizeSp < 28) Color(0xFFC9D1D9) else Color(0xFF484F58),
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -447,30 +406,16 @@ internal fun TerminalPreferencesDialogContent(
                 18 to "Large",
                 22 to "Huge"
             ).forEach { (size, presetLabel) ->
-                val isSelected = fontSizeSp == size
-                val chipShape = RoundedCornerShape(10.dp)
-                Box(
-                    modifier = Modifier
-                        .clip(chipShape)
-                        .then(
-                            if (isSelected) Modifier.background(Color(0xFF1F6FEB).copy(alpha = 0.35f))
-                            else Modifier.background(GlassDesign.microGlassBackground(topAlpha = 0.12f, bottomAlpha = 0.04f))
+                FilterChip(
+                    selected = fontSizeSp == size,
+                    onClick = { onFontSizeChange(size) },
+                    label = {
+                        Text(
+                            text = "$size sp ($presetLabel)",
+                            style = MaterialTheme.typography.labelSmall
                         )
-                        .border(
-                            width = 0.75.dp,
-                            brush = if (isSelected) GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.75f, dispersionAlpha = 0.35f)
-                            else GlassDesign.microGlassBorder(topAlpha = 0.22f, bottomAlpha = 0.06f),
-                            shape = chipShape
-                        )
-                        .springPressClickable { onFontSizeChange(size) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "$size sp ($presetLabel)",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium),
-                        color = if (isSelected) Color(0xFF79C0FF) else Color(0xFFC9D1D9)
-                    )
-                }
+                    }
+                )
             }
         }
     }
@@ -829,19 +774,17 @@ internal fun RepoInfoDialogContent(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                        .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), CircleShape)
-                        .springPressClickable { onCopyUrl(KODA_REPO_URL) },
-                    contentAlignment = Alignment.Center
+                FilledTonalIconButton(
+                    onClick = { onCopyUrl(KODA_REPO_URL) },
+                    modifier = Modifier.size(34.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = "Copy repository URL",
-                        tint = Color(0xFFC9D1D9),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1026,7 +969,7 @@ private fun GitSegmentedTabBar(
                         color = if (selected) Color(0xFF58A6FF).copy(alpha = 0.65f) else Color.Transparent,
                         shape = RoundedCornerShape(9.dp)
                     )
-                    .springPressClickable { onSelectTab(index) }
+                    .expressiveClickable { onSelectTab(index) }
                     .padding(vertical = 8.dp, horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -1103,7 +1046,7 @@ private fun GitGlobalTabContent(
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color(0xFF238636).copy(alpha = 0.18f))
                             .border(0.75.dp, Color(0xFF3FB950).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                            .springPressClickable { onFillFromCloudSync() }
+                            .expressiveClickable { onFillFromCloudSync() }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(

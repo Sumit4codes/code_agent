@@ -1,10 +1,7 @@
 package com.koda.dev.feature.chat.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,23 +10,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,9 +35,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.koda.dev.core.agent.ContextEstimator
 import com.koda.dev.core.agent.ContextUsageState
+import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 
 /**
- * Context window & token usage dialog styled with Liquid Glass effect.
+ * Context window & token usage dialog styled with Material 3 Expressive surface containers.
  */
 @Composable
 fun ContextUsageDialog(
@@ -49,57 +47,38 @@ fun ContextUsageDialog(
     onDismiss: () -> Unit,
     onCompact: () -> Unit
 ) {
+    val semanticColors = LocalKodaSemanticColors.current
     val fraction = contextUsage.fraction
     val usedFormatted = ContextEstimator.formatTokenCount(contextUsage.usedTokens)
     val maxFormatted = ContextEstimator.formatTokenCount(contextUsage.maxTokens)
     val remainingFormatted = ContextEstimator.formatTokenCount(contextUsage.remainingTokens)
 
     val ringColor = when {
-        fraction >= 0.90f -> Color(0xFFF85149)
-        fraction >= 0.75f -> Color(0xFFD29922) // Amber warning
-        else -> Color(0xFF58A6FF)              // Cyan/blue accent
+        fraction >= 0.90f -> MaterialTheme.colorScheme.error
+        fraction >= 0.75f -> semanticColors.diffModified
+        else -> MaterialTheme.colorScheme.primary
     }
 
-    val dialogShape = RoundedCornerShape(26.dp)
+    val dialogShape = RoundedCornerShape(28.dp)
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .shadow(
-                    elevation = 20.dp,
-                    shape = dialogShape,
-                    ambientColor = Color(0x33000000),
-                    spotColor = Color(0x660F172A)
-                )
-                .clip(dialogShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(
-                        topSpecularAlpha = 0.65f,
-                        dispersionAlpha = 0.28f
-                    ),
-                    shape = dialogShape
-                )
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = dialogShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            // Internal Top Refraction Sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .background(GlassDesign.internalGlassSheen())
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
-                // Header with Title and Close Button
+                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -112,7 +91,7 @@ fun ContextUsageDialog(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp
                             ),
-                            color = Color(0xFFF0F6FC)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "Model: ${modelName.ifBlank { "None" }}",
@@ -120,29 +99,18 @@ fun ContextUsageDialog(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.5.sp
                             ),
-                            color = Color(0xFF58A6FF)
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
-                    // Frosted Close Button
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0x26FFFFFF), Color(0x0FFFFFFF))
-                                )
-                            )
-                            .border(0.5.dp, Color(0x33FFFFFF), CircleShape)
-                            .springPressClickable { onDismiss() },
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            modifier = Modifier.size(16.dp),
-                            tint = Color(0xFFC9D1D9)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -155,21 +123,14 @@ fun ContextUsageDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Meter Card: Prominent Frosted Container
-                    val meterCardShape = RoundedCornerShape(16.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(meterCardShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0x2BFFFFFF), Color(0x10FFFFFF))
-                                )
-                            )
-                            .border(0.75.dp, Color(0x33FFFFFF), meterCardShape)
-                            .padding(14.dp)
+                    // Meter Card
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ) {
-                        Column {
+                        Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -181,7 +142,7 @@ fun ContextUsageDialog(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp
                                     ),
-                                    color = Color(0xFFF0F6FC)
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "%.1f%%".format(contextUsage.percentage),
@@ -210,7 +171,7 @@ fun ContextUsageDialog(
                             Text(
                                 text = "$remainingFormatted tokens available before context limit",
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -222,41 +183,37 @@ fun ContextUsageDialog(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp
                         ),
-                        color = Color(0xFFF0F6FC)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
 
-                    val breakdownCardShape = RoundedCornerShape(14.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(breakdownCardShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0x1FFFFFFF), Color(0x0AFFFFFF))
-                                )
-                            )
-                            .border(0.5.dp, Color(0x26FFFFFF), breakdownCardShape)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             BreakdownItem(
                                 label = "Messages (History & Input)",
                                 tokens = contextUsage.messagesTokens,
                                 total = contextUsage.usedTokens
                             )
-                            HorizontalDivider(color = Color(0x1AFFFFFF))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             BreakdownItem(
                                 label = "Tools & Function Schemas",
                                 tokens = contextUsage.toolsTokens,
                                 total = contextUsage.usedTokens
                             )
-                            HorizontalDivider(color = Color(0x1AFFFFFF))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             BreakdownItem(
                                 label = "System Instructions & Rules",
                                 tokens = contextUsage.systemTokens,
                                 total = contextUsage.usedTokens
                             )
-                            HorizontalDivider(color = Color(0x1AFFFFFF))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             BreakdownItem(
                                 label = "Metadata & Safety Reserve",
                                 tokens = contextUsage.metaTokens,
@@ -275,23 +232,19 @@ fun ContextUsageDialog(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp
                             ),
-                            color = Color(0xFFF0F6FC)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
 
-                        val lastReqShape = RoundedCornerShape(14.dp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(lastReqShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color(0x1FFFFFFF), Color(0x0AFFFFFF))
-                                    )
-                                )
-                                .border(0.5.dp, Color(0x26FFFFFF), lastReqShape)
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 if (lastIn != null) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -300,19 +253,19 @@ fun ContextUsageDialog(
                                         Text(
                                             text = "Prompt Tokens",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFF8B949E)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
                                             text = ContextEstimator.formatTokenCount(lastIn),
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 fontWeight = FontWeight.Medium,
-                                                color = Color(0xFFE6EDF3)
+                                                color = MaterialTheme.colorScheme.onSurface
                                             )
                                         )
                                     }
                                 }
                                 if (lastIn != null && lastOut != null) {
-                                    HorizontalDivider(color = Color(0x1AFFFFFF))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                                 }
                                 if (lastOut != null) {
                                     Row(
@@ -322,13 +275,13 @@ fun ContextUsageDialog(
                                         Text(
                                             text = "Completion Tokens",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFF8B949E)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
                                             text = ContextEstimator.formatTokenCount(lastOut),
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 fontWeight = FontWeight.Medium,
-                                                color = Color(0xFFE6EDF3)
+                                                color = MaterialTheme.colorScheme.onSurface
                                             )
                                         )
                                     }
@@ -344,61 +297,23 @@ fun ContextUsageDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val btnShape = RoundedCornerShape(12.dp)
-
-                        // Close button
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(btnShape)
-                                .background(Color(0x1FFFFFFF))
-                                .border(0.5.dp, Color(0x33FFFFFF), btnShape)
-                                .springPressClickable { onDismiss() }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text(
-                                text = "Close",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
-                                ),
-                                color = Color(0xFFF0F6FC)
-                            )
+                            Text("Close", fontWeight = FontWeight.SemiBold)
                         }
 
-                        // Compact History button
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .shadow(
-                                    elevation = 6.dp,
-                                    shape = btnShape,
-                                    ambientColor = Color(0x401F6FEB),
-                                    spotColor = Color(0x601F6FEB)
-                                )
-                                .clip(btnShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFF388BFF), Color(0xFF1F6FEB))
-                                    )
-                                )
-                                .border(0.75.dp, Color(0x80FFFFFF), btnShape)
-                                .springPressClickable {
-                                    onDismiss()
-                                    onCompact()
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onCompact()
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text(
-                                text = "Compact History",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                ),
-                                color = Color.White
-                            )
+                            Text("Compact History", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -418,14 +333,14 @@ private fun BreakdownItem(label: String, tokens: Int, total: Int) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF8B949E),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
         Text(
             text = "${ContextEstimator.formatTokenCount(tokens)} (%.0f%%)".format(pct),
             style = MaterialTheme.typography.bodySmall.copy(
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFFE6EDF3)
+                color = MaterialTheme.colorScheme.onSurface
             )
         )
     }

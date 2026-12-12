@@ -100,8 +100,7 @@ import com.koda.dev.core.terminal.DevServerUrlDetector
 import com.koda.dev.core.terminal.browser.BrowserConsoleEntry
 import com.koda.dev.core.terminal.browser.BrowserConsoleLevel
 import com.koda.dev.core.terminal.browser.BrowserUserAgentMode
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -244,33 +243,17 @@ fun WebPreviewSheet(
             )
         }
 
-        Box(
+        val sheetShape = if (isExpanded) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(sheetHeightFraction)
-                .shadow(
-                    elevation = if (isExpanded) 0.dp else 24.dp,
-                    shape = sheetShape,
-                    ambientColor = Color(0x40000000),
-                    spotColor = Color(0x800F172A)
-                )
-                .clip(sheetShape)
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    width = if (isExpanded) 0.dp else 1.dp,
-                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.70f, dispersionAlpha = 0.35f),
-                    shape = sheetShape
-                )
+                .fillMaxHeight(sheetHeightFraction),
+            shape = sheetShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = if (isExpanded) 0.dp else 6.dp,
+            shadowElevation = if (isExpanded) 0.dp else 12.dp,
+            border = if (isExpanded) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
-            if (!isExpanded) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .background(GlassDesign.internalGlassSheen())
-                )
-            }
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -286,26 +269,29 @@ fun WebPreviewSheet(
                             orientation = Orientation.Vertical,
                             onDragStopped = { dragAccumulator = 0f }
                         )
-                        .padding(top = 8.dp, bottom = 4.dp),
+                        .padding(top = 10.dp, bottom = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
                             .width(36.dp)
                             .height(4.dp)
-                            .background(Color(0xFF8B949E).copy(alpha = 0.6f), CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape)
                     )
                 }
 
                 // Header Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(GlassDesign.microGlassBackground(topAlpha = 0.20f, bottomAlpha = 0.08f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -375,12 +361,8 @@ fun WebPreviewSheet(
                             DropdownMenu(
                                 expanded = moreMenuExpanded,
                                 onDismissRequest = { moreMenuExpanded = false },
-                                containerColor = Color(0xFF161B22),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    brush = GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.50f, dispersionAlpha = 0.20f)
-                                )
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(16.dp)
                             ) {
                                 DropdownMenuItem(
                                     text = {
@@ -477,6 +459,7 @@ fun WebPreviewSheet(
                         )
                     }
                 }
+                }
 
                 // Live Autonomous Agent Banner
                 AnimatedVisibility(visible = browserState.isAgentActive) {
@@ -525,7 +508,7 @@ fun WebPreviewSheet(
                                     0.75.dp,
                                     if (selected) Color(0xFF58A6FF) else Color(0x33FFFFFF)
                                 ),
-                                modifier = Modifier.springPressClickable { navigateToUrl(target.url) }
+                                modifier = Modifier.expressiveClickable { navigateToUrl(target.url) }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -561,7 +544,7 @@ fun WebPreviewSheet(
                                     0.75.dp,
                                     if (spaOn) Color(0xFF3FB950) else Color(0x28FFFFFF)
                                 ),
-                                modifier = Modifier.springPressClickable {
+                                modifier = Modifier.expressiveClickable {
                                     viewModel.setSpaFallback(!spaOn)
                                     viewModel.reload()
                                 }
@@ -813,7 +796,7 @@ fun WebPreviewSheet(
                                         shape = RoundedCornerShape(6.dp),
                                         color = Color(0x2258A6FF),
                                         border = BorderStroke(0.75.dp, Color(0xFF58A6FF).copy(alpha = 0.5f)),
-                                        modifier = Modifier.springPressClickable {
+                                        modifier = Modifier.expressiveClickable {
                                             val formatted = buildConsoleReport(activeUrl, consoleLogs)
                                             onSendLogsToChat(formatted)
                                             onDismiss()
@@ -913,21 +896,26 @@ private fun PreviewRoundIconButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Box(
+    Surface(
         modifier = Modifier
             .size(30.dp)
             .clip(CircleShape)
-            .background(GlassDesign.microGlassBackground(topAlpha = if (enabled) 0.16f else 0.06f, bottomAlpha = 0.05f))
-            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = if (enabled) 0.32f else 0.14f, bottomAlpha = 0.08f), CircleShape)
-            .springPressClickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (enabled) Color(0xFFC9D1D9) else Color(0xFF484F58),
-            modifier = Modifier.size(16.dp)
+            .expressiveClickable(enabled = enabled, onClick = onClick),
+        shape = CircleShape,
+        color = if (enabled) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            0.75.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) 0.55f else 0.25f)
         )
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
@@ -941,12 +929,14 @@ private fun PreviewIconPill(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = if (highlighted) Color(0x2858A6FF) else Color(0x16FFFFFF),
+        color = if (highlighted) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
         border = BorderStroke(
             0.75.dp,
-            if (highlighted) Color(0xFF58A6FF) else Color(0x30FFFFFF)
+            if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         ),
-        modifier = Modifier.springPressClickable(onClick = onClick)
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .expressiveClickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),

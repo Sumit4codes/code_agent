@@ -32,8 +32,7 @@ import com.koda.dev.core.model.InstalledSkill
 import com.koda.dev.core.model.RemoteSkillCandidate
 import com.koda.dev.core.model.SkillManagerUiState
 import com.koda.dev.core.model.SkillScope
-import com.koda.dev.core.ui.glass.GlassDesign
-import com.koda.dev.core.ui.glass.springPressClickable
+import com.koda.dev.core.ui.material.expressiveClickable
 
 @Composable
 fun SkillManagerDialog(
@@ -70,18 +69,15 @@ fun SkillManagerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .widthIn(max = 560.dp)
-                .shadow(24.dp, RoundedCornerShape(24.dp))
-                .clip(RoundedCornerShape(24.dp))
-                .background(GlassDesign.liquidGlassBackground())
-                .border(
-                    1.dp,
-                    GlassDesign.liquidGlassBorder(topSpecularAlpha = 0.65f, dispersionAlpha = 0.30f),
-                    RoundedCornerShape(24.dp)
-                )
+                .widthIn(max = 560.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         ) {
             Column(
                 modifier = Modifier
@@ -100,51 +96,48 @@ fun SkillManagerDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF1F6FEB).copy(alpha = 0.18f))
-                                .border(0.75.dp, Color(0xFF388BFD).copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                tint = Color(0xFF79C0FF),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                         Column {
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFFF0F6FC),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
                             )
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF8B949E),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(GlassDesign.microGlassBackground(topAlpha = 0.16f, bottomAlpha = 0.06f))
-                            .border(0.75.dp, GlassDesign.microGlassBorder(topAlpha = 0.30f, bottomAlpha = 0.08f), CircleShape)
-                            .springPressClickable { onDismiss() },
-                        contentAlignment = Alignment.Center
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(34.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = Color(0xFFC9D1D9),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -223,53 +216,52 @@ fun SkillManagerContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Segmented tabs: Installed | Discover & Install
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF0D1117).copy(alpha = 0.72f))
-                .border(0.75.dp, Color(0xFF30363D), RoundedCornerShape(12.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         ) {
-            listOf(
-                "Installed (${state.installedSkills.size})" to Icons.Default.CheckCircleOutline,
-                "Discover & Install" to Icons.Default.Explore
-            ).forEachIndexed { idx, (label, icon) ->
-                val selected = selectedTab == idx
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (selected) Color(0xFF1F6FEB).copy(alpha = 0.25f) else Color.Transparent)
-                        .border(
-                            width = if (selected) 0.75.dp else 0.dp,
-                            color = if (selected) Color(0xFF58A6FF).copy(alpha = 0.65f) else Color.Transparent,
-                            shape = RoundedCornerShape(9.dp)
-                        )
-                        .springPressClickable { selectedTab = idx }
-                        .padding(vertical = 8.dp, horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    "Installed (${state.installedSkills.size})" to Icons.Default.CheckCircleOutline,
+                    "Discover & Install" to Icons.Default.Explore
+                ).forEachIndexed { idx, (label, icon) ->
+                    val selected = selectedTab == idx
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .expressiveClickable { selectedTab = idx },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = if (selected) Color(0xFF79C0FF) else Color(0xFF8B949E),
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            color = if (selected) Color(0xFFF0F6FC) else Color(0xFF8B949E),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -279,34 +271,29 @@ fun SkillManagerContent(
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp)
+                    .height(3.dp)
                     .clip(RoundedCornerShape(2.dp)),
-                color = Color(0xFF58A6FF),
-                trackColor = Color(0xFF30363D)
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
         }
 
         state.statusMessage?.takeIf { it.isNotBlank() }?.let { msg ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (state.isError) Color(0xFFF85149).copy(alpha = 0.14f)
-                        else Color(0xFF238636).copy(alpha = 0.16f)
-                    )
-                    .border(
-                        0.75.dp,
-                        if (state.isError) Color(0xFFF85149).copy(alpha = 0.45f)
-                        else Color(0xFF3FB950).copy(alpha = 0.45f),
-                        RoundedCornerShape(10.dp)
-                    )
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = if (state.isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                border = BorderStroke(
+                    1.dp,
+                    if (state.isError) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                )
             ) {
                 Text(
                     text = msg,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (state.isError) Color(0xFFFF7B72) else Color(0xFF7EE787)
+                    color = if (state.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
         }
@@ -360,9 +347,9 @@ private fun InstalledSkillsTab(
 ) {
     if (skills.isEmpty()) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF0D1117).copy(alpha = 0.55f),
-            border = BorderStroke(0.75.dp, Color(0xFF30363D))
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
             Column(
                 modifier = Modifier
@@ -374,26 +361,22 @@ private fun InstalledSkillsTab(
                 Icon(
                     imageVector = Icons.Default.ExtensionOff,
                     contentDescription = null,
-                    tint = Color(0xFF8B949E),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(28.dp)
                 )
                 Text(
                     text = "No Skills Installed Yet",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFFF0F6FC)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "Browse pre-listed skills or search GitHub repositories to equip your coding agent.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF8B949E)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
                     onClick = onJumpToDiscover,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF1F6FEB),
-                        contentColor = Color.White
-                    )
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Discover Skills")
                 }
@@ -404,9 +387,9 @@ private fun InstalledSkillsTab(
 
     skills.forEach { skill ->
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF0D1117).copy(alpha = 0.62f),
-            border = BorderStroke(0.75.dp, Color(0xFF30363D))
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         ) {
             Column(
                 modifier = Modifier
@@ -889,16 +872,19 @@ private fun SkillMarkdownPreviewDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .widthIn(max = 520.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF0D1117))
-                .border(1.dp, Color(0xFF30363D), RoundedCornerShape(20.dp))
-                .padding(16.dp)
+                .widthIn(max = 520.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -907,29 +893,28 @@ private fun SkillMarkdownPreviewDialog(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFFF0F6FC),
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFFC9D1D9))
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
                 if (hasScripts) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFD29922).copy(alpha = 0.14f))
-                            .border(0.75.dp, Color(0xFFD29922).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                            .padding(8.dp)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
                     ) {
                         Text(
                             text = "This skill includes executable script files. Review SKILL.md and scripts before allowing the agent to run commands.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFE3B341)
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(10.dp)
                         )
                     }
                 }
@@ -937,29 +922,34 @@ private fun SkillMarkdownPreviewDialog(
                 Text(
                     text = "Files (${files.size}): ${files.joinToString(", ")}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    color = Color(0xFF8B949E),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Box(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF010409))
-                        .border(0.75.dp, Color(0xFF21262D), RoundedCornerShape(10.dp))
-                        .verticalScroll(rememberScrollState())
-                        .padding(10.dp)
+                        .heightIn(max = 360.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 ) {
-                    Text(
-                        text = markdown,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp
-                        ),
-                        color = Color(0xFFC9D1D9)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = markdown,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
@@ -968,14 +958,14 @@ private fun SkillMarkdownPreviewDialog(
 
 @Composable
 private fun darkSkillFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Color(0xFF58A6FF),
-    unfocusedBorderColor = Color(0xFF30363D),
-    focusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.90f),
-    unfocusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.75f),
-    focusedTextColor = Color(0xFFF0F6FC),
-    unfocusedTextColor = Color(0xFFF0F6FC),
-    focusedLabelColor = Color(0xFF58A6FF),
-    unfocusedLabelColor = Color(0xFF8B949E),
-    focusedPlaceholderColor = Color(0xFF6E7681),
-    unfocusedPlaceholderColor = Color(0xFF6E7681)
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
 )

@@ -9,6 +9,7 @@ android {
     namespace = "com.koda.dev.app"
     compileSdk = 37
 
+    compileSdkMinor = 2
     defaultConfig {
         applicationId = "com.koda.dev"
         minSdk = 26
