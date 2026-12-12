@@ -38,40 +38,43 @@
   <tr>
     <td width="25%" align="center" valign="top">
       <b>Projects</b><br>
-      <sub>Recent project directories & one-tap workspace open</sub><br><br>
-      <img src="docs/images/screenshot_projects.png" alt="Projects List" width="100%" />
+      <img src="docs/images/screenshot_projects.png" alt="Projects List" width="100%" /><br>
+      <sub>Recent projects, one-tap open</sub>
     </td>
     <td width="25%" align="center" valign="top">
       <b>Agent Chat Ready</b><br>
-      <sub>Material 3 Expressive floating capsule, model selector, & prompt starters</sub><br><br>
-      <img src="docs/images/screenshot_chat_ready.png" alt="Agent Chat Ready" width="100%" />
+      <img src="docs/images/screenshot_chat_ready.png" alt="Agent Chat Ready" width="100%" /><br>
+      <sub>M3 Expressive capsule &amp; prompt starters</sub>
     </td>
     <td width="25%" align="center" valign="top">
       <b>Autonomous Agent</b><br>
-      <sub>Multi-turn execution, streaming deltas, & context usage gauge</sub><br><br>
-      <img src="docs/images/screenshot_chat_execution.png" alt="Autonomous AI Chat Execution" width="100%" />
+      <img src="docs/images/screenshot_chat_execution.png" alt="Autonomous AI Chat Execution" width="100%" /><br>
+      <sub>Streaming execution &amp; context gauge</sub>
     </td>
     <td width="25%" align="center" valign="top">
       <b>Workspace Terminal</b><br>
-      <sub>Integrated slide-up Linux terminal sheet over active workspace</sub><br><br>
-      <img src="docs/images/screenshot_terminal_sheet.png" alt="Workspace Terminal Sheet" width="100%" />
+      <img src="docs/images/screenshot_terminal_sheet.png" alt="Workspace Terminal Sheet" width="100%" /><br>
+      <sub>Slide-up terminal sheet over chat</sub>
     </td>
   </tr>
+</table>
+
+<table align="center" width="100%">
   <tr>
     <td width="33%" align="center" valign="top">
       <b>On-Device Self-Build</b><br>
-      <sub>Full-screen Ubuntu 24.04 PRoot terminal running the on-device build tool</sub><br><br>
-      <img src="docs/images/screenshot_terminal_build.png" alt="Ubuntu Terminal On-Device Build" width="100%" />
+      <img src="docs/images/screenshot_terminal_build.png" alt="Ubuntu Terminal On-Device Build" width="100%" /><br>
+      <sub>Ubuntu 24.04 PRoot build tool</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <b>Code Editor</b><br>
-      <sub>Syntax-highlighted editing with tabs & accessory key bar</sub><br><br>
-      <img src="docs/images/screenshot_editor.png" alt="Code Editor" width="100%" />
+      <img src="docs/images/screenshot_editor.png" alt="Code Editor" width="100%" /><br>
+      <sub>Syntax highlighting &amp; accessory bar</sub>
     </td>
-    <td width="33%" align="center" valign="top">
-      <b>Settings & Providers</b><br>
-      <sub>Multi-provider routing, Agent Skills, & cloud sync preferences</sub><br><br>
-      <img src="docs/images/screenshot_settings.png" alt="Settings & AI Providers Hub" width="100%" />
+    <td width="34%" align="center" valign="top">
+      <b>Settings &amp; Providers</b><br>
+      <img src="docs/images/screenshot_settings.png" alt="Settings & AI Providers Hub" width="100%" /><br>
+      <sub>Providers, Skills &amp; sync preferences</sub>
     </td>
   </tr>
 </table>
