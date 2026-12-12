@@ -52,10 +52,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.koda.dev.core.model.Project
 import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
-import com.koda.dev.core.ui.material.MaterialFrostedSurface
-import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
-import com.koda.dev.core.ui.material.rememberBackdropState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
@@ -105,8 +103,6 @@ fun ProjectsScreen(
     // Dynamic height of floating top bar
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
 
-    // Backdrop capture state for Material 3 frosted top bar
-    val backdropState = rememberBackdropState()
 
     LifecycleResumeEffect(Unit) {
         hasPermission = hasFullStoragePermission(context)
@@ -124,11 +120,10 @@ fun ProjectsScreen(
         val floatingNavClearance = LocalFloatingNavBarClearance.current
         val defaultTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp
 
-        // Scrolling Project Content Stream (captured into backdrop state for Material 3 frosted chrome)
+        // Scrolling Project Content Stream
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .captureBackdrop(backdropState),
+                .fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 14.dp + safeInsets.calculateStartPadding(layoutDirection),
                 end = 14.dp + safeInsets.calculateEndPadding(layoutDirection),
@@ -226,14 +221,11 @@ fun ProjectsScreen(
             }
         }
 
-        // Floating Material 3 Frosted Top Bar
+        // Floating Material 3 Top Bar
         val topBarShape = RoundedCornerShape(28.dp)
-        MaterialFrostedSurface(
-            backdropState = backdropState,
+        FloatingSurface(
             shape = topBarShape,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            blurredAlpha = 0.86f,
-            blurRadius = 20.dp,
             borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             shadowElevation = 6.dp,
             modifier = Modifier

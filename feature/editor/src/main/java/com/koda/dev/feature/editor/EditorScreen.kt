@@ -47,10 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.koda.dev.core.files.FileNode
-import com.koda.dev.core.ui.material.BackdropState
-import com.koda.dev.core.ui.material.MaterialFrostedSurface
-import com.koda.dev.core.ui.material.captureBackdrop
-import com.koda.dev.core.ui.material.rememberBackdropState
+import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.feature.terminal.WebPreviewSheet
 import com.koda.dev.feature.terminal.WorkspaceTerminalSheet
 import kotlinx.coroutines.launch
@@ -79,7 +76,6 @@ fun EditorScreen(
     var showWebPreviewSheet by remember { mutableStateOf(false) }
     var previewEntryRelativePath by remember { mutableStateOf<String?>(null) }
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
-    val backdropState = rememberBackdropState()
     val density = LocalDensity.current
 
     // Surface user notifications in snackbar
@@ -189,7 +185,6 @@ fun EditorScreen(
                             .padding(bottom = padding.calculateBottomPadding())
                             .consumeWindowInsets(PaddingValues(bottom = padding.calculateBottomPadding()))
                             .imePadding()
-                            .captureBackdrop(backdropState)
                     ) {
                         if (state.projectUri == null) {
                             Box(
@@ -323,12 +318,11 @@ fun EditorScreen(
                         }
                     }
 
-                    // Floating Material 3 Frosted Top App Bar
+                    // Floating Material 3 Top App Bar
                     EditorTopAppBar(
                         state = state,
                         isSplitView = isSplitView,
                         wrapLines = wrapLines,
-                        backdropState = backdropState,
                         onNavigateBack = if (onNavigateBack != null) ({ handleBackNavigation() }) else null,
                         onToggleDrawer = {
                             coroutineScope.launch {
@@ -454,7 +448,6 @@ private fun EditorTopAppBar(
     state: EditorState,
     isSplitView: Boolean,
     wrapLines: Boolean,
-    backdropState: BackdropState?,
     onNavigateBack: (() -> Unit)?,
     onToggleDrawer: () -> Unit,
     onToggleSplitView: () -> Unit,
@@ -471,12 +464,9 @@ private fun EditorTopAppBar(
     val barShape = RoundedCornerShape(28.dp)
     var moreMenuExpanded by remember { mutableStateOf(false) }
 
-    MaterialFrostedSurface(
-        backdropState = backdropState,
+    FloatingSurface(
         shape = barShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        blurredAlpha = 0.86f,
-        blurRadius = 20.dp,
         borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         shadowElevation = 6.dp,
         modifier = modifier

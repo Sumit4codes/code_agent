@@ -31,9 +31,7 @@ import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.model.DiffHunk
 import com.koda.dev.core.model.DiffLineType
 import com.koda.dev.core.model.PendingChange
-import com.koda.dev.core.ui.material.MaterialFrostedSurface
-import com.koda.dev.core.ui.material.captureBackdrop
-import com.koda.dev.core.ui.material.rememberBackdropState
+import com.koda.dev.core.ui.material.FloatingSurface
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,7 +44,6 @@ fun DiffReviewScreen(
     onNavigateBack: (() -> Unit)? = null
 ) {
     val barShape = RoundedCornerShape(28.dp)
-    val backdropState = rememberBackdropState()
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val defaultTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 74.dp
@@ -62,7 +59,6 @@ fun DiffReviewScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .captureBackdrop(backdropState)
                     .padding(top = topClearance, bottom = navBottomInset),
                 contentAlignment = Alignment.Center
             ) {
@@ -100,8 +96,7 @@ fun DiffReviewScreen(
         } else {
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .captureBackdrop(backdropState),
+                    .fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 14.dp,
                     end = 14.dp,
@@ -158,13 +153,10 @@ fun DiffReviewScreen(
             }
         }
 
-        // Floating Material 3 Frosted Top Bar
-        MaterialFrostedSurface(
-            backdropState = backdropState,
+        // Floating Material 3 Top Bar
+        FloatingSurface(
             shape = barShape,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            blurredAlpha = 0.86f,
-            blurRadius = 20.dp,
             borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             shadowElevation = 6.dp,
             modifier = Modifier

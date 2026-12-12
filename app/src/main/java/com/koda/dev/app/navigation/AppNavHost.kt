@@ -59,12 +59,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.koda.dev.core.ui.material.BackdropState
 import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
-import com.koda.dev.core.ui.material.MaterialFrostedSurface
-import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
-import com.koda.dev.core.ui.material.rememberBackdropState
 import com.koda.dev.feature.chat.ChatScreen
 import com.koda.dev.feature.chat.ChatViewModel
 import com.koda.dev.feature.editor.DiffReviewScreen
@@ -131,8 +128,6 @@ fun AppNavHost(
         selectedTabIndex = TopLevelTab.PROJECTS.ordinal
     }
 
-    // Backdrop capture state for Material 3 frosted floating navigation bar
-    val navBackdropState = rememberBackdropState()
     val bottomNavClearance = if (isTopLevelRoute && !isKeyboardOpen) 82.dp else 0.dp
 
     CompositionLocalProvider(LocalFloatingNavBarClearance provides bottomNavClearance) {
@@ -141,13 +136,12 @@ fun AppNavHost(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // Main Screen NavHost with backdrop capture for Material 3 frosted chrome
+            // Main Screen NavHost
             NavHost(
             navController = navController,
             startDestination = Routes.PROJECTS,
             modifier = Modifier
-                .fillMaxSize()
-                .captureBackdrop(navBackdropState),
+                .fillMaxSize(),
             enterTransition = {
                 val fromRoute = initialState.destination.route
                 val toRoute = targetState.destination.route
@@ -326,7 +320,7 @@ fun AppNavHost(
             }
         }
 
-        // Floating Material 3 Frosted Bottom Navigation Bar
+        // Floating Material 3 Bottom Navigation Bar
         AnimatedVisibility(
             visible = isTopLevelRoute && !isKeyboardOpen,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -335,7 +329,6 @@ fun AppNavHost(
         ) {
             FloatingMaterialNavBar(
                 tabTransition = tabTransition,
-                backdropState = navBackdropState,
                 onSelectTab = { index ->
                     selectedTabIndex = index
                     if (currentRoute != Routes.PROJECTS) {
@@ -454,14 +447,13 @@ private fun TopLevelTabContainer(
 }
 
 /**
- * Floating Material 3 Expressive Navigation Bar with frosted tonal surface and
+ * Floating Material 3 Expressive Navigation Bar with tonal surface and
  * spring-animated sliding indicator pill synchronized with [tabTransition].
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FloatingMaterialNavBar(
     tabTransition: Transition<Int>,
-    backdropState: BackdropState?,
     onSelectTab: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -476,15 +468,12 @@ private fun FloatingMaterialNavBar(
         label = "nav_pill_position"
     ) { target -> target.toFloat() }
 
-    MaterialFrostedSurface(
-        backdropState = backdropState,
+    FloatingSurface(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp),
         shape = navBarShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        blurredAlpha = 0.86f,
-        blurRadius = 20.dp,
         borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         shadowElevation = 8.dp
     ) {

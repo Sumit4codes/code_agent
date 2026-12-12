@@ -43,10 +43,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
-import com.koda.dev.core.ui.material.MaterialFrostedSurface
-import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
-import com.koda.dev.core.ui.material.rememberBackdropState
 import com.termux.view.TerminalView
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -68,8 +66,6 @@ fun TerminalScreen(
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
     var bottomDockHeightPx by remember { mutableFloatStateOf(0f) }
 
-    // Hardware backdrop capture state for optical lens blur and refraction
-    val backdropState = rememberBackdropState()
     val floatingNavClearance = LocalFloatingNavBarClearance.current
     val navBarsBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val defaultTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 74.dp
@@ -89,12 +85,11 @@ fun TerminalScreen(
             .fillMaxSize()
             .background(TerminalBg)
     ) {
-        // Terminal Content Canvas (captured into backdrop state for Material 3 frosted chrome)
+        // Terminal Content Canvas
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .captureBackdrop(backdropState)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -295,14 +290,11 @@ fun TerminalScreen(
             )
         }
 
-        // Floating Material 3 Frosted Top Bar
+        // Floating Material 3 Top Bar
         val topBarShape = RoundedCornerShape(28.dp)
-        MaterialFrostedSurface(
-            backdropState = backdropState,
+        FloatingSurface(
             shape = topBarShape,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            blurredAlpha = 0.86f,
-            blurRadius = 20.dp,
             borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             shadowElevation = 6.dp,
             modifier = Modifier
@@ -500,14 +492,11 @@ fun TerminalScreen(
             )
         }
 
-        // Floating Material 3 Frosted Accessory Dock
+        // Floating Material 3 Accessory Dock
         val bottomDockShape = RoundedCornerShape(20.dp)
-        MaterialFrostedSurface(
-            backdropState = backdropState,
+        FloatingSurface(
             shape = bottomDockShape,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            blurredAlpha = 0.86f,
-            blurRadius = 20.dp,
             borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             shadowElevation = 6.dp,
             modifier = Modifier

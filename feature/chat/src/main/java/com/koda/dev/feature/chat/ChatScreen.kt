@@ -85,10 +85,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.koda.dev.core.model.MessageRole
 import com.koda.dev.core.model.PendingChange
-import com.koda.dev.core.ui.material.MaterialFrostedSurface
-import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
-import com.koda.dev.core.ui.material.rememberBackdropState
 import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 import com.koda.dev.feature.chat.components.ActiveTasksStrip
 import com.koda.dev.feature.chat.components.ChatInputBar
@@ -159,7 +157,6 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val scaffoldState = rememberTopAppBarState()
-    val backdropState = rememberBackdropState()
     var inputBarHeightPx by remember { mutableFloatStateOf(0f) }
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
@@ -263,7 +260,6 @@ fun ChatScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .captureBackdrop(backdropState)
                 ) {
                     // Pending changes banner
                     if (state.pendingChanges.isNotEmpty()) {
@@ -381,10 +377,9 @@ fun ChatScreen(
                 }
             }
 
-            // Floating Top Bar (Material 3 Expressive frosted tonal capsule)
+            // Floating Top Bar (Material 3 Expressive tonal capsule)
             val topBarShape = RoundedCornerShape(24.dp)
-            MaterialFrostedSurface(
-                backdropState = backdropState,
+            FloatingSurface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
@@ -396,8 +391,6 @@ fun ChatScreen(
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 shape = topBarShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                blurredAlpha = 0.86f,
-                blurRadius = 22.dp,
                 shadowElevation = 8.dp
             ) {
                 TopAppBar(
@@ -720,7 +713,7 @@ fun ChatScreen(
                 )
             }
 
-            // Floating Input Deck (Material 3 Expressive frosted tonal capsule)
+            // Floating Input Deck (Material 3 Expressive tonal capsule)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -799,7 +792,6 @@ fun ChatScreen(
                         }
                         inputText = newText
                     },
-                    backdropState = backdropState
                 )
             }
 

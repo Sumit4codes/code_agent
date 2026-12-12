@@ -56,10 +56,8 @@ import com.koda.dev.core.model.PopularProvider
 import com.koda.dev.core.model.PopularProviders
 import com.koda.dev.core.model.ProviderType
 import com.koda.dev.core.model.WebSearchEngine
-import com.koda.dev.core.ui.material.MaterialFrostedSurface
-import com.koda.dev.core.ui.material.captureBackdrop
+import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
-import com.koda.dev.core.ui.material.rememberBackdropState
 import com.koda.dev.core.ui.skills.SkillManagerDialog
 import com.koda.dev.feature.settings.qr.QrScannerDialog
 import kotlinx.coroutines.launch
@@ -91,8 +89,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     // Dynamic height of floating top bar
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
 
-    // Backdrop capture state for Material 3 frosted top bar
-    val backdropState = rememberBackdropState()
 
     Box(
         modifier = Modifier
@@ -103,11 +99,10 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
         val navBarsBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-        // Scrolling Settings Content Stream (captured into backdrop state for Material 3 frosted chrome)
+        // Scrolling Settings Content Stream
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .captureBackdrop(backdropState)
                 .verticalScroll(rememberScrollState())
                 .padding(
                     start = 14.dp + safeInsets.calculateStartPadding(layoutDirection),
@@ -223,14 +218,11 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             Spacer(Modifier.height(16.dp))
         }
 
-        // Floating Material 3 Frosted Top Bar
+        // Floating Material 3 Top Bar
         val topBarShape = RoundedCornerShape(28.dp)
-        MaterialFrostedSurface(
-            backdropState = backdropState,
+        FloatingSurface(
             shape = topBarShape,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            blurredAlpha = 0.86f,
-            blurRadius = 20.dp,
             borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             shadowElevation = 6.dp,
             modifier = Modifier

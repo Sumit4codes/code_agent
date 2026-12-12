@@ -62,8 +62,7 @@ import com.koda.dev.core.agent.ContextUsageState
 import com.koda.dev.core.model.AttachmentType
 import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.ProviderConfig
-import com.koda.dev.core.ui.material.BackdropState
-import com.koda.dev.core.ui.material.MaterialFrostedSurface
+import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
 import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +70,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Floating bottom prompt capsule styled with Material 3 Expressive frosted tonal chrome:
+ * Floating bottom prompt capsule styled with Material 3 Expressive tonal chrome:
  * - Multi-line prompt field with placeholder: "Ask anything..."
  * - Bottom strip with:
  *   - "+" options button (Goal mode, file/image attachments)
@@ -102,7 +101,6 @@ fun ChatInputBar(
     contextUsage: ContextUsageState = ContextUsageState(),
     onCompact: () -> Unit = {},
     onOpenDetails: () -> Unit = {},
-    backdropState: BackdropState? = null,
     modifier: Modifier = Modifier
 ) {
     var showOptionsSheet by remember { mutableStateOf(false) }
@@ -188,14 +186,11 @@ fun ChatInputBar(
                 }
             }
 
-            // Main Floating Frosted Composer Capsule
-            MaterialFrostedSurface(
-                backdropState = backdropState,
+            // Main Floating Composer Capsule
+            FloatingSurface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = capsuleShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                blurredAlpha = 0.86f,
-                blurRadius = 22.dp,
                 shadowElevation = 8.dp
             ) {
                 Column(
