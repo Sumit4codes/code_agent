@@ -63,7 +63,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +76,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -208,8 +208,10 @@ fun ChatScreen(
     // canScrollForward (not the manual-scroll tracker above) so the
     // scroll-to-bottom FAB also appears for restored mid-list positions,
     // where no manual scroll ever fires the tracker.
+    // Trivial boolean derivation from a fast-changing scroll state: computedStateOf
+    // (Compose 1.13+) avoids derivedStateOf's cache-invalidation cost on every tick.
     val isScrolledUp by remember {
-        derivedStateOf {
+        computedStateOf {
             listState.canScrollForward
         }
     }
@@ -374,7 +376,7 @@ fun ChatScreen(
                         }
 
                         if (state.isStreaming) {
-                            item(key = "streaming_bubble") {
+                            item(key = "streaming_bubble", contentType = "streaming") {
                                 StreamingBubble(
                                     streamingText = state.streamingText,
                                     streamingThinking = state.streamingThinking,
@@ -428,8 +430,8 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .onGloballyPositioned { coords ->
-                        topBarHeightPx = coords.size.height.toFloat()
+                    .onSizeChanged { size ->
+                        topBarHeightPx = size.height.toFloat()
                     }
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -774,8 +776,8 @@ fun ChatScreen(
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                    .onGloballyPositioned { coords ->
-                        inputBarHeightPx = coords.size.height.toFloat()
+                    .onSizeChanged { size ->
+                        inputBarHeightPx = size.height.toFloat()
                     }
             ) {
                 if (state.activeBackgroundTasks.isNotEmpty() || state.browserState.isAgentActive) {

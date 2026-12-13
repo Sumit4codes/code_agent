@@ -212,7 +212,7 @@ fun SessionHistorySheet(
                         .heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(sessions, key = { it.id }) { session ->
+                    items(sessions, key = { it.id }, contentType = { "session" }) { session ->
                         val isSelected = session.id == currentSessionId
                         SessionHistoryItem(
                             session = session,

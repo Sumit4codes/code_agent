@@ -419,7 +419,7 @@ private fun PendingAttachmentsRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(attachments, key = { it.id }) { attachment ->
+        items(attachments, key = { it.id }, contentType = { "attachment" }) { attachment ->
             PendingAttachmentChip(
                 attachment = attachment,
                 onRemove = { onRemove(attachment.id) }
@@ -439,7 +439,7 @@ private fun PendingAttachmentChip(
             withContext(Dispatchers.IO) {
                 runCatching {
                     val f = File(attachment.localFilePath!!)
-                    if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+                    com.koda.dev.feature.chat.decodeSampledBitmap(f)
                 }.getOrNull()
             }
         } else null

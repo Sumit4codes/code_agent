@@ -259,7 +259,7 @@ fun InChatDiffBottomSheet(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(pendingChanges, key = { it.id }) { change ->
+                    items(pendingChanges, key = { it.id }, contentType = { "diff_change" }) { change ->
                         val isSelected = change.id == currentChange.id
                         val (chipBadge, chipColor) = when (change.changeType) {
                             ChangeType.EDIT -> "EDIT" to Color(0xFFD29922)

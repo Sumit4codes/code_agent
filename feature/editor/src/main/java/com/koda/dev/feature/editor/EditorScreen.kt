@@ -33,7 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -379,8 +379,8 @@ fun EditorScreen(
                         },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .onGloballyPositioned { coords ->
-                                topBarHeightPx = coords.size.height.toFloat()
+                            .onSizeChanged { size ->
+                                topBarHeightPx = size.height.toFloat()
                             }
                     )
                 }
@@ -1075,7 +1075,7 @@ fun FileExplorerPane(
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items(state.breadcrumbs) { crumb ->
+                items(state.breadcrumbs, key = { it.uri.toString() }, contentType = { "breadcrumb" }) { crumb ->
                     val isLast = crumb == state.breadcrumbs.last()
                     val crumbShape = RoundedCornerShape(8.dp)
                     Box(
@@ -1196,7 +1196,7 @@ fun FileExplorerPane(
                         }
                     }
                 } else {
-                    items(filteredTree, key = { it.uri.toString() }) { node ->
+                    items(filteredTree, key = { it.uri.toString() }, contentType = { "file_node" }) { node ->
                         FileItemRow(
                             node = node,
                             isSelected = state.activeTabUri == node.uri,

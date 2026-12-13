@@ -34,7 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -204,7 +204,7 @@ fun ProjectsScreen(
                 }
 
                 // Project List Items
-                items(projects, key = { it.id }) { project ->
+                items(projects, key = { it.id }, contentType = { "project" }) { project ->
                     ProjectCard(
                         project = project,
                         onBrowse = {
@@ -231,8 +231,8 @@ fun ProjectsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .onGloballyPositioned { coords ->
-                    topBarHeightPx = coords.size.height.toFloat()
+                .onSizeChanged { size ->
+                    topBarHeightPx = size.height.toFloat()
                 }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -946,7 +946,7 @@ fun DirectoryPickerDialog(
                                 }
                             }
                         } else {
-                            items(subdirectories) { dir ->
+                            items(subdirectories, key = { it.absolutePath }, contentType = { "subdir" }) { dir ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier

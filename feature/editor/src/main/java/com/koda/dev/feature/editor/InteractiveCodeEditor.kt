@@ -182,6 +182,18 @@ fun InteractiveCodeEditor(
         result
     }
 
+    // Cache line-number measurements across draws: recomposition/scroll already
+    // recomputes gutterLines, but pure draw passes must not re-measure every line.
+    val measuredGutterLines = remember(gutterLines, textMeasurer, normalGutterStyle, activeGutterStyle) {
+        gutterLines.map { entry ->
+            val style = if (entry.isCurrent) activeGutterStyle else normalGutterStyle
+            entry to textMeasurer.measure(
+                text = "${entry.lineNumber}",
+                style = style
+            )
+        }
+    }
+
     val totalLogicalLines = maxOf(1, gutterLines.lastOrNull()?.lineNumber ?: 1)
     val gutterDigits = maxOf(2, totalLogicalLines.toString().length)
     val charWidthPx = remember(textMeasurer, normalGutterStyle) {
@@ -288,12 +300,7 @@ fun InteractiveCodeEditor(
                     .background(Color(0xFF161B22))
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    for (entry in gutterLines) {
-                        val style = if (entry.isCurrent) activeGutterStyle else normalGutterStyle
-                        val measured = textMeasurer.measure(
-                            text = "${entry.lineNumber}",
-                            style = style
-                        )
+                    for ((entry, measured) in measuredGutterLines) {
                         val x = size.width - measured.size.width - rightMarginPx
                         // Align mathematically on the exact baseline of the text line
                         val y = verticalPaddingPx + entry.baselinePx - measured.firstBaseline

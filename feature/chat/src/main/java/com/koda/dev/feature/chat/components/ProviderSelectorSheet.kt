@@ -138,7 +138,7 @@ fun ProviderSelectorSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(providers, key = { it.id }) { provider ->
+                    items(providers, key = { it.id }, contentType = { "provider" }) { provider ->
                         val isSelected = provider.id == activeProviderId || (activeProviderId == null && provider.isDefault)
                         val itemShape = RoundedCornerShape(14.dp)
 

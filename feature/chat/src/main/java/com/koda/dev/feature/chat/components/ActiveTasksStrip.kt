@@ -227,7 +227,7 @@ fun ActiveTasksStrip(
                             }
                         }
                     }
-                    items(tasks, key = { it.taskId }) { task ->
+                    items(tasks, key = { it.taskId }, contentType = { "task" }) { task ->
                         TaskChip(
                             task = task,
                             onClick = { selectedTask = task },

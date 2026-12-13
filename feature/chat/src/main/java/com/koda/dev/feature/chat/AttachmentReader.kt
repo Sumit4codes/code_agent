@@ -19,6 +19,23 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Decodes a downsampled bitmap (longest edge <= [maxDimensionPx]) for thumbnail
+ * chips, instead of materializing the full-resolution image on the heap.
+ * Call from a background dispatcher.
+ */
+internal fun decodeSampledBitmap(file: File, maxDimensionPx: Int = 256): Bitmap? {
+    if (!file.exists()) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    if (maxDim <= 0) return null
+    var sampleSize = 1
+    while (maxDim / (sampleSize * 2) >= maxDimensionPx) sampleSize *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    return BitmapFactory.decodeFile(file.absolutePath, options)
+}
+
 sealed class AttachmentReadOutcome {
     data class Added(val attachment: ChatAttachment) : AttachmentReadOutcome()
     data class Rejected(val fileName: String, val reason: String) : AttachmentReadOutcome()

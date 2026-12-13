@@ -17,7 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -143,7 +143,7 @@ fun DiffReviewScreen(
                     }
                 }
 
-                items(pendingChanges, key = { it.id }) { change ->
+                items(pendingChanges, key = { it.id }, contentType = { "diff_change" }) { change ->
                     PendingChangeCard(
                         change = change,
                         onApprove = { onApprove(change) },
@@ -162,8 +162,8 @@ fun DiffReviewScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .onGloballyPositioned { coords ->
-                    topBarHeightPx = coords.size.height.toFloat()
+                .onSizeChanged { size ->
+                    topBarHeightPx = size.height.toFloat()
                 }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 12.dp, vertical = 6.dp)

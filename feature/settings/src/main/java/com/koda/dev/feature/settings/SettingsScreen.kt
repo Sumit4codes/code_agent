@@ -33,7 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -228,8 +228,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .onGloballyPositioned { coords ->
-                    topBarHeightPx = coords.size.height.toFloat()
+                .onSizeChanged { size ->
+                    topBarHeightPx = size.height.toFloat()
                 }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -1602,7 +1602,7 @@ private fun ModelSelectorDialog(
                             modifier = Modifier.fillMaxSize().padding(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            items(filteredModels) { modelName ->
+                            items(filteredModels, key = { it }, contentType = { "model" }) { modelName ->
                                 val isSelected = modelName == selectedModel
                                 val itemShape = RoundedCornerShape(10.dp)
                                 Row(

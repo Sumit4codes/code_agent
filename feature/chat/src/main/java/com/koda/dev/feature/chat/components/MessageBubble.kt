@@ -238,7 +238,7 @@ private fun SentAttachmentChip(attachment: ChatAttachment) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val file = File(attachment.localFilePath!!)
-                    if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                    com.koda.dev.feature.chat.decodeSampledBitmap(file)
                 }.getOrNull()
             }
         } else null

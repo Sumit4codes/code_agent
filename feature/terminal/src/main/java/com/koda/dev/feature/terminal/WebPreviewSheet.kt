@@ -83,7 +83,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -655,8 +655,8 @@ fun WebPreviewSheet(
                         .weight(1f)
                         .fillMaxWidth()
                         .background(Color(0xFF090D12))
-                        .onGloballyPositioned { coords ->
-                            viewModel.setViewportSizePx(coords.size.width, coords.size.height)
+                        .onSizeChanged { size ->
+                            viewModel.setViewportSizePx(size.width, size.height)
                         }
                 ) {
                     AndroidView(
@@ -866,7 +866,7 @@ fun WebPreviewSheet(
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                items(displayedLogs, key = { it.id }) { entry ->
+                                items(displayedLogs, key = { it.id }, contentType = { "log_entry" }) { entry ->
                                     val color = when (entry.level) {
                                         BrowserConsoleLevel.ERROR -> Color(0xFFFF7B72)
                                         BrowserConsoleLevel.WARNING -> Color(0xFFD29922)

@@ -1,6 +1,5 @@
 package com.koda.dev.core.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -378,39 +378,46 @@ private fun FreeRamSparkline(freePercents: List<Float>, thresholdPercent: Float?
     val lineColor = MaterialTheme.colorScheme.primary
     val thresholdColor = MaterialTheme.colorScheme.error
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    Canvas(
+    // drawWithCache caches the Path across draws; onDrawBehind rewinds (buffer-reusing)
+    // and rebuilds it from the latest data instead of allocating a new Path per frame.
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(trackColor)
-    ) {
-        val width = size.width
-        val height = size.height
-        fun yFor(percent: Float): Float = height - (percent.coerceIn(0f, 100f) / 100f) * height
+            .drawWithCache {
+                val path = Path()
+                onDrawBehind {
+                    drawRect(trackColor, Offset.Zero, size)
+                    val width = size.width
+                    val height = size.height
+                    fun yFor(percent: Float): Float =
+                        height - (percent.coerceIn(0f, 100f) / 100f) * height
 
-        if (thresholdPercent != null && thresholdPercent in 0f..100f) {
-            val ty = yFor(thresholdPercent)
-            var x = 0f
-            while (x < width) {
-                drawLine(
-                    color = thresholdColor,
-                    start = Offset(x, ty),
-                    end = Offset(minOf(x + 12f, width), ty),
-                    strokeWidth = 2f
-                )
-                x += 20f
-            }
-        }
+                    if (thresholdPercent != null && thresholdPercent in 0f..100f) {
+                        val ty = yFor(thresholdPercent)
+                        var x = 0f
+                        while (x < width) {
+                            drawLine(
+                                color = thresholdColor,
+                                start = Offset(x, ty),
+                                end = Offset(minOf(x + 12f, width), ty),
+                                strokeWidth = 2f
+                            )
+                            x += 20f
+                        }
+                    }
 
-        if (freePercents.size >= 2) {
-            val path = Path()
-            freePercents.forEachIndexed { index, percent ->
-                val x = if (freePercents.size == 1) width / 2f else width * index / (freePercents.size - 1)
-                val y = yFor(percent)
-                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    if (freePercents.size >= 2) {
+                        path.rewind()
+                        freePercents.forEachIndexed { index, percent ->
+                            val x = width * index / (freePercents.size - 1)
+                            val y = yFor(percent)
+                            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(path = path, color = lineColor, style = Stroke(width = 3f))
+                    }
+                }
             }
-            drawPath(path = path, color = lineColor, style = Stroke(width = 3f))
-        }
-    }
+    )
 }
