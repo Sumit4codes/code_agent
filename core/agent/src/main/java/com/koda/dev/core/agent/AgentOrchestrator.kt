@@ -115,10 +115,21 @@ class AgentOrchestrator @Inject constructor(
                 Use `manage_task(action="status", task_id="...")` to inspect live progress, runtime, and output.
                 DECISION RULES:
                 1. KEEP RUNNING: If recent output shows active compilation, downloads, or ongoing test progress, allow it to continue.
-                2. KILL: If you see a [STALL WARNING], an infinite loop, or a prompt waiting on stdin that cannot be satisfied, call `manage_task(action="kill", task_id="...")` immediately.
+                2. ANSWER, THEN KILL: If a task prompts on stdin (license acceptance, `(y/N)`, confirmation), first call `manage_task(action="send_input", task_id="...", input="y")` once — installers like sdkmanager/apt only need a `y`. If it stays silent after that, or you see a [STALL WARNING]/infinite loop, call `manage_task(action="kill", task_id="...")` immediately.
                 3. Maximum 5 background tasks can run at once. Clean up tasks with `kill` when finished or no longer needed.
                 4. NEVER PIPE BUILDS/TESTS TO TAIL OR HEAD: Do NOT pipe long-running, test, or build commands to `tail` or `head` (e.g. `bash build.sh 2>&1 | tail -60` or `./gradlew ... | tail -n 50`). In Unix, `tail` buffers and blocks ALL output until the process exits (EOF), which prevents real-time streaming to the user chat UI and triggers false stall warnings. The task runner and circular buffer already automatically capture and truncate output. Run commands directly (e.g. `bash build.sh` or `./test.sh`).
                 5. NO BUSY-WAIT POLLING: Do NOT poll `manage_task(action="status")` repeatedly in a loop while waiting for a background task to finish. Active background tasks are already monitored live in the user interface. When a long task (build, test, daemon) is running: check status once to confirm it started cleanly, then provide a concise update to the user and END YOUR TURN (do not execute any more tools). The user can steer you or let you know when to proceed. Never loop calling manage_task(status).
+            """.trimIndent())
+            append("\n\n")
+            append("""
+                ANDROID ON-DEVICE BUILD TOOLCHAIN (building Koda Dev itself on this phone):
+                Requires JDK 21 + Android SDK platform 37.2. Do NOT improvise toolchain downloads. Use the shipped script:
+                1. Run `bash scripts/check-env.sh`. If it PASSES, build with `bash build.sh` (never pipe build/test/install commands to tail/head).
+                2. If it FAILS, run `bash scripts/setup-toolchain.sh` — one idempotent command that installs JDK 21, cmdline-tools in the correct layout, accepts SDK licenses, installs platforms;android-37.2 + build-tools, writes local.properties, and persists JAVA_HOME/ANDROID_HOME. Then re-run check-env.sh.
+                3. NEVER run bare `sdkmanager` without `yes |` (e.g. `yes | sdkmanager --licenses`) — it prompts interactively for licenses and stalls background tasks. If a license prompt appears anyway, answer via `manage_task(action="send_input", input="y")`.
+                4. sdkmanager must live at `ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager`. If you ever extract cmdline-tools manually: unzip into a TEMP dir, then MOVE the inner `cmdline-tools` folder to `cmdline-tools/latest`. Never unzip inside `latest/` — that creates `latest/cmdline-tools/` and fails with "Could not determine SDK root".
+                5. Environment variables set in one execute_command do NOT persist to the next shell. The setup script persists them in ~/.bashrc; still prefix build commands harmlessly, e.g. `export JAVA_HOME=... ANDROID_HOME=... && bash build.sh`.
+                6. If the same command fails twice with the same error, STOP retrying variations — change approach (different flag/path/tool), or explain the blocker to the user.
             """.trimIndent())
             append("\n\n")
             append("""
@@ -169,6 +180,7 @@ class AgentOrchestrator @Inject constructor(
         var consecutiveRunningStatusChecks = 0
         var lastRunningStatusTaskId: String? = null
         var autoCompactionAttempts = 0
+        val repetitionGuard = RepetitionGuard()
 
         while (currentCoroutineContext().isActive) {
             iteration++
@@ -472,6 +484,16 @@ class AgentOrchestrator @Inject constructor(
                 } else if (cleanName != ToolNames.MANAGE_TASK) {
                     consecutiveRunningStatusChecks = 0
                     lastRunningStatusTaskId = null
+                }
+
+                // Anti-repetition guard: same command failing with the same error twice
+                // means variations of it will keep failing — tell the model to change approach.
+                if (!result.success && cleanName != ToolNames.MANAGE_TASK) {
+                    repetitionGuard.recordFailure(cleanName, tc.arguments, toolOutput)?.let { notice ->
+                        toolOutput += "\n\n$notice"
+                    }
+                } else if (result.success && cleanName != ToolNames.MANAGE_TASK) {
+                    repetitionGuard.recordSuccess(cleanName, tc.arguments)
                 }
 
                 onEvent?.invoke(
