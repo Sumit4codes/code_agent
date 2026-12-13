@@ -24,7 +24,8 @@ data class TaskSummary(
     val silenceSeconds: Long,
     val isStalled: Boolean,
     val isDaemon: Boolean,
-    val detectedUrls: List<String> = emptyList()
+    val detectedUrls: List<String> = emptyList(),
+    val pid: Int? = null
 )
 
 /**
@@ -121,6 +122,8 @@ data class ManagedTask(
     @Volatile var exitCode: Int? = null,
     private val detectedUrls: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
 ) {
+    /** Host PID of the child process (for /proc RSS sampling); null if unavailable. */
+    val pid: Int? = runCatching { process.pid().toInt() }.getOrNull()
     val isAlive: Boolean
         get() = process.isAlive && !isKilled
 
@@ -237,7 +240,8 @@ class ManagedTaskManager @Inject constructor(
                     silenceSeconds = task.silenceSeconds,
                     isStalled = task.isStalled,
                     isDaemon = task.isDaemon,
-                    detectedUrls = task.snapshotUrls()
+                    detectedUrls = task.snapshotUrls(),
+                    pid = task.pid
                 )
             }
         _activeTasksFlow.value = current
@@ -433,7 +437,8 @@ class ManagedTaskManager @Inject constructor(
                 silenceSeconds = task.silenceSeconds,
                 isStalled = task.isStalled,
                 isDaemon = task.isDaemon,
-                detectedUrls = task.snapshotUrls()
+                detectedUrls = task.snapshotUrls(),
+                pid = task.pid
             )
         }
     }
