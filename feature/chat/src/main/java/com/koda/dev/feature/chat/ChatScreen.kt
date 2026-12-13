@@ -89,6 +89,7 @@ import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
 import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 import com.koda.dev.feature.chat.components.ActiveTasksStrip
+import com.koda.dev.feature.chat.components.AskUserSheet
 import com.koda.dev.feature.chat.components.ChatInputBar
 import com.koda.dev.feature.chat.components.ContextUsageDialog
 import com.koda.dev.feature.chat.components.EmptyChatState
@@ -111,6 +112,7 @@ fun ChatScreen(
     onNavigateBack: (() -> Unit)? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val pendingQuestion by viewModel.pendingQuestion.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -894,6 +896,14 @@ fun ChatScreen(
             onDeleteSession = { sessionId ->
                 viewModel.deleteSession(sessionId)
             }
+        )
+    }
+
+    pendingQuestion?.let { call ->
+        AskUserSheet(
+            call = call,
+            onAnswer = { answer -> viewModel.answerPendingQuestion(call.id, answer) },
+            onDismiss = { viewModel.dismissPendingQuestion(call.id) }
         )
     }
 

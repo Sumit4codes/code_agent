@@ -11,8 +11,10 @@ import com.koda.dev.core.agent.ContextEstimator
 import com.koda.dev.core.agent.ContextHygiene
 import com.koda.dev.core.agent.ContextUsageState
 import com.koda.dev.core.agent.HistoryCompactor
+import com.koda.dev.core.agent.AskUserAnswer
 import com.koda.dev.core.agent.PendingChangeActionResult
 import com.koda.dev.core.agent.PendingChangeManager
+import com.koda.dev.core.agent.PendingQuestionStore
 import com.koda.dev.core.agent.ToolExecutor
 import com.koda.dev.core.agent.ToolRegistry
 import com.koda.dev.core.agent.service.AgentWorkManager
@@ -112,11 +114,24 @@ class ChatViewModel @Inject constructor(
     private val fileSystem: ProjectFileSystem,
     private val attachmentReader: ChatAttachmentReader,
     private val skillInstaller: GitHubSkillInstaller? = null,
-    private val skillDiscovery: WorkspaceSkillDiscovery? = null
+    private val skillDiscovery: WorkspaceSkillDiscovery? = null,
+    private val pendingQuestionStore: PendingQuestionStore = PendingQuestionStore()
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
+
+    /** Pending structured agent question (ask_user tool), null when none. */
+    val pendingQuestion: StateFlow<com.koda.dev.core.agent.PendingQuestionCall?> =
+        pendingQuestionStore.pending
+
+    fun answerPendingQuestion(callId: String, answer: AskUserAnswer) {
+        pendingQuestionStore.answer(callId, answer)
+    }
+
+    fun dismissPendingQuestion(callId: String) {
+        pendingQuestionStore.dismiss(callId)
+    }
 
     private var chatHistory: List<ChatMessage> = emptyList()
     private var agentJob: Job? = null
