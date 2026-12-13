@@ -12,6 +12,7 @@ Koda Dev: Android-native AI coding agent + Linux terminal, Kotlin/Compose multi-
 - Filter by class pattern with `*`: `./test.sh -c PathSafetyTest`
 - Run specific module with class: `./test.sh -m core:files -c PathSafetyTest`
 - Env diagnostics: `./build.sh --check` (delegates to `scripts/check-env.sh`)
+- Toolchain provisioning: `bash scripts/setup-toolchain.sh` (idempotent JDK 21 + SDK platform 37.2 + licenses + persisted env; `--dry-run` prints plan, `--sdk=` overrides root). `bash scripts/check-env.sh --fix` runs it on failure then re-checks. The on-device agent prompts direct toolchain setup here instead of improvising sdkmanager downloads (see `docs/ON_DEVICE_BUILD_CASE_STUDY.md`)
 - Build debug APK: `./build.sh` (default)
 - Build release APK: `./build.sh --release`
 - Build AAB: `./build.sh --bundle`

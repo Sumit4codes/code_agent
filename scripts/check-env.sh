@@ -11,6 +11,12 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# --fix: after reporting failures, run setup-toolchain.sh and re-check (once).
+FIX_MODE=0
+if [ "${1:-}" = "--fix" ]; then
+    FIX_MODE=1
+fi
+
 # Formatting
 if [ -t 1 ]; then
     BOLD="\033[1m"
@@ -215,5 +221,11 @@ if [ "$ALL_PASS" = true ] && [ "$ERRORS" -eq 0 ]; then
 else
     echo -e "${RED}${BOLD}✖ Environment Check FAILED with $ERRORS error(s) and $WARNINGS warning(s).${RESET}"
     echo -e "Review the instructions above to resolve the missing requirements."
+    if [ "$FIX_MODE" = 1 ] && [ -z "${KODA_SETUP_RAN:-}" ] && [ -f "$SCRIPT_DIR/setup-toolchain.sh" ]; then
+        echo -e "${BOLD}→ --fix: running scripts/setup-toolchain.sh ...${RESET}"
+        KODA_SETUP_RAN=1 bash "$SCRIPT_DIR/setup-toolchain.sh" || exit 1
+        echo -e "${BOLD}→ --fix: re-running environment check ...${RESET}"
+        exec bash "$SCRIPT_DIR/check-env.sh"
+    fi
     exit 1
 fi

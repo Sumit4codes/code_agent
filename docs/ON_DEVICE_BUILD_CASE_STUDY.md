@@ -137,8 +137,10 @@ detecting `| tail`/`| head` in `execute_command` for long-running installs and w
 The script is diagnostic-only. Worse, its SDK remediation hint assumes the tool whose absence is
 the problem:
 `→ Install via: sdkmanager "platforms;android-37.2"` — printed precisely when sdkmanager does
-not exist. AAPT2 +x is a manual instruction; `build.sh` also fails to self-heal it (it only
-passes the override path to Gradle).
+not exist. For AAPT2, `check-env.sh` only warns to `chmod +x` manually (note: `build.sh` *does*
+self-heal the bundled candidate in its candidate loop, but silently ignores custom
+`--aapt2`/`AAPT2_OVERRIDE` paths that lack +x — and an agent that never reaches `build.sh`
+stalls here regardless).
 
 ### Expected
 

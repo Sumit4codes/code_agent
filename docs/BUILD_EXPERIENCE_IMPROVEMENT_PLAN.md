@@ -59,10 +59,12 @@ Acceptance: unit test — two identical failing `execute_command` results produc
 the 2nd; distinct commands unaffected. *(CS-004)*
 
 ### 0.4 Self-heal executable bits in `build.sh`
-In `setup_aapt2()`, `chmod +x` the bundled aapt2 if present-but-not-executable (one line,
-idempotent). Same for any `tools/bin/*` helper the build invokes.
+`setup_aapt2()` already self-heals the *bundled* candidate (`chmod +x` in its candidate loop);
+extend the same treatment to custom `--aapt2`/`AAPT2_OVERRIDE` paths, which are currently
+silently ignored unless already executable.
 
-Acceptance: `chmod -x tools/bin/arm64-v8a/aapt2 && ./build.sh` proceeds past aapt2 setup. *(CS-006, CS-007)*
+Acceptance: `HAND_AAPT2=/tmp/aapt2-copy ./build.sh --aapt2 /tmp/aapt2-copy` proceeds past aapt2
+setup even when the copy lacks +x. *(CS-006, CS-007)*
 
 ---
 

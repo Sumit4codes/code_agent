@@ -239,12 +239,17 @@ setup_aapt2() {
 
     local aapt2_target=""
 
-    # 1. Check custom path provided via flag or env
-    if [ -n "$CUSTOM_AAPT2" ] && [ -x "$CUSTOM_AAPT2" ]; then
-        aapt2_target="$CUSTOM_AAPT2"
-    elif [ -n "${AAPT2_OVERRIDE:-}" ] && [ -x "$AAPT2_OVERRIDE" ]; then
-        aapt2_target="$AAPT2_OVERRIDE"
-    fi
+    # 1. Check custom path provided via flag or env (self-heal +x, like step 2 below)
+    local cand
+    for cand in "$CUSTOM_AAPT2" "${AAPT2_OVERRIDE:-}"; do
+        if [ -n "$cand" ] && [ -f "$cand" ]; then
+            chmod +x "$cand" 2>/dev/null || true
+            if [ -x "$cand" ]; then
+                aapt2_target="$cand"
+                break
+            fi
+        fi
+    done
 
     # 2. Check architecture - if aarch64/arm64, use bundled ARM64 binary if not already set
     if [ -z "$aapt2_target" ] && { [ "$host_arch" = "aarch64" ] || [ "$host_arch" = "arm64" ]; }; then
