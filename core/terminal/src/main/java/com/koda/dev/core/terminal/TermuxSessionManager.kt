@@ -43,6 +43,12 @@ class TermuxSessionManager @Inject constructor(
         val effectiveDir = if (workingDir != null && workingDir.exists() && workingDir.isDirectory) {
             workingDir
         } else {
+            if (workingDir != null) {
+                android.util.Log.w(
+                    "TermuxSessionManager",
+                    "Working dir unavailable ($workingDir); falling back to $rootDir"
+                )
+            }
             rootDir
         }
         val isUbuntu = nativeBinaryManager?.isUbuntuReady() == true || ubuntuBootstrapManager?.isInstalled() == true

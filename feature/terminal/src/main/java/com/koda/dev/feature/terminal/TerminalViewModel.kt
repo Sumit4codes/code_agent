@@ -85,6 +85,15 @@ class TerminalViewModel @Inject constructor(
 
     private val sessionHolders = mutableListOf<SessionHolder>()
 
+    /**
+     * Explicit working directory for newly created sessions, set by openProject.
+     * Session creation must not rely solely on the shared terminalExecutor's
+     * activeDirectory global state (bound by Chat too, and silently null when the
+     * project folder is inaccessible) — that mismatch opened sheet terminals in
+     * the app files dir while the header claimed the project path.
+     */
+    private var sessionWorkDir: File? = null
+
     private fun getNextSessionIndex(): Int {
         val usedIndices = sessionHolders.mapNotNull { holder ->
             val match = Regex("""^Session (\d+)$""").matchEntire(holder.title)
@@ -225,19 +234,34 @@ class TerminalViewModel @Inject constructor(
             val workDir = treeUri?.let { FileProjectFileSystem.uriToFile(it) }
                 ?: File(rawUri.removePrefix("file://"))
 
-            terminalExecutor.bind(fileSystem, treeUri, if (workDir.exists()) workDir else null)
+            val accessible = workDir.exists() && workDir.isDirectory
+            sessionWorkDir = if (accessible) workDir else null
+            terminalExecutor.bind(fileSystem, treeUri, if (accessible) workDir else null)
             val currentDir = terminalExecutor.activeDirectory?.absolutePath
-                ?: workDir.absolutePath
+                ?: if (accessible) workDir.absolutePath else ""
 
             _uiState.update { current ->
+                val newEntries = current.entries + TerminalEntry(
+                    text = "Workspace switched to: ${project.name} ($currentDir)",
+                    type = TerminalEntryType.SYSTEM
+                ) + if (!accessible) {
+                    listOf(
+                        TerminalEntry(
+                            text = "WARNING: Project folder is not accessible: ${workDir.absolutePath}\n" +
+                                "Terminal opened in the app files directory instead. Check the " +
+                                "All files access permission and that shared storage is mounted, " +
+                                "then restart the session.",
+                            type = TerminalEntryType.SYSTEM
+                        )
+                    )
+                } else {
+                    emptyList()
+                }
                 current.copy(
                     projectName = project.name,
                     projectId = projectId,
                     workingDirectory = currentDir,
-                    entries = current.entries + TerminalEntry(
-                        text = "Workspace switched to: ${project.name} ($currentDir)",
-                        type = TerminalEntryType.SYSTEM
-                    )
+                    entries = newEntries
                 )
             }
             restartSession()
@@ -265,7 +289,7 @@ class TerminalViewModel @Inject constructor(
         var session: TerminalSession? = null
         val mgr = termuxSessionManager
         if (mgr != null) {
-            val workDir = terminalExecutor.activeDirectory
+            val workDir = sessionWorkDir ?: terminalExecutor.activeDirectory
             try {
                 session = mgr.createSession(workDir, client)
             } catch (e: Throwable) {
@@ -463,7 +487,7 @@ class TerminalViewModel @Inject constructor(
             var newSession: TerminalSession? = null
             val mgr = termuxSessionManager
             if (mgr != null) {
-                val workDir = terminalExecutor.activeDirectory
+                val workDir = sessionWorkDir ?: terminalExecutor.activeDirectory
                 try {
                     newSession = mgr.createSession(workDir, client)
                 } catch (e: Throwable) {

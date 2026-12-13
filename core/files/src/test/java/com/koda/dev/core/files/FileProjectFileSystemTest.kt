@@ -153,4 +153,32 @@ class FileProjectFileSystemTest {
         assertNull(collision)
         assertTrue(fileSystem.exists(renamedUri))
     }
+
+    @Test
+    fun safDocumentIdToFilePathMapsVolumes() {
+        assertEquals(
+            "/storage/emulated/0/Download/code_agent",
+            FileProjectFileSystem.safDocumentIdToFilePath("primary:Download/code_agent")
+        )
+        assertEquals(
+            "/storage/emulated/0/Documents/notes.txt",
+            FileProjectFileSystem.safDocumentIdToFilePath("home:notes.txt")
+        )
+        assertEquals(
+            "/data/media/0/DCIM/x.jpg",
+            FileProjectFileSystem.safDocumentIdToFilePath("raw:/data/media/0/DCIM/x.jpg")
+        )
+        assertEquals(
+            "/storage/1234-ABCD/Music/song.mp3",
+            FileProjectFileSystem.safDocumentIdToFilePath("1234-ABCD:Music/song.mp3")
+        )
+        assertEquals(
+            "/storage/emulated/0/Android/data",
+            FileProjectFileSystem.safDocumentIdToFilePath("primary:/Android/data")
+        )
+        assertEquals(
+            "/already/absolute/path",
+            FileProjectFileSystem.safDocumentIdToFilePath("/already/absolute/path")
+        )
+    }
 }

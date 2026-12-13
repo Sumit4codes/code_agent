@@ -202,12 +202,57 @@ class FileProjectFileSystem(
             } catch (_: RuntimeException) {
                 null
             }
+            // SAF content:// tree/document URIs: derive the on-disk path from the
+            // document id (e.g. "primary:Download/code_agent"), otherwise uri.path
+            // yields a bogus "/tree/primary:Download/code_agent" file.
+            val scheme = try {
+                uri.scheme
+            } catch (_: RuntimeException) {
+                null
+            }
+            if (scheme == "content" && path != null) {
+                val marker = when {
+                    path.contains("/tree/") -> "/tree/"
+                    path.contains("/document/") -> "/document/"
+                    else -> null
+                }
+                if (marker != null) {
+                    val documentId = path.substringAfter(marker)
+                    if (documentId.isNotBlank()) {
+                        return File(safDocumentIdToFilePath(documentId))
+                    }
+                }
+            }
             val raw = path ?: uri.toString()
             val clean = when {
                 raw.startsWith("file://") -> raw.removePrefix("file://")
                 else -> raw
             }
             return File(clean)
+        }
+
+        /**
+         * Maps a decoded SAF document id to an absolute file path.
+         * Handles `primary:` (internal shared storage), `home:` (Documents),
+         * `raw:` (already an absolute path), and `<volume>:<path>` generally.
+         * Pure string logic (input must already be URL-decoded) for unit testing.
+         */
+        fun safDocumentIdToFilePath(documentId: String): String {
+            val id = documentId.trim()
+            return when {
+                id.startsWith("raw:") -> id.removePrefix("raw:")
+                id.startsWith("primary:") ->
+                    "/storage/emulated/0/" + id.removePrefix("primary:").trimStart('/')
+                id.startsWith("home:") ->
+                    "/storage/emulated/0/Documents/" + id.removePrefix("home:").trimStart('/')
+                id.contains(':') -> {
+                    val volume = id.substringBefore(':')
+                    val rest = id.substringAfter(':').trimStart('/')
+                    if (rest.isEmpty()) "/storage/$volume" else "/storage/$volume/$rest"
+                }
+                id.startsWith("/") -> id
+                else -> "/storage/emulated/0/$id"
+            }
         }
     }
 }
