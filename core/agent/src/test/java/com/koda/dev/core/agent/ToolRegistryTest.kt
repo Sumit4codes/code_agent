@@ -21,4 +21,12 @@ class ToolRegistryTest {
         assertTrue(spec!!.parameters.required.containsAll(listOf("question", "options")))
         assertTrue(spec.parameters.properties.keys.containsAll(listOf("question", "options", "allow_custom")))
     }
+
+    @Test
+    fun `get_device_metrics is exposed as a read-only tool with no required parameters`() {
+        val spec = ToolRegistry.allSpecs().firstOrNull { it.name == ToolNames.GET_DEVICE_METRICS }
+        assertNotNull(spec)
+        assertTrue(ToolNames.ALL.contains(ToolNames.GET_DEVICE_METRICS))
+        assertTrue(spec!!.parameters.required.isEmpty())
+    }
 }

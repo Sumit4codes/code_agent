@@ -50,6 +50,8 @@ class DeviceMetricsCollector @Inject constructor(
     private var refCount = 0
     private var samplingJob: Job? = null
     private var previousCpu: ProcFileParsers.CpuTimes? = null
+    private var previousElapsedCpuMs: Long? = null
+    private var previousSampleWallMs: Long? = null
 
     @Synchronized
     fun acquire() {
@@ -121,6 +123,24 @@ class DeviceMetricsCollector @Inject constructor(
         }
         val loadAvg = readProcFile("loadavg")?.let { ProcFileParsers.parseLoadAvg(it) }
 
+        // Own-process CPU fallback: /proc/stat + /proc/loadavg are denied to the app
+        // UID by SELinux (proc_stat/proc_loadavg labels), unlike /proc/meminfo.
+        val elapsedCpuMs = runCatching { Process.getElapsedCpuTime() }.getOrNull()
+        val appCpuPercent = runCatching {
+            val prevElapsed = previousElapsedCpuMs
+            val prevWall = previousSampleWallMs
+            if (elapsedCpuMs != null && prevElapsed != null && prevWall != null) {
+                val wallDelta = now - prevWall
+                if (wallDelta > 0) ((elapsedCpuMs - prevElapsed).toFloat() / wallDelta.toFloat()) * 100f else null
+            } else {
+                null
+            }
+        }.getOrNull()
+        if (elapsedCpuMs != null) {
+            previousElapsedCpuMs = elapsedCpuMs
+            previousSampleWallMs = now
+        }
+
         // --- App PSS ---
         val appPssBytes = runCatching {
             val infos = activityManager?.getProcessMemoryInfo(intArrayOf(Process.myPid()))
@@ -189,9 +209,14 @@ class DeviceMetricsCollector @Inject constructor(
 
         // --- Storage ---
         val storageInternal = runCatching { StatFs(context.filesDir.absolutePath).availableBytes }.getOrNull()
+        val storageInternalTotal = runCatching { StatFs(context.filesDir.absolutePath).totalBytes }.getOrNull()
         val storageShared = runCatching {
             val sdcard = File("/sdcard")
             if (sdcard.exists()) StatFs(sdcard.absolutePath).availableBytes else null
+        }.getOrNull()
+        val storageSharedTotal = runCatching {
+            val sdcard = File("/sdcard")
+            if (sdcard.exists()) StatFs(sdcard.absolutePath).totalBytes else null
         }.getOrNull()
 
         return DeviceMetricsSnapshot(
@@ -204,6 +229,7 @@ class DeviceMetricsCollector @Inject constructor(
             swapFreeBytes = swapFree,
             appPssBytes = appPssBytes,
             cpuPercent = cpuPercent,
+            appCpuPercent = appCpuPercent,
             loadAvg1m = loadAvg,
             thermalStatus = thermalStatus,
             thermalHeadroom = thermalHeadroom,
@@ -211,7 +237,9 @@ class DeviceMetricsCollector @Inject constructor(
             batteryCharging = batteryCharging,
             batteryTempC = batteryTempC,
             storageFreeInternalBytes = storageInternal,
+            storageTotalInternalBytes = storageInternalTotal,
             storageFreeSharedBytes = storageShared,
+            storageTotalSharedBytes = storageSharedTotal,
             lmkRisk = risk,
             riskFactors = factors,
             topProcesses = topProcesses.take(MAX_TOP_PROCESSES)

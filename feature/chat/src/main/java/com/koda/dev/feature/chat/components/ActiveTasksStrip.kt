@@ -74,6 +74,7 @@ fun ActiveTasksStrip(
     browserActive: Boolean = false,
     browserActionLabel: String? = null,
     onWatchBrowser: (() -> Unit)? = null,
+    processMemoryByTask: Map<String, Long> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     if (tasks.isEmpty() && !browserActive) return
@@ -231,7 +232,8 @@ fun ActiveTasksStrip(
                             task = task,
                             onClick = { selectedTask = task },
                             onKill = { onKillTask(task.taskId) },
-                            onOpenPreview = onOpenPreview
+                            onOpenPreview = onOpenPreview,
+                            rssBytes = processMemoryByTask[task.taskId]
                         )
                     }
                 }
@@ -266,7 +268,8 @@ private fun TaskChip(
     task: TaskSummary,
     onClick: () -> Unit,
     onKill: () -> Unit,
-    onOpenPreview: ((String) -> Unit)? = null
+    onOpenPreview: ((String) -> Unit)? = null,
+    rssBytes: Long? = null
 ) {
     val isStalled = task.isStalled
     val chipShape = RoundedCornerShape(10.dp)
@@ -322,7 +325,12 @@ private fun TaskChip(
                 color = if (isStalled) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest
             ) {
                 Text(
-                    text = if (isStalled) "${task.silenceSeconds}s silent" else "${task.runtimeSeconds}s",
+                    text = buildString {
+                        append(if (isStalled) "${task.silenceSeconds}s silent" else "${task.runtimeSeconds}s")
+                        rssBytes?.let { rss ->
+                            append(" · ${com.koda.dev.core.model.formatBytes(rss)}")
+                        }
+                    },
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,

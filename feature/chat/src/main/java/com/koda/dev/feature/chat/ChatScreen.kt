@@ -89,6 +89,8 @@ import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
 import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 import com.koda.dev.feature.chat.components.ActiveTasksStrip
+import com.koda.dev.core.model.LmkRisk
+import com.koda.dev.core.ui.components.DeviceHealthSheet
 import com.koda.dev.feature.chat.components.AskUserSheet
 import com.koda.dev.feature.chat.components.ChatInputBar
 import com.koda.dev.feature.chat.components.ContextUsageDialog
@@ -113,6 +115,9 @@ fun ChatScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pendingQuestion by viewModel.pendingQuestion.collectAsStateWithLifecycle()
+    val deviceMetrics by viewModel.deviceMetrics.collectAsStateWithLifecycle()
+    val deviceMetricsHistory by viewModel.deviceMetricsHistory.collectAsStateWithLifecycle()
+    var showHealthSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -784,6 +789,9 @@ fun ChatScreen(
                             showWebPreviewSheet = true
                         },
                         browserActive = state.browserState.isAgentActive,
+                        processMemoryByTask = deviceMetrics?.topProcesses
+                            ?.mapNotNull { entry -> entry.taskId?.let { it to entry.rssBytes } }
+                            ?.toMap() ?: emptyMap(),
                         browserActionLabel = state.browserState.lastAgentAction,
                         onWatchBrowser = {
                             webPreviewInitialUrl = null
@@ -831,6 +839,9 @@ fun ChatScreen(
                     contextUsage = state.contextUsage,
                     onCompact = { viewModel.compactHistory() },
                     onOpenDetails = { showContextDialog = true },
+                    ramFreePercent = deviceMetrics?.ramFreePercent,
+                    ramRisk = deviceMetrics?.lmkRisk ?: LmkRisk.LOW,
+                    onRamClick = { showHealthSheet = true },
                     onSelectGoal = {
                         val current = inputText.trim()
                         val newText = if (current.startsWith("/goal", ignoreCase = true)) {
@@ -905,6 +916,16 @@ fun ChatScreen(
             onAnswer = { answer -> viewModel.answerPendingQuestion(call.id, answer) },
             onDismiss = { viewModel.dismissPendingQuestion(call.id) }
         )
+    }
+
+    if (showHealthSheet) {
+        deviceMetrics?.let { metrics ->
+            DeviceHealthSheet(
+                snapshot = metrics,
+                history = deviceMetricsHistory,
+                onDismiss = { showHealthSheet = false }
+            )
+        }
     }
 
     if (showDiffBottomSheet && state.pendingChanges.isNotEmpty()) {

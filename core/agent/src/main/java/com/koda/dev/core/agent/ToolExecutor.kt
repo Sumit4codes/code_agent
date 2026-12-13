@@ -50,7 +50,8 @@ class ToolExecutor @Inject constructor(
     private val webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher,
     private val browserController: AgentBrowserController,
     private val skillDiscovery: com.koda.dev.core.data.skills.WorkspaceSkillDiscovery? = null,
-    val pendingQuestionStore: PendingQuestionStore = PendingQuestionStore()
+    val pendingQuestionStore: PendingQuestionStore = PendingQuestionStore(),
+    private val deviceMetricsCollector: com.koda.dev.core.terminal.DeviceMetricsCollector? = null
 ) {
     // Secondary constructor with shared terminal executor for tests/lightweight usage
     constructor(
@@ -59,7 +60,8 @@ class ToolExecutor @Inject constructor(
         webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher = com.koda.dev.core.data.web.DefaultWebPageFetcher(),
         browserController: AgentBrowserController = NoOpAgentBrowserController(),
         skillDiscovery: com.koda.dev.core.data.skills.WorkspaceSkillDiscovery? = null,
-        pendingQuestionStore: PendingQuestionStore = PendingQuestionStore()
+        pendingQuestionStore: PendingQuestionStore = PendingQuestionStore(),
+        deviceMetricsCollector: com.koda.dev.core.terminal.DeviceMetricsCollector? = null
     ) : this(
         terminalExecutor,
         (terminalExecutor as? com.koda.dev.core.terminal.PosixTerminalExecutor)?.let {
@@ -69,7 +71,8 @@ class ToolExecutor @Inject constructor(
         webPageFetcher,
         browserController,
         skillDiscovery,
-        pendingQuestionStore
+        pendingQuestionStore,
+        deviceMetricsCollector
     )
 
     private var fileSystem: ProjectFileSystem? = null
@@ -141,6 +144,9 @@ class ToolExecutor @Inject constructor(
             }
             if (cleanName == ToolNames.ASK_USER) {
                 return@withContext executeAskUser(args)
+            }
+            if (cleanName == ToolNames.GET_DEVICE_METRICS) {
+                return@withContext executeGetDeviceMetrics()
             }
             if (cleanName == ToolNames.BROWSER_NAVIGATE) {
                 return@withContext executeBrowserNavigate(args)
@@ -810,6 +816,7 @@ class ToolExecutor @Inject constructor(
                 sb.append("Status: ${if (status.isAlive) "RUNNING" else "EXITED (code: ${status.exitCode})"}\n")
                 sb.append("Runtime: ${status.runtimeSeconds}s\n")
                 sb.append("Silence: ${status.silenceSeconds}s since last output\n")
+                deviceMetricsStatusLine()?.let { sb.append(it).append("\n") }
                 if (status.detectedUrls.isNotEmpty()) {
                     sb.append("[PREVIEW AVAILABLE] Local dev server URL(s): ${status.detectedUrls.joinToString(", ")}\n")
                 }
@@ -912,6 +919,23 @@ class ToolExecutor @Inject constructor(
             }
         }
         return ToolResult(true, payload.toString())
+    }
+
+    private suspend fun executeGetDeviceMetrics(): ToolResult {
+        val collector = deviceMetricsCollector
+            ?: return ToolResult(false, "Device metrics are unavailable in this environment.")
+        return ToolResult(true, collector.snapshotNow().formatForAgent())
+    }
+
+    /** One-line live metrics appended to manage_task status so stalls are diagnosed with evidence. */
+    private fun deviceMetricsStatusLine(): String? {
+        val collector = deviceMetricsCollector ?: return null
+        // Non-suspending path (executeManageTask is not a suspend fun): use the
+        // sampler's latest snapshot; the get_device_metrics tool does a fresh one-shot.
+        return collector.latest.value
+            ?.formatForAgent()
+            ?.take(320)
+            ?.let { "\nDevice: $it" }
     }
 
     private suspend fun executeBrowserNavigate(args: JsonObject): ToolResult {

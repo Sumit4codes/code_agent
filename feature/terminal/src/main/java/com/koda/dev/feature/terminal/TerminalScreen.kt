@@ -42,9 +42,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.koda.dev.core.model.LmkRisk
 import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
 import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.components.DeviceHealthSheet
+import com.koda.dev.core.ui.components.deviceMetricsStatusLine
 import com.termux.view.TerminalView
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -55,6 +58,9 @@ fun TerminalScreen(
     viewModel: TerminalViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val deviceMetrics by viewModel.deviceMetrics.collectAsStateWithLifecycle()
+    val deviceMetricsHistory by viewModel.deviceMetricsHistory.collectAsStateWithLifecycle()
+    var showHealthSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var terminalViewInstance by remember { mutableStateOf<TerminalView?>(null) }
     var showFontSizeDialog by remember { mutableStateOf(false) }
@@ -406,6 +412,39 @@ fun TerminalScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        deviceMetrics?.let { metrics ->
+                            val (chipBg, chipFg) = when (metrics.lmkRisk) {
+                                LmkRisk.HIGH -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                                LmkRisk.MODERATE -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                                LmkRisk.LOW -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Surface(
+                                modifier = Modifier.expressiveClickable { showHealthSheet = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = chipBg,
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(chipFg)
+                                    )
+                                    Text(
+                                        text = "RAM ${metrics.ramFreePercent ?: "—"}%",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = chipFg
+                                    )
+                                }
+                            }
+                        }
+
                         FilledTonalIconButton(
                             onClick = {
                                 val view = terminalViewInstance
@@ -518,13 +557,38 @@ fun TerminalScreen(
                     }
                 )
         ) {
-            AccessoryKeyboardBar(
-                onKeyPress = {
-                    viewModel.sendAccessoryKey(it)
-                    terminalViewInstance?.requestFocus()
-                },
-                isControlActive = viewModel.viewClient.isControlKeyPressed,
-                modifier = Modifier.background(Color.Transparent)
+            Column {
+                deviceMetrics?.let { metrics ->
+                    Text(
+                        text = deviceMetricsStatusLine(metrics),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(top = 6.dp, bottom = 2.dp)
+                    )
+                }
+                AccessoryKeyboardBar(
+                    onKeyPress = {
+                        viewModel.sendAccessoryKey(it)
+                        terminalViewInstance?.requestFocus()
+                    },
+                    isControlActive = viewModel.viewClient.isControlKeyPressed,
+                    modifier = Modifier.background(Color.Transparent)
+                )
+            }
+        }
+    }
+
+    if (showHealthSheet) {
+        deviceMetrics?.let { metrics ->
+            DeviceHealthSheet(
+                snapshot = metrics,
+                history = deviceMetricsHistory,
+                onDismiss = { showHealthSheet = false }
             )
         }
     }

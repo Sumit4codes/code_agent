@@ -130,6 +130,7 @@ class AgentOrchestrator @Inject constructor(
                 4. sdkmanager must live at `ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager`. If you ever extract cmdline-tools manually: unzip into a TEMP dir, then MOVE the inner `cmdline-tools` folder to `cmdline-tools/latest`. Never unzip inside `latest/` — that creates `latest/cmdline-tools/` and fails with "Could not determine SDK root".
                 5. Environment variables set in one execute_command do NOT persist to the next shell. The setup script persists them in ~/.bashrc; still prefix build commands harmlessly, e.g. `export JAVA_HOME=... ANDROID_HOME=... && bash build.sh`.
                 6. If the same command fails twice with the same error, STOP retrying variations — change approach (different flag/path/tool), or explain the blocker to the user.
+                7. Before long builds or large downloads, call `get_device_metrics` instead of guessing about memory/storage. If free RAM is under 15% or free storage under 2 GB, surface that to the user (ask_user if a decision is needed) before proceeding. manage_task status results include a live Device line — silence with high CPU/memory activity usually means a long compile step, not a deadlock, so do not kill it on silence alone.
             """.trimIndent())
             append("\n\n")
             append("""

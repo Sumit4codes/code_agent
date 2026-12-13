@@ -101,6 +101,9 @@ fun ChatInputBar(
     contextUsage: ContextUsageState = ContextUsageState(),
     onCompact: () -> Unit = {},
     onOpenDetails: () -> Unit = {},
+    ramFreePercent: Int? = null,
+    ramRisk: com.koda.dev.core.model.LmkRisk = com.koda.dev.core.model.LmkRisk.LOW,
+    onRamClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showOptionsSheet by remember { mutableStateOf(false) }
@@ -312,6 +315,34 @@ fun ChatInputBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            // Device RAM risk chip: only appears under memory pressure.
+                            if (ramFreePercent != null &&
+                                ramRisk != com.koda.dev.core.model.LmkRisk.LOW
+                            ) {
+                                val chipBg = if (ramRisk == com.koda.dev.core.model.LmkRisk.HIGH) {
+                                    MaterialTheme.colorScheme.errorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                }
+                                val chipFg = if (ramRisk == com.koda.dev.core.model.LmkRisk.HIGH) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                }
+                                Surface(
+                                    modifier = Modifier.expressiveClickable { onRamClick() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = chipBg
+                                ) {
+                                    Text(
+                                        text = "RAM $ramFreePercent%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = chipFg,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+
                             ContextWindowButton(
                                 contextUsage = contextUsage,
                                 onCompact = onCompact,

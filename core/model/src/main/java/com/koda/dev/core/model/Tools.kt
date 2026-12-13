@@ -35,6 +35,7 @@ object ToolNames {
     const val EXECUTE_COMMAND = "execute_command"
     const val MANAGE_TASK = "manage_task"
     const val ASK_USER = "ask_user"
+    const val GET_DEVICE_METRICS = "get_device_metrics"
     const val WEB_SEARCH = "web_search"
     const val FETCH_WEB_PAGE = "fetch_web_page"
     const val BROWSER_NAVIGATE = "browser_navigate"
@@ -55,6 +56,7 @@ object ToolNames {
         EXECUTE_COMMAND,
         MANAGE_TASK,
         ASK_USER,
+        GET_DEVICE_METRICS,
         WEB_SEARCH,
         FETCH_WEB_PAGE,
         BROWSER_NAVIGATE,

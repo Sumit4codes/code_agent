@@ -25,6 +25,8 @@ data class DeviceMetricsSnapshot(
     val swapFreeBytes: Long,
     val appPssBytes: Long? = null,
     val cpuPercent: Float? = null,
+    /** Own-process CPU% fallback when /proc/stat is denied to the app (SELinux proc_stat). */
+    val appCpuPercent: Float? = null,
     val loadAvg1m: Float? = null,
     val thermalStatus: Int = 0,
     val thermalHeadroom: Float? = null,
@@ -32,7 +34,9 @@ data class DeviceMetricsSnapshot(
     val batteryCharging: Boolean? = null,
     val batteryTempC: Float? = null,
     val storageFreeInternalBytes: Long? = null,
+    val storageTotalInternalBytes: Long? = null,
     val storageFreeSharedBytes: Long? = null,
+    val storageTotalSharedBytes: Long? = null,
     val lmkRisk: LmkRisk = LmkRisk.LOW,
     val riskFactors: List<String> = emptyList(),
     val topProcesses: List<ProcessMemoryEntry> = emptyList()
@@ -63,6 +67,7 @@ data class DeviceMetricsSnapshot(
         append(" (${formatBytes(swapFreeBytes)} free)")
         appPssBytes?.let { append("; app PSS ${formatBytes(it)}") }
         cpuPercent?.let { append("; CPU ${"%.0f".format(it)}%") }
+        appCpuPercent?.let { append("; app CPU ${"%.0f".format(it)}%") }
         loadAvg1m?.let { append("; load1m ${"%.1f".format(it)}") }
         append("; thermal $thermalLabel")
         thermalHeadroom?.let { if (it.isFinite()) append(" (headroom ${"%.2f".format(it)})") }

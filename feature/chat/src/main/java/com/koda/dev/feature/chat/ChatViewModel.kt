@@ -17,6 +17,8 @@ import com.koda.dev.core.agent.PendingChangeManager
 import com.koda.dev.core.agent.PendingQuestionStore
 import com.koda.dev.core.agent.ToolExecutor
 import com.koda.dev.core.agent.ToolRegistry
+import com.koda.dev.core.model.DeviceMetricsSnapshot
+import com.koda.dev.core.terminal.DeviceMetricsCollector
 import com.koda.dev.core.agent.service.AgentWorkManager
 import com.koda.dev.core.ai.AiProvider
 import com.koda.dev.core.ai.ChatMessage
@@ -115,7 +117,8 @@ class ChatViewModel @Inject constructor(
     private val attachmentReader: ChatAttachmentReader,
     private val skillInstaller: GitHubSkillInstaller? = null,
     private val skillDiscovery: WorkspaceSkillDiscovery? = null,
-    private val pendingQuestionStore: PendingQuestionStore = PendingQuestionStore()
+    private val pendingQuestionStore: PendingQuestionStore = PendingQuestionStore(),
+    private val deviceMetricsCollector: DeviceMetricsCollector? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatState())
@@ -131,6 +134,21 @@ class ChatViewModel @Inject constructor(
 
     fun dismissPendingQuestion(callId: String) {
         pendingQuestionStore.dismiss(callId)
+    }
+
+    /** Live device metrics while chat is on screen (null in tests/lightweight use). */
+    val deviceMetrics: StateFlow<DeviceMetricsSnapshot?> =
+        deviceMetricsCollector?.latest ?: MutableStateFlow(null)
+    val deviceMetricsHistory: StateFlow<List<DeviceMetricsSnapshot>> =
+        deviceMetricsCollector?.history ?: MutableStateFlow(emptyList())
+
+    init {
+        deviceMetricsCollector?.acquire()
+    }
+
+    override fun onCleared() {
+        deviceMetricsCollector?.release()
+        super.onCleared()
     }
 
     private var chatHistory: List<ChatMessage> = emptyList()

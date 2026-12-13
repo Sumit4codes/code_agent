@@ -184,6 +184,17 @@ object ToolRegistry {
         )
         register(
             ToolSpec(
+                name = ToolNames.GET_DEVICE_METRICS,
+                description = "Get a current device resource snapshot: free/total RAM, system memory threshold and lowMemory flag, swap, this app's PSS, background-task RSS, CPU %, load average, thermal status, battery level/temperature, free storage (internal and shared), and the composite LMK (low-memory-killer) risk with reasons. Call before long builds or large downloads, and when diagnosing stalls, instead of guessing about memory pressure.",
+                parameters = ToolParameters(
+                    properties = emptyMap(),
+                    required = emptyList()
+                )
+            ),
+            readOnly = true
+        )
+        register(
+            ToolSpec(
                 name = ToolNames.WEB_SEARCH,
                 description = "Search the web for up-to-date documentation, APIs, library releases, guides, and error solutions. Returns search results with titles, URLs, and concise snippets.",
                 parameters = ToolParameters(

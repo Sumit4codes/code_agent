@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.files.FileProjectFileSystem
 import com.koda.dev.core.files.ProjectFileSystem
+import com.koda.dev.core.model.DeviceMetricsSnapshot
 import com.koda.dev.core.terminal.AlpineBootstrapManager
+import com.koda.dev.core.terminal.DeviceMetricsCollector
 import com.koda.dev.core.terminal.UbuntuBootstrapManager
 import com.koda.dev.core.terminal.KodaTerminalSessionClient
 import com.koda.dev.core.terminal.KodaTerminalViewClient
@@ -41,8 +43,19 @@ class TerminalViewModel @Inject constructor(
     val ubuntuBootstrapManager: UbuntuBootstrapManager? = null,
     val termuxSessionManager: TermuxSessionManager? = null,
     val terminalPreferencesRepository: TerminalPreferencesRepository? = null,
-    var ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO
+    var ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
+    private val deviceMetricsCollector: DeviceMetricsCollector? = null
 ) : ViewModel() {
+
+    /** Live device metrics while the terminal is on screen (null in tests/lightweight use). */
+    val deviceMetrics: StateFlow<DeviceMetricsSnapshot?> =
+        deviceMetricsCollector?.latest ?: MutableStateFlow(null)
+    val deviceMetricsHistory: StateFlow<List<DeviceMetricsSnapshot>> =
+        deviceMetricsCollector?.history ?: MutableStateFlow(emptyList())
+
+    init {
+        deviceMetricsCollector?.acquire()
+    }
 
     constructor(
         projectDao: ProjectDao,
@@ -803,6 +816,7 @@ class TerminalViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        deviceMetricsCollector?.release()
         super.onCleared()
         sessionHolders.forEach { holder ->
             try {
