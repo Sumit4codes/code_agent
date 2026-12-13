@@ -34,6 +34,7 @@ object ToolNames {
     const val DELETE_FILE = "delete_file"
     const val EXECUTE_COMMAND = "execute_command"
     const val MANAGE_TASK = "manage_task"
+    const val ASK_USER = "ask_user"
     const val WEB_SEARCH = "web_search"
     const val FETCH_WEB_PAGE = "fetch_web_page"
     const val BROWSER_NAVIGATE = "browser_navigate"
@@ -53,6 +54,7 @@ object ToolNames {
         DELETE_FILE,
         EXECUTE_COMMAND,
         MANAGE_TASK,
+        ASK_USER,
         WEB_SEARCH,
         FETCH_WEB_PAGE,
         BROWSER_NAVIGATE,

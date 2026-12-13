@@ -169,6 +169,21 @@ object ToolRegistry {
         )
         register(
             ToolSpec(
+                name = ToolNames.ASK_USER,
+                description = "Ask the user a structured question and pause until they answer. Presents 2-4 tappable options plus an optional free-text 'type your answer' field. Use ONLY for genuine decisions: license/permission acceptance, ambiguous requirements where guessing risks rework, destructive or expensive choices, or missing information you cannot obtain yourself. Do NOT use for trivial defaults you can decide yourself, and NEVER ask for secrets, passwords, or API keys. The result JSON is either {\"choice\":\"<option id>\",\"label\":\"<option label>\"}, {\"choice\":\"custom\",\"text\":\"<typed answer>\"}, or {\"choice\":\"dismissed\"} if the user dismissed without answering — in that case proceed with your recommended default or stop gracefully.",
+                parameters = ToolParameters(
+                    properties = mapOf(
+                        "question" to PropertyDef("string", "The question to pose, one or two sentences. Shown as the sheet title."),
+                        "options" to PropertyDef("array", "2-4 option objects, e.g. [{\"id\":\"accept\",\"label\":\"Accept & continue\",\"description\":\"optional one-line detail\"}, {\"id\":\"abort\",\"label\":\"Abort\"}]. 'id' is a short snake_case identifier returned as the choice; 'label' is the tappable text; 'description' is optional smaller text."),
+                        "allow_custom" to PropertyDef("boolean", "Whether to also offer a free-text 'Type your answer' field (default true).")
+                    ),
+                    required = listOf("question", "options")
+                )
+            ),
+            readOnly = true
+        )
+        register(
+            ToolSpec(
                 name = ToolNames.WEB_SEARCH,
                 description = "Search the web for up-to-date documentation, APIs, library releases, guides, and error solutions. Returns search results with titles, URLs, and concise snippets.",
                 parameters = ToolParameters(

@@ -133,6 +133,12 @@ class AgentOrchestrator @Inject constructor(
             """.trimIndent())
             append("\n\n")
             append("""
+                STRUCTURED QUESTIONS (ask_user):
+                When you are blocked on a genuine human decision — license/permission acceptance, ambiguous requirements where guessing risks rework, destructive or costly choices (deleting files, overwriting, long downloads/builds), or missing information you cannot obtain yourself — call `ask_user` with a clear `question` and 2-4 `options` (short snake_case `id`, human `label`, optional `description`). The user taps an option or types a custom answer; execution pauses until they respond. A `{"choice":"dismissed"}` result means they skipped it — proceed with your recommended default or stop gracefully, do not re-ask the same question.
+                Rules: ask only when the decision is genuinely the user's; decide trivial defaults yourself. NEVER ask for secrets, passwords, or API keys. Prefer ask_user over stalling on a stdin prompt, guessing among materially different paths, or dumping a wall of text. One question pending at a time.
+            """.trimIndent())
+            append("\n\n")
+            append("""
                 MID-RUN USER STEERING & GUIDANCE:
                 The user may send live steering directives during your task enclosed in `<user_steering_guidance>...</user_steering_guidance>`.
                 When you receive user steering guidance:

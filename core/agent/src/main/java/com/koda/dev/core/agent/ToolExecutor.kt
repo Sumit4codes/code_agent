@@ -26,6 +26,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -44,7 +49,8 @@ class ToolExecutor @Inject constructor(
     private val webSearchClient: com.koda.dev.core.data.web.WebSearchClient,
     private val webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher,
     private val browserController: AgentBrowserController,
-    private val skillDiscovery: com.koda.dev.core.data.skills.WorkspaceSkillDiscovery? = null
+    private val skillDiscovery: com.koda.dev.core.data.skills.WorkspaceSkillDiscovery? = null,
+    val pendingQuestionStore: PendingQuestionStore = PendingQuestionStore()
 ) {
     // Secondary constructor with shared terminal executor for tests/lightweight usage
     constructor(
@@ -52,7 +58,8 @@ class ToolExecutor @Inject constructor(
         webSearchClient: com.koda.dev.core.data.web.WebSearchClient = com.koda.dev.core.data.web.DefaultWebSearchClient(),
         webPageFetcher: com.koda.dev.core.data.web.WebPageFetcher = com.koda.dev.core.data.web.DefaultWebPageFetcher(),
         browserController: AgentBrowserController = NoOpAgentBrowserController(),
-        skillDiscovery: com.koda.dev.core.data.skills.WorkspaceSkillDiscovery? = null
+        skillDiscovery: com.koda.dev.core.data.skills.WorkspaceSkillDiscovery? = null,
+        pendingQuestionStore: PendingQuestionStore = PendingQuestionStore()
     ) : this(
         terminalExecutor,
         (terminalExecutor as? com.koda.dev.core.terminal.PosixTerminalExecutor)?.let {
@@ -61,7 +68,8 @@ class ToolExecutor @Inject constructor(
         webSearchClient,
         webPageFetcher,
         browserController,
-        skillDiscovery
+        skillDiscovery,
+        pendingQuestionStore
     )
 
     private var fileSystem: ProjectFileSystem? = null
@@ -130,6 +138,9 @@ class ToolExecutor @Inject constructor(
             }
             if (cleanName == ToolNames.MANAGE_TASK) {
                 return@withContext executeManageTask(args)
+            }
+            if (cleanName == ToolNames.ASK_USER) {
+                return@withContext executeAskUser(args)
             }
             if (cleanName == ToolNames.BROWSER_NAVIGATE) {
                 return@withContext executeBrowserNavigate(args)
@@ -843,6 +854,64 @@ class ToolExecutor @Inject constructor(
                 ToolResult(false, "Unknown action '$action'. Supported actions are: 'status', 'kill', 'send_input', 'list'.")
             }
         }
+    }
+
+    /**
+     * ask_user: suspends until the user answers in the chat UI (option tap,
+     * custom text, or dismiss). See PendingQuestionStore and
+     * docs/BUILD_EXPERIENCE_IMPROVEMENT_PLAN.md Phase 2.
+     */
+    private suspend fun executeAskUser(args: JsonObject): ToolResult {
+        val question = argString(args, "question")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return ToolResult(false, "Missing 'question' argument for ask_user.")
+        val optionsArray = args["options"] as? JsonArray
+            ?: return ToolResult(false, "Missing 'options' array for ask_user. Provide 2-4 options: [{\"id\":\"...\",\"label\":\"...\"}].")
+
+        val seenIds = mutableSetOf<String>()
+        val options = mutableListOf<AskUserOption>()
+        for ((index, element) in optionsArray.withIndex()) {
+            val obj = element as? JsonObject
+                ?: return ToolResult(false, "options[$index] must be an object with id and label.")
+            val label = obj["label"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (label.isEmpty()) {
+                return ToolResult(false, "options[$index] is missing a non-blank 'label'.")
+            }
+            var id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                .ifBlank { label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(40) }
+                .ifBlank { "option_$index" }
+            if (!seenIds.add(id)) {
+                var suffix = 2
+                while (!seenIds.add("$id-$suffix")) suffix++
+                id = "$id-$suffix"
+            }
+            val description = obj["description"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            options += AskUserOption(id = id, label = label, description = description)
+        }
+        if (options.size !in 2..4) {
+            return ToolResult(false, "ask_user requires between 2 and 4 options; got ${options.size}.")
+        }
+
+        val allowCustom = (args["allow_custom"] as? JsonPrimitive)?.contentOrNull
+            ?.toBooleanStrictOrNull() ?: true
+
+        val call = PendingQuestionCall(question = question, options = options, allowCustom = allowCustom)
+        val answer = pendingQuestionStore.ask(call)
+            ?: return ToolResult(false, "Another question is already pending for the user. Wait for it to be answered before asking again.")
+
+        val payload = buildJsonObject {
+            when (answer) {
+                is AskUserAnswer.OptionChosen -> {
+                    put("choice", answer.id)
+                    put("label", answer.label)
+                }
+                is AskUserAnswer.Custom -> {
+                    put("choice", "custom")
+                    put("text", answer.text)
+                }
+                AskUserAnswer.Dismissed -> put("choice", "dismissed")
+            }
+        }
+        return ToolResult(true, payload.toString())
     }
 
     private suspend fun executeBrowserNavigate(args: JsonObject): ToolResult {
