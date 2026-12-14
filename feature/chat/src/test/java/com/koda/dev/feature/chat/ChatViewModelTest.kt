@@ -8,6 +8,8 @@ import com.koda.dev.core.agent.PendingChangeManager
 import com.koda.dev.core.agent.ToolExecutor
 import com.koda.dev.core.agent.ToolRegistry
 import com.koda.dev.core.agent.service.AgentWorkManager
+import com.koda.dev.core.ai.ChatStreamEvent
+import com.koda.dev.core.ai.ToolCall
 import com.koda.dev.core.data.ApiKeyStorage
 import com.koda.dev.core.data.MessageDao
 import com.koda.dev.core.data.MessageEntity
@@ -45,6 +47,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -185,14 +188,17 @@ class ChatViewModelTest {
     private lateinit var messageDao: ChatTestMessageDao
     private lateinit var providerConfigDao: ChatTestProviderConfigDao
     private lateinit var viewModel: ChatViewModel
+    private lateinit var aiProvider: FakeAiProvider
+    private lateinit var fileSystem: FakeProjectFileSystem
+    private lateinit var workManager: AgentWorkManager
     private lateinit var attachmentOutcomes: MutableMap<Uri, AttachmentReadOutcome>
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
 
-        val aiProvider = FakeAiProvider()
-        val fileSystem = FakeProjectFileSystem()
+        val aiProvider = FakeAiProvider().also { this.aiProvider = it }
+        val fileSystem = FakeProjectFileSystem().also { this.fileSystem = it }
         val toolExecutor = ToolExecutor()
         val pendingChangeDao = FakePendingChangeDao()
         val pendingChangeManager = PendingChangeManager(pendingChangeDao)
@@ -211,7 +217,7 @@ class ChatViewModelTest {
             projectDao = projectDao,
             fileSystem = fileSystem,
             ioDispatcher = testDispatcher
-        )
+        ).also { this.workManager = it }
         val providerConfigDao = ChatTestProviderConfigDao()
         val settingsRepository = SettingsRepository(
             providerConfigDao,
@@ -308,6 +314,74 @@ class ChatViewModelTest {
                 messageDao.snapshot().none {
                     it.id == "message-1" && it.sessionId == activeSessionId
                 }
+            )
+        }
+
+    @Test
+    fun `approved pending change does not reappear when live task state merges again`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId
+            assertTrue(sessionId != null)
+
+            fileSystem.putFile("Main.kt", "fun old() {}")
+            aiProvider.enqueueResponse(
+                listOf(
+                    ChatStreamEvent.ToolCallComplete(
+                        ToolCall("c-edit", "propose_file_edit", """{"path":"Main.kt","content":"fun new() {}"}""")
+                    ),
+                    ChatStreamEvent.Done
+                )
+            )
+            // Extra rounds keep the run in progress after the edit lands, so
+            // approving below happens mid-run with task-state emissions to follow.
+            repeat(8) { i ->
+                aiProvider.enqueueResponse(
+                    listOf(
+                        ChatStreamEvent.ToolCallComplete(
+                            ToolCall("c-read-$i", "read_file", """{"path":"Main.kt"}""")
+                        ),
+                        ChatStreamEvent.Done
+                    )
+                )
+            }
+            aiProvider.enqueueResponse(
+                listOf(
+                    ChatStreamEvent.TextDelta("Done"),
+                    ChatStreamEvent.Done
+                )
+            )
+
+            workManager.startTask(
+                sessionId = sessionId!!,
+                projectId = "p1",
+                projectName = "Test",
+                projectUri = FakeUri("content://test/root"),
+                prompt = "Edit Main.kt",
+                model = "test-model"
+            )
+
+            // Tool execution runs on the real IO dispatcher; alternately drain
+            // the test scheduler and yield real time until the live merge lands.
+            val appearDeadline = System.currentTimeMillis() + 15_000
+            while (viewModel.state.value.pendingChanges.isEmpty() && System.currentTimeMillis() < appearDeadline) {
+                runCurrent()
+                Thread.sleep(5)
+            }
+            assertEquals(1, viewModel.state.value.pendingChanges.size)
+
+            viewModel.approveChange(viewModel.state.value.pendingChanges.first())
+
+            val finishDeadline = System.currentTimeMillis() + 15_000
+            while (viewModel.state.value.isStreaming && System.currentTimeMillis() < finishDeadline) {
+                runCurrent()
+                Thread.sleep(5)
+            }
+            advanceUntilIdle()
+
+            assertTrue(
+                "approved change resurfaced: ${viewModel.state.value.pendingChanges}",
+                viewModel.state.value.pendingChanges.isEmpty()
             )
         }
 

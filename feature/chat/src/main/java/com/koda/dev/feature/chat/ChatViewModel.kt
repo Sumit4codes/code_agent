@@ -155,6 +155,12 @@ class ChatViewModel @Inject constructor(
     private var agentJob: Job? = null
     private var sessionsJob: Job? = null
     private var activeTaskId: String? = null
+
+    // IDs the user already approved/rejected here. AgentWorkManager keeps its
+    // own copy of pending changes in AgentTaskState, so merging from there
+    // would resurrect a change resolved mid-run; merges must exclude these.
+    private val resolvedPendingChangeIds =
+        java.util.Collections.synchronizedSet(mutableSetOf<String>())
     @Volatile
     private var cachedEffectiveSkills: List<InstalledSkill> = emptyList()
     internal var skillIoDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
@@ -245,12 +251,10 @@ class ChatViewModel @Inject constructor(
 
                     if (isNowRunning) {
                         _state.update { current ->
-                            val mergedPending = if (taskState.pendingChanges.isEmpty()) {
-                                current.pendingChanges
-                            } else {
-                                val existingIds = current.pendingChanges.map { it.id }.toSet()
-                                current.pendingChanges + taskState.pendingChanges.filter { it.id !in existingIds }
-                            }
+                            val mergedPending = mergePendingChanges(
+                                current.pendingChanges,
+                                taskState.pendingChanges
+                            )
                             current.copy(
                                 isStreaming = true,
                                 isGoalMode = taskState.isGoalMode,
@@ -272,13 +276,10 @@ class ChatViewModel @Inject constructor(
                             // Merge regardless of outcome: a cancelled/failed long
                             // run may already have applied file changes that are
                             // persisted as pending changes and must stay reviewable.
-                            val newPending = if (taskState.pendingChanges.isNotEmpty()) {
-                                val existingIds = current.pendingChanges.map { it.id }.toSet()
-                                val toAdd = taskState.pendingChanges.filter { it.id !in existingIds }
-                                current.pendingChanges + toAdd
-                            } else {
-                                current.pendingChanges
-                            }
+                            val newPending = mergePendingChanges(
+                                current.pendingChanges,
+                                taskState.pendingChanges
+                            )
 
                             current.copy(
                                 isStreaming = false,
@@ -415,11 +416,12 @@ class ChatViewModel @Inject constructor(
                         // runtime, while the agent run is still in progress.
                         if (event.change.sessionId == currentSessionId) {
                             _state.update { state ->
-                                if (state.pendingChanges.any { it.id == event.change.id }) {
-                                    state
-                                } else {
-                                    state.copy(pendingChanges = state.pendingChanges + event.change)
-                                }
+                                val merged = mergePendingChanges(
+                                    state.pendingChanges,
+                                    listOf(event.change)
+                                )
+                                if (merged === state.pendingChanges) state
+                                else state.copy(pendingChanges = merged)
                             }
                         }
                     }
@@ -1149,6 +1151,24 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Union of [current] and [incoming] pending changes, excluding IDs the
+     * user already resolved in this ViewModel. AgentWorkManager's task state
+     * never drops resolved changes, so without this exclusion a change
+     * approved/rejected mid-run would reappear on the next task-state merge.
+     * Returns [current] unchanged when nothing new is added.
+     */
+    private fun mergePendingChanges(
+        current: List<PendingChange>,
+        incoming: List<PendingChange>
+    ): List<PendingChange> {
+        if (incoming.isEmpty()) return current
+        val resolved = synchronized(resolvedPendingChangeIds) { resolvedPendingChangeIds.toSet() }
+        val existingIds = current.map { it.id }.toSet()
+        val toAdd = incoming.filter { it.id !in existingIds && it.id !in resolved }
+        return if (toAdd.isEmpty()) current else current + toAdd
+    }
+
     fun approveChange(change: PendingChange) {
         viewModelScope.launch {
             val result = pendingChangeManager.approve(change)
@@ -1157,6 +1177,7 @@ class ChatViewModel @Inject constructor(
                     it.copy(error = "Failed to apply change: ${result.exceptionOrNull()?.message}")
                 }
             } else {
+                resolvedPendingChangeIds.add(change.id)
                 _state.update { state ->
                     state.copy(pendingChanges = state.pendingChanges.filter { it.id != change.id })
                 }
@@ -1172,6 +1193,7 @@ class ChatViewModel @Inject constructor(
                     it.copy(error = "Failed to revert change: ${result.exceptionOrNull()?.message}")
                 }
             } else {
+                resolvedPendingChangeIds.add(change.id)
                 _state.update { state ->
                     state.copy(pendingChanges = state.pendingChanges.filter { it.id != change.id })
                 }
@@ -1198,6 +1220,7 @@ class ChatViewModel @Inject constructor(
         action: String
     ) {
         val succeededIds = results.filter { it.result.isSuccess }.map { it.change.id }.toSet()
+        resolvedPendingChangeIds.addAll(succeededIds)
         val failures = results.filter { it.result.isFailure }
         _state.update { state ->
             state.copy(
