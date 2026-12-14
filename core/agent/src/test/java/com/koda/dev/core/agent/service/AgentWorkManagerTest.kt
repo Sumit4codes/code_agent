@@ -7,6 +7,7 @@ import com.koda.dev.core.agent.PendingChangeManager
 import com.koda.dev.core.agent.ToolExecutor
 import com.koda.dev.core.agent.ToolRegistry
 import com.koda.dev.core.ai.ChatStreamEvent
+import com.koda.dev.core.ai.ToolCall
 import com.koda.dev.core.data.MessageDao
 import com.koda.dev.core.data.MessageEntity
 import com.koda.dev.core.data.ProjectDao
@@ -202,6 +203,53 @@ class AgentWorkManagerTest {
         assertEquals("Build the feature", savedMessages[0].content)
         assertEquals("ASSISTANT", savedMessages[1].role)
         assertEquals("Done!", savedMessages[1].content)
+    }
+
+    @Test
+    fun `file change is persisted and exposed on task state for live review`() = runTest(testDispatcher) {
+        fs.putFile("Main.kt", "fun old() {}")
+        aiProvider.enqueueResponse(
+            listOf(
+                ChatStreamEvent.ToolCallComplete(
+                    ToolCall("c-edit", "propose_file_edit", """{"path":"Main.kt","content":"fun new() {}"}""")
+                ),
+                ChatStreamEvent.Done
+            )
+        )
+        aiProvider.enqueueResponse(
+            listOf(
+                ChatStreamEvent.TextDelta("Edited."),
+                ChatStreamEvent.Done
+            )
+        )
+
+        workManager.startTask(
+            sessionId = "s-live",
+            projectId = "p1",
+            projectName = "TestProj",
+            projectUri = rootUri,
+            prompt = "Update Main.kt",
+            model = "gpt-4o",
+            isGoalMode = false
+        )
+        // Tool execution runs on the real IO dispatcher, so advanceUntilIdle
+        // alone cannot finish the task; alternately drain the test scheduler
+        // and yield real time until the run completes.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (workManager.activeTaskState.value?.isRunning == true && System.currentTimeMillis() < deadline) {
+            runCurrent()
+            Thread.sleep(10)
+        }
+        advanceUntilIdle()
+
+        val completed = workManager.activeTaskState.value
+        assertEquals(1, completed?.pendingChanges?.size)
+        assertEquals("Main.kt", completed?.pendingChanges?.first()?.filePath)
+
+        // Persisted (exactly once) so it stays reviewable/rollback-able.
+        val persisted = pendingChangeDao.getPendingBySessionList("s-live")
+        assertEquals(1, persisted.size)
+        assertEquals(completed?.pendingChanges?.first()?.id, persisted.first().id)
     }
 
     @Test

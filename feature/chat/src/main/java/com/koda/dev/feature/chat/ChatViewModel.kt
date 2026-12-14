@@ -245,10 +245,17 @@ class ChatViewModel @Inject constructor(
 
                     if (isNowRunning) {
                         _state.update { current ->
+                            val mergedPending = if (taskState.pendingChanges.isEmpty()) {
+                                current.pendingChanges
+                            } else {
+                                val existingIds = current.pendingChanges.map { it.id }.toSet()
+                                current.pendingChanges + taskState.pendingChanges.filter { it.id !in existingIds }
+                            }
                             current.copy(
                                 isStreaming = true,
                                 isGoalMode = taskState.isGoalMode,
                                 activeStepCount = taskState.stepCount,
+                                pendingChanges = mergedPending,
                                 streamingThinking = if (taskState.streamingThinking.isNotBlank()) taskState.streamingThinking else current.streamingThinking,
                                 streamingText = if (taskState.streamingDelta.isNotBlank()) taskState.streamingDelta else current.streamingText
                             )
@@ -262,7 +269,10 @@ class ChatViewModel @Inject constructor(
                         }
 
                         _state.update { current ->
-                            val newPending = if (taskState.completedSuccessfully == true && taskState.pendingChanges.isNotEmpty()) {
+                            // Merge regardless of outcome: a cancelled/failed long
+                            // run may already have applied file changes that are
+                            // persisted as pending changes and must stay reviewable.
+                            val newPending = if (taskState.pendingChanges.isNotEmpty()) {
                                 val existingIds = current.pendingChanges.map { it.id }.toSet()
                                 val toAdd = taskState.pendingChanges.filter { it.id !in existingIds }
                                 current.pendingChanges + toAdd
@@ -398,6 +408,19 @@ class ChatViewModel @Inject constructor(
                                     )
                                 )
                             } else s
+                        }
+                    }
+                    is AgentEvent.PendingChangeCreated -> {
+                        // Merge immediately so diff review is available at
+                        // runtime, while the agent run is still in progress.
+                        if (event.change.sessionId == currentSessionId) {
+                            _state.update { state ->
+                                if (state.pendingChanges.any { it.id == event.change.id }) {
+                                    state
+                                } else {
+                                    state.copy(pendingChanges = state.pendingChanges + event.change)
+                                }
+                            }
                         }
                     }
                     is AgentEvent.ContextEstimated -> {

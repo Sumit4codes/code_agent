@@ -189,6 +189,10 @@ class AgentWorkManager @Inject constructor(
         systemPrompt: String?
     ) {
         val streamBuffer = StringBuilder()
+        // Pending changes seen live via events, so they survive
+        // cancellation/failure of the run (when no AgentRunResult returns).
+        // Declared outside the try so the catch blocks can attach them.
+        val livePendingChanges = java.util.Collections.synchronizedList(mutableListOf<PendingChange>())
 
         try {
             // Reconstruct chat history from DB. ChatViewModel may still be inserting the same
@@ -324,6 +328,27 @@ class AgentWorkManager @Inject constructor(
                                 current?.copy(currentAction = "Completed step $stepCounter")
                             }
                         }
+                        is AgentEvent.PendingChangeCreated -> {
+                            val boundChange = event.change.copy(sessionId = task.sessionId)
+                            livePendingChanges.add(boundChange)
+                            _activeTaskState.update { current ->
+                                current?.copy(
+                                    pendingChanges = (current.pendingChanges + boundChange)
+                                        .distinctBy { it.id }
+                                )
+                            }
+                            // Persist immediately (not at run end) so the change
+                            // is reviewable/rollback-able even if the run is
+                            // cancelled or fails part-way through a long task.
+                            val job = coroutineScope.launch(ioDispatcher) {
+                                try {
+                                    pendingChangeManager.addChange(boundChange)
+                                } catch (e: Exception) {
+                                    Log.w("AgentWorkManager", "Failed to persist live pending change", e)
+                                }
+                            }
+                            insertJobs.add(job)
+                        }
                         is AgentEvent.MessageAdded -> {
                             thinkingBuffer.clear()
                             streamBuffer.clear()
@@ -424,7 +449,7 @@ class AgentWorkManager @Inject constructor(
                     currentAction = if (hasError) "Failed: $errorText" else "Completed in ${formatDuration(duration)}",
                     streamingDelta = "",
                     durationMs = duration,
-                    pendingChanges = result.pendingChanges
+                    pendingChanges = (livePendingChanges + result.pendingChanges).distinctBy { it.id }
                 )
             }
 
@@ -453,7 +478,8 @@ class AgentWorkManager @Inject constructor(
                     isCancelled = true,
                     currentAction = "Task cancelled",
                     streamingDelta = "",
-                    durationMs = duration
+                    durationMs = duration,
+                    pendingChanges = synchronized(livePendingChanges) { livePendingChanges.toList() }
                 )
             }
             try {
@@ -470,7 +496,8 @@ class AgentWorkManager @Inject constructor(
                     error = errorMsg,
                     currentAction = "Failed: $errorMsg",
                     streamingDelta = "",
-                    durationMs = duration
+                    durationMs = duration,
+                    pendingChanges = synchronized(livePendingChanges) { livePendingChanges.toList() }
                 )
             }
             try {

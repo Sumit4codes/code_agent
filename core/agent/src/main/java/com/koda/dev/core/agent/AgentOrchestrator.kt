@@ -50,6 +50,7 @@ sealed class AgentEvent {
         val message: ChatMessage,
         val messageId: String = UUID.randomUUID().toString()
     ) : AgentEvent()
+    data class PendingChangeCreated(val change: PendingChange) : AgentEvent()
     data class ContextEstimated(val usage: ContextUsageState) : AgentEvent()
     data class ContextCompacted(
         val summary: String,
@@ -515,7 +516,12 @@ class AgentOrchestrator @Inject constructor(
                 )
 
                 if (result.pendingChange != null) {
-                    allPendingChanges.add(result.pendingChange.copy(sessionId = context.sessionId))
+                    val pendingChange = result.pendingChange.copy(sessionId = context.sessionId)
+                    allPendingChanges.add(pendingChange)
+                    // Surface the change immediately so the UI can offer diff
+                    // review while the run is still in progress, instead of
+                    // only after the whole run completes.
+                    onEvent?.invoke(AgentEvent.PendingChangeCreated(pendingChange))
                 }
 
                 if (isStatusCheck) {

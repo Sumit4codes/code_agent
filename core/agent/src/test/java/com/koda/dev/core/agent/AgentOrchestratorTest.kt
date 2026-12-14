@@ -133,11 +133,13 @@ class AgentOrchestratorTest {
             )
         )
 
+        val events = mutableListOf<AgentEvent>()
         val context = AgentContext(sessionId = "session-42", projectId = "p1")
         val result = orchestrator.run(
             userMessage = "Update Main.kt",
             context = context,
-            model = "test-model"
+            model = "test-model",
+            onEvent = { events.add(it) }
         )
 
         assertEquals(1, result.pendingChanges.size)
@@ -146,6 +148,14 @@ class AgentOrchestratorTest {
         assertEquals("Main.kt", pending.filePath)
         assertEquals(ChangeType.EDIT, pending.changeType)
         assertEquals("fun new() {}", pending.proposedContent)
+
+        // The change must also surface live via event, before the run
+        // returns, so the UI can offer diff review during the run.
+        val createdEvents = events.filterIsInstance<AgentEvent.PendingChangeCreated>()
+        assertEquals(1, createdEvents.size)
+        assertEquals(pending.id, createdEvents.first().change.id)
+        assertEquals("Main.kt", createdEvents.first().change.filePath)
+        assertEquals("session-42", createdEvents.first().change.sessionId)
     }
 
     @Test
