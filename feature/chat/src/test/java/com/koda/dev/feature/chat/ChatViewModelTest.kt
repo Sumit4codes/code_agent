@@ -21,9 +21,11 @@ import com.koda.dev.core.data.SessionDao
 import com.koda.dev.core.data.SessionEntity
 import com.koda.dev.core.data.SettingsRepository
 import com.koda.dev.core.model.AttachmentType
+import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.Message
 import com.koda.dev.core.model.MessageRole
+import com.koda.dev.core.model.PendingChange
 import com.koda.dev.core.terminal.TaskLaunchResult
 import com.koda.dev.core.terminal.TaskManager
 import com.koda.dev.core.terminal.TaskStatusInfo
@@ -619,5 +621,106 @@ class ChatViewModelTest {
                 appFiles.deleteRecursively()
                 projectDir.deleteRecursively()
             }
+        }
+
+    @Test
+    fun `rejectChange with reason appends and persists model feedback note`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            // openProject binds PendingChangeManager to the fake file system.
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId
+            assertTrue(!sessionId.isNullOrBlank())
+
+            // ToolExecutor has already applied the proposed edit on disk.
+            fileSystem.putFile("Main.kt", "fun new() {}")
+            val change = PendingChange(
+                id = "change-reject-1",
+                sessionId = sessionId!!,
+                filePath = "Main.kt",
+                changeType = ChangeType.EDIT,
+                originalContent = "fun old() {}",
+                proposedContent = "fun new() {}",
+                createdAt = 1L
+            )
+
+            viewModel.rejectChange(change, "keep the old behavior please")
+            advanceUntilIdle()
+
+            val note = viewModel.state.value.messages.lastOrNull {
+                it.role == MessageRole.USER &&
+                    it.content.contains("Main.kt") &&
+                    it.content.contains("keep the old behavior please")
+            }
+            assertTrue(
+                "expected rejection note in messages: ${viewModel.state.value.messages}",
+                note != null
+            )
+            assertTrue(note!!.content.contains("pre-edit"))
+
+            // Rollback restored the base content the user kept.
+            val fileUri = fileSystem.resolveRelativeUri(FakeUri("content://test/root"), "Main.kt")
+            assertEquals("fun old() {}", fileSystem.readTextFile(fileUri!!))
+
+            // The note is persisted (real IO dispatcher), so the next task's
+            // DB-rebuilt history includes it. Poll like the live-merge test.
+            val deadline = System.currentTimeMillis() + 10_000
+            while (System.currentTimeMillis() < deadline &&
+                messageDao.snapshot().none {
+                    it.role == "USER" && it.content.contains("keep the old behavior please")
+                }
+            ) {
+                runCurrent()
+                Thread.sleep(5)
+            }
+            assertTrue(
+                "expected persisted rejection note: ${messageDao.snapshot()}",
+                messageDao.snapshot().any {
+                    it.sessionId == sessionId &&
+                        it.role == "USER" &&
+                        it.content.contains("Main.kt") &&
+                        it.content.contains("keep the old behavior please")
+                }
+            )
+        }
+
+    @Test
+    fun `failed rejectChange with reason does not emit feedback note`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId
+            assertTrue(!sessionId.isNullOrBlank())
+
+            // File changed after the proposal, so rollback must fail.
+            fileSystem.putFile("Main.kt", "fun tampered() {}")
+            val change = PendingChange(
+                id = "change-reject-2",
+                sessionId = sessionId!!,
+                filePath = "Main.kt",
+                changeType = ChangeType.EDIT,
+                originalContent = "fun old() {}",
+                proposedContent = "fun new() {}",
+                createdAt = 1L
+            )
+
+            viewModel.rejectChange(change, "should not reach the model")
+            advanceUntilIdle()
+
+            assertTrue(viewModel.state.value.error?.contains("Failed to revert change") == true)
+            assertTrue(
+                viewModel.state.value.messages.none {
+                    it.content.contains("should not reach the model")
+                }
+            )
+            // Give any (incorrect) async persist a chance to land, then re-check.
+            Thread.sleep(300)
+            assertTrue(
+                messageDao.snapshot().none {
+                    it.content.contains("should not reach the model")
+                }
+            )
         }
 }

@@ -1185,7 +1185,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun rejectChange(change: PendingChange) {
+    fun rejectChange(change: PendingChange, reason: String? = null) {
         viewModelScope.launch {
             val result = pendingChangeManager.reject(change)
             if (result.isFailure) {
@@ -1196,6 +1196,13 @@ class ChatViewModel @Inject constructor(
                 resolvedPendingChangeIds.add(change.id)
                 _state.update { state ->
                     state.copy(pendingChanges = state.pendingChanges.filter { it.id != change.id })
+                }
+                val cleanReason = reason?.trim()?.takeIf { it.isNotEmpty() }
+                if (cleanReason != null) {
+                    appendRejectionReasonNote(
+                        buildRejectionReasonNote(change, cleanReason),
+                        sessionId = _state.value.sessionId ?: change.sessionId
+                    )
                 }
             }
         }
@@ -1208,16 +1215,23 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun rejectAllChanges() {
+    fun rejectAllChanges(reason: String? = null) {
         val sessionId = _state.value.sessionId ?: return
         viewModelScope.launch {
-            applyBulkChangeResults(pendingChangeManager.rejectAll(sessionId), "revert")
+            applyBulkChangeResults(
+                pendingChangeManager.rejectAll(sessionId),
+                "revert",
+                rejectionReason = reason?.trim()?.takeIf { it.isNotEmpty() },
+                rejectionSessionId = sessionId
+            )
         }
     }
 
     private fun applyBulkChangeResults(
         results: List<PendingChangeActionResult>,
-        action: String
+        action: String,
+        rejectionReason: String? = null,
+        rejectionSessionId: String? = null
     ) {
         val succeededIds = results.filter { it.result.isSuccess }.map { it.change.id }.toSet()
         resolvedPendingChangeIds.addAll(succeededIds)
@@ -1234,6 +1248,79 @@ class ChatViewModel @Inject constructor(
                     state.error
                 }
             )
+        }
+        val cleanReason = rejectionReason?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanReason != null) {
+            val succeededChanges = results.filter { it.result.isSuccess }.map { it.change }
+            if (succeededChanges.isNotEmpty()) {
+                appendRejectionReasonNote(
+                    buildBulkRejectionReasonNote(succeededChanges, cleanReason),
+                    sessionId = rejectionSessionId ?: succeededChanges.first().sessionId
+                )
+            }
+        }
+    }
+
+    private fun buildRejectionReasonNote(change: PendingChange, reason: String): String {
+        val outcome = when (change.changeType) {
+            com.koda.dev.core.model.ChangeType.CREATE ->
+                "The created file has been removed"
+            com.koda.dev.core.model.ChangeType.DELETE ->
+                "The deleted file has been restored to its pre-edit content"
+            com.koda.dev.core.model.ChangeType.EDIT ->
+                "The file on disk now contains the pre-edit content"
+        }
+        return "[User rejected the agent's edit to ${change.filePath}. Reason: $reason. " +
+            "$outcome; do not re-apply that change unless asked. " +
+            "The base content the user kept is ground truth.]"
+    }
+
+    private fun buildBulkRejectionReasonNote(changes: List<PendingChange>, reason: String): String {
+        val filePaths = changes.joinToString(", ") { it.filePath }
+        return "[User rejected the agent's edits to $filePaths. Reason: $reason. " +
+            "The files on disk now contain their pre-edit content; " +
+            "do not re-apply those changes unless asked. " +
+            "The base content the user kept is ground truth.]"
+    }
+
+    /**
+     * Surfaces a rejection reason as a user-role steering-style note so it
+     * reaches the model's context: injected live via [AgentWorkManager]
+     * steering when a run is active, and otherwise (canonically) through the
+     * persisted message history that the next task is rebuilt from.
+     */
+    private fun appendRejectionReasonNote(note: String, sessionId: String?) {
+        val cleanNote = note.trim()
+        val resolvedSessionId = sessionId?.takeIf { it.isNotBlank() } ?: _state.value.sessionId
+        if (cleanNote.isBlank() || resolvedSessionId.isNullOrBlank()) return
+        val formatted = buildString {
+            append("<user_steering_guidance>\n")
+            append(cleanNote)
+            append("\n</user_steering_guidance>")
+        }
+        if (_state.value.messages.any { it.content == formatted || it.content == cleanNote }) return
+        val noteId = UUID.randomUUID().toString()
+        val noteMessage = Message(
+            id = noteId,
+            sessionId = resolvedSessionId,
+            role = MessageRole.USER,
+            content = formatted,
+            timestamp = System.currentTimeMillis()
+        )
+        _state.update { state ->
+            if (state.messages.any { it.id == noteId || it.content == formatted }) {
+                state
+            } else {
+                state.copy(messages = state.messages + noteMessage)
+            }
+        }
+        val steered = agentWorkManager.sendSteeringMessage(resolvedSessionId, cleanNote, noteId)
+        // Persist unconditionally: AgentWorkManager rebuilds the next turn's
+        // history from the DB, and MessageDao inserts REPLACE on the shared
+        // id, so the live-steering persist (when drained) stays idempotent.
+        persistMessageAsync(noteMessage)
+        if (!steered) {
+            chatHistory = chatHistory + ChatMessage(ChatMessage.Role.USER, formatted)
         }
     }
 
