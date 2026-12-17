@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.koda.dev.core.agent.PendingChangeCoalescer
 import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.model.DiffHunk
 import com.koda.dev.core.model.DiffLineType
@@ -41,10 +42,17 @@ fun DiffReviewScreen(
     onReject: (PendingChange) -> Unit,
     onApproveAll: () -> Unit,
     onRejectAll: () -> Unit,
-    onNavigateBack: (() -> Unit)? = null
+    onNavigateBack: (() -> Unit)? = null,
+    onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
+    onRejectAllWithReason: ((String?) -> Unit)? = null
 ) {
     val barShape = RoundedCornerShape(28.dp)
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
+    // One review card per file showing the NET diff (first original -> latest
+    // proposal), Zed-style, instead of one card per intermediate tool call.
+    val coalesced = remember(pendingChanges) { PendingChangeCoalescer.coalesce(pendingChanges) }
+    var showBulkRejectDialog by remember { mutableStateOf(false) }
+    var bulkRejectReason by remember { mutableStateOf("") }
     val density = LocalDensity.current
     val defaultTopInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding() + 74.dp
     val topClearance = if (topBarHeightPx > 0f) with(density) { topBarHeightPx.toDp() } else defaultTopInset
@@ -115,7 +123,7 @@ fun DiffReviewScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
-                                onClick = onRejectAll,
+                                onClick = { showBulkRejectDialog = true },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = MaterialTheme.colorScheme.error
@@ -143,14 +151,71 @@ fun DiffReviewScreen(
                     }
                 }
 
-                items(pendingChanges, key = { it.id }, contentType = { "diff_change" }) { change ->
+                items(coalesced, key = { "group:" + it.filePath }, contentType = { "diff_change" }) { group ->
+                    val displayType = when {
+                        group.baseContent == null -> ChangeType.CREATE
+                        group.currentProposedContent == null -> ChangeType.DELETE
+                        else -> ChangeType.EDIT
+                    }
+                    val displayChange = PendingChange(
+                        id = "coalesced:" + group.filePath,
+                        sessionId = group.changes.first().sessionId,
+                        filePath = group.filePath,
+                        changeType = displayType,
+                        originalContent = group.baseContent,
+                        proposedContent = group.currentProposedContent,
+                        createdAt = group.changes.first().createdAt
+                    )
                     PendingChangeCard(
-                        change = change,
-                        onApprove = { onApprove(change) },
-                        onReject = { onReject(change) }
+                        change = displayChange,
+                        editCount = group.changes.size,
+                        onApprove = { group.changes.forEach { onApprove(it) } },
+                        onReject = { reason ->
+                            // Reject in reverse (LIFO) order so each rollback sees the
+                            // content its own change produced.
+                            if (onRejectWithReason != null) {
+                                group.changes.asReversed().forEach { onRejectWithReason(it, reason) }
+                            } else {
+                                group.changes.asReversed().forEach { onReject(it) }
+                            }
+                        }
                     )
                 }
             }
+        }
+
+        if (showBulkRejectDialog) {
+            AlertDialog(
+                onDismissRequest = { showBulkRejectDialog = false },
+                title = { Text("Reject all changes?") },
+                text = {
+                    Column {
+                        Text("Optionally tell the agent why — it receives this as feedback on its next turn.")
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = bulkRejectReason,
+                            onValueChange = { bulkRejectReason = it },
+                            label = { Text("Reason (optional)") },
+                            singleLine = false,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val reason = bulkRejectReason.takeIf { it.isNotBlank() }
+                            if (onRejectAllWithReason != null) onRejectAllWithReason(reason) else onRejectAll()
+                            bulkRejectReason = ""
+                            showBulkRejectDialog = false
+                        }
+                    ) { Text("Reject All") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showBulkRejectDialog = false }) { Text("Cancel") }
+                }
+            )
         }
 
         // Floating Material 3 Top Bar
@@ -220,7 +285,7 @@ fun DiffReviewScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${pendingChanges.size} ${if (pendingChanges.size == 1) "file" else "files"} to review",
+                                text = "${coalesced.size} ${if (coalesced.size == 1) "file" else "files"} to review",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -236,9 +301,12 @@ fun DiffReviewScreen(
 private fun PendingChangeCard(
     change: PendingChange,
     onApprove: () -> Unit,
-    onReject: () -> Unit
+    onReject: (String?) -> Unit,
+    editCount: Int = 1
 ) {
     val cardShape = RoundedCornerShape(18.dp)
+    var showRejectDialog by remember(change.id) { mutableStateOf(false) }
+    var rejectReason by remember(change.id) { mutableStateOf("") }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -277,11 +345,12 @@ private fun PendingChangeCard(
                     )
                 }
 
-                val (label, labelColor, bgTint) = when (change.changeType) {
+                val (baseLabel, labelColor, bgTint) = when (change.changeType) {
                     ChangeType.EDIT -> Triple("EDIT", Color(0xFF79C0FF), Color(0x252F81F7))
                     ChangeType.CREATE -> Triple("CREATE", Color(0xFF39D353), Color(0x25238636))
                     ChangeType.DELETE -> Triple("DELETE", Color(0xFFF85149), Color(0x25DA3633))
                 }
+                val label = if (editCount > 1) "$baseLabel ×$editCount" else baseLabel
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = bgTint,
@@ -365,7 +434,7 @@ private fun PendingChangeCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
-                    onClick = onReject,
+                    onClick = { showRejectDialog = true },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
@@ -387,6 +456,39 @@ private fun PendingChangeCard(
                 ) {
                     Text("Apply", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                 }
+            }
+
+            if (showRejectDialog) {
+                AlertDialog(
+                    onDismissRequest = { showRejectDialog = false },
+                    title = { Text("Reject this change?") },
+                    text = {
+                        Column {
+                            Text("Optionally tell the agent why — it receives this as feedback on its next turn.")
+                            Spacer(Modifier.height(12.dp))
+                            OutlinedTextField(
+                                value = rejectReason,
+                                onValueChange = { rejectReason = it },
+                                label = { Text("Reason (optional)") },
+                                singleLine = false,
+                                maxLines = 3,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                onReject(rejectReason.takeIf { it.isNotBlank() })
+                                rejectReason = ""
+                                showRejectDialog = false
+                            }
+                        ) { Text("Reject") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showRejectDialog = false }) { Text("Cancel") }
+                    }
+                )
             }
         }
     }

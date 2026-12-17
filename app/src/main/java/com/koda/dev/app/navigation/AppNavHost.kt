@@ -312,7 +312,9 @@ fun AppNavHost(
                     onReject = { chatViewModel.rejectChange(it) },
                     onApproveAll = { chatViewModel.approveAllChanges() },
                     onRejectAll = { chatViewModel.rejectAllChanges() },
-                    onNavigateBack = { navController.popBackStack() }
+                    onNavigateBack = { navController.popBackStack() },
+                    onRejectWithReason = { change, reason -> chatViewModel.rejectChange(change, reason) },
+                    onRejectAllWithReason = { reason -> chatViewModel.rejectAllChanges(reason) }
                 )
             }
             composable(Routes.SETTINGS) {
