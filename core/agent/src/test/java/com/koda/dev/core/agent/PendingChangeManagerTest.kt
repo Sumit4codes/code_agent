@@ -110,6 +110,307 @@ class PendingChangeManagerTest {
     }
 
     @Test
+    fun `approveAll succeeds when the same file was edited twice in one run`() = runTest {
+        // ToolExecutor writes each edit immediately, so after two edits the
+        // file holds the second proposal, matching neither the first
+        // change's proposed nor its original content.
+        fs.putFile("Main.kt", "v3")
+
+        val first = PendingChange(
+            id = "chain1",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 1000L
+        )
+        val second = PendingChange(
+            id = "chain2",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v2",
+            proposedContent = "v3",
+            createdAt = 2000L
+        )
+        manager.addChange(first)
+        manager.addChange(second)
+
+        val results = manager.approveAll("s1")
+
+        assertTrue(results.all { it.result.isSuccess })
+        assertEquals("v3", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertTrue(dao.getAllBySession("s1").first().all { it.status == ChangeStatus.APPLIED.name })
+    }
+
+    @Test
+    fun `approve earlier edit superseded by later pending edit succeeds without overwriting`() = runTest {
+        fs.putFile("Main.kt", "v3")
+
+        val first = PendingChange(
+            id = "chain1",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 1000L
+        )
+        val second = PendingChange(
+            id = "chain2",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v2",
+            proposedContent = "v3",
+            createdAt = 2000L
+        )
+        manager.addChange(first)
+        manager.addChange(second)
+
+        val result = manager.approve(first)
+
+        assertTrue(result.isSuccess)
+        // Later content must not be clobbered back to this change's proposal.
+        assertEquals("v3", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        val statuses = dao.getAllBySession("s1").first().associate { it.id to it.status }
+        assertEquals(ChangeStatus.APPLIED.name, statuses["chain1"])
+        assertEquals(ChangeStatus.PENDING.name, statuses["chain2"])
+    }
+
+    @Test
+    fun `approve earlier edit succeeds after later edit was already applied`() = runTest {
+        fs.putFile("Main.kt", "v3")
+
+        val first = PendingChange(
+            id = "chain1",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 1000L
+        )
+        val second = PendingChange(
+            id = "chain2",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v2",
+            proposedContent = "v3",
+            createdAt = 2000L
+        )
+        manager.addChange(first)
+        manager.addChange(second)
+
+        assertTrue(manager.approve(second).isSuccess)
+        assertTrue(manager.approve(first).isSuccess)
+        assertEquals("v3", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+    }
+
+    @Test
+    fun `approve create superseded by later edit succeeds without overwriting`() = runTest {
+        fs.putFile("new.txt", "edited")
+
+        val create = PendingChange(
+            id = "chain_create",
+            sessionId = "s1",
+            filePath = "new.txt",
+            changeType = ChangeType.CREATE,
+            originalContent = null,
+            proposedContent = "created",
+            createdAt = 1000L
+        )
+        val edit = PendingChange(
+            id = "chain_edit",
+            sessionId = "s1",
+            filePath = "new.txt",
+            changeType = ChangeType.EDIT,
+            originalContent = "created",
+            proposedContent = "edited",
+            createdAt = 2000L
+        )
+        manager.addChange(create)
+        manager.addChange(edit)
+
+        val result = manager.approve(create)
+
+        assertTrue(result.isSuccess)
+        assertEquals("edited", fs.readTextFile(fs.resolveRelativeUri(rootUri, "new.txt")!!))
+    }
+
+    @Test
+    fun `approve edit still refuses content no later pending change accounts for`() = runTest {
+        fs.putFile("Main.kt", "user's later edit")
+
+        val change = PendingChange(
+            id = "c_conflict",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        val result = manager.approve(change)
+
+        assertFalse(result.isSuccess)
+        assertEquals("user's later edit", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertEquals(ChangeStatus.PENDING.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
+    fun `approve rebases edit onto external change elsewhere in the file`() = runTest {
+        // User appended a line after the proposal; the edited line itself is untouched.
+        fs.putFile("Main.kt", "line1\nline2\nline3\nuser appended")
+
+        val change = PendingChange(
+            id = "c_rebase",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "line1\nline2\nline3",
+            proposedContent = "line1\nCHANGED\nline3",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        val result = manager.approve(change)
+
+        assertTrue(result.isSuccess)
+        assertEquals(
+            "line1\nCHANGED\nline3\nuser appended",
+            fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!)
+        )
+        assertEquals(ChangeStatus.APPLIED.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
+    fun `approve refuses when external change overlaps the edited lines`() = runTest {
+        fs.putFile("Main.kt", "line1\nUSER\nline3")
+
+        val change = PendingChange(
+            id = "c_overlap",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "line1\nline2\nline3",
+            proposedContent = "line1\nCHANGED\nline3",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        val result = manager.approve(change)
+
+        assertFalse(result.isSuccess)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("file changed since the proposal"))
+        assertEquals("line1\nUSER\nline3", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertEquals(ChangeStatus.PENDING.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
+    fun `reject earlier edit preserves later disjoint pending edit and rebases it`() = runTest {
+        // Chain: a/b/c -> a/B/c (edit1) -> a/B/C! (edit2). Rejecting edit1 must
+        // restore its line while keeping edit2's line, and rebase edit2's pair.
+        fs.putFile("Main.kt", "a\nB\nC!")
+
+        val first = PendingChange(
+            id = "r1",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "a\nb\nc",
+            proposedContent = "a\nB\nc",
+            createdAt = 1000L
+        )
+        val second = PendingChange(
+            id = "r2",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "a\nB\nc",
+            proposedContent = "a\nB\nC!",
+            createdAt = 2000L
+        )
+        manager.addChange(first)
+        manager.addChange(second)
+
+        val result = manager.reject(first)
+
+        assertTrue(result.isSuccess)
+        assertEquals("a\nb\nC!", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        val entities = dao.getAllBySession("s1").first().associateBy { it.id }
+        assertEquals(ChangeStatus.REJECTED.name, entities["r1"]?.status)
+        assertEquals(ChangeStatus.PENDING.name, entities["r2"]?.status)
+        assertEquals("a\nb\nc", entities["r2"]?.originalContent)
+        assertEquals("a\nb\nC!", entities["r2"]?.proposedContent)
+
+        // The rebased later edit must still be approvable/rejectable coherently:
+        // rejecting it now restores the fully original content.
+        val rejectSecond = manager.reject(second.copy(originalContent = "a\nb\nc", proposedContent = "a\nb\nC!"))
+        assertTrue(rejectSecond.isSuccess)
+        assertEquals("a\nb\nc", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+    }
+
+    @Test
+    fun `reject edit refuses when a later edit overlaps the reverted lines`() = runTest {
+        // Edit2 rewrote the same line edit1 changed, so edit1 cannot be surgically reverted.
+        fs.putFile("Main.kt", "a\nB2\nc")
+
+        val first = PendingChange(
+            id = "r1",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "a\nb\nc",
+            proposedContent = "a\nB\nc",
+            createdAt = 1000L
+        )
+        val second = PendingChange(
+            id = "r2",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "a\nB\nc",
+            proposedContent = "a\nB2\nc",
+            createdAt = 2000L
+        )
+        manager.addChange(first)
+        manager.addChange(second)
+
+        val result = manager.reject(first)
+
+        assertFalse(result.isSuccess)
+        assertEquals("a\nB2\nc", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertTrue(dao.getAllBySession("s1").first().all { it.status == ChangeStatus.PENDING.name })
+    }
+
+    @Test
+    fun `reject edit already at original content succeeds as no-op`() = runTest {
+        fs.putFile("Main.kt", "original")
+
+        val change = PendingChange(
+            id = "r_noop",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "original",
+            proposedContent = "modified",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        val result = manager.reject(change)
+
+        assertTrue(result.isSuccess)
+        assertEquals("original", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertEquals(ChangeStatus.REJECTED.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
     fun `approve create refuses to overwrite a different existing file`() = runTest {
         fs.putFile("new.txt", "user content")
         val change = PendingChange(
