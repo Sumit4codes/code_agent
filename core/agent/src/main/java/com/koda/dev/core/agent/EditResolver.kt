@@ -16,7 +16,8 @@ object EditResolver {
      * Resolves the proposed full file content from the original file content and the LLM's edit arguments.
      *
      * Supports:
-     * 1. Targeted replacement when [oldContent] is provided (exact, line-ending normalized, or trimmed matching).
+     * 1. Targeted replacement when [oldContent] is provided (exact, trailing-whitespace-insensitive,
+     *    unicode-normalized, line-ending normalized, or trimmed matching).
      * 2. Placeholder splicing when [newContent] contains comments like `// ... existing code ...`.
      * 3. Automatic snippet detection when [newContent] is only an edited sub-block (e.g. while loop) of [originalContent].
      * 4. Safety guard preventing catastrophic truncation when a short snippet does not match headers/footers.
@@ -92,6 +93,21 @@ object EditResolver {
             return ResolveResult(success = true, proposedContent = finalContent)
         }
 
+        // Line-based tiers between exact and trimmed matching: (a) trailing-whitespace-insensitive,
+        // then (b) unicode-normalized. These only apply when the match is unique; an ambiguous match
+        // returns an error immediately rather than falling through to a looser tier (the trimmed
+        // fallback below picks its first match, which would silently guess). The exact tier above
+        // intentionally keeps its existing first-match behaviour unchanged.
+        val lineTierResult = tryResolveLineTierEdit(
+            originalContent = originalContent,
+            newContent = newContent,
+            oldContent = oldContent,
+            hasCrLf = hasCrLf
+        )
+        if (lineTierResult != null) {
+            return lineTierResult
+        }
+
         // Trimmed line matching fallback (handles indentation difference or minor whitespace variations)
         val origLines = normalizedOrig.lines()
         val oldLines = normalizedOld.lines()
@@ -111,6 +127,197 @@ object EditResolver {
             proposedContent = originalContent,
             errorMessage = "Could not find 'old_content' in the file. Please ensure 'old_content' matches the existing text in the file. Use read_file to inspect the file first."
         )
+    }
+
+    /**
+     * Tries the trailing-whitespace-insensitive tier, then the unicode-normalized tier.
+     *
+     * Returns a successful [ResolveResult] when a tier matches at exactly one location, an
+     * error [ResolveResult] when a tier matches at multiple locations (we never guess between
+     * distinct locations, and we do not fall through to the trimmed fallback, which would pick
+     * its first match), or null when neither tier matches so the caller can try the next tier.
+     *
+     * Matching is line-based on comparison keys derived from each line; splicing is done at
+     * character offsets into the ORIGINAL content, so untouched regions keep their original
+     * bytes (smart quotes, trailing whitespace, per-line endings) and only the replacement
+     * text (newContent verbatim, apart from line-ending conversion) is written in.
+     */
+    private fun tryResolveLineTierEdit(
+        originalContent: String,
+        newContent: String,
+        oldContent: String,
+        hasCrLf: Boolean
+    ): ResolveResult? {
+        val origLines = splitLinesWithOffsets(originalContent)
+        val needleLineTexts = splitLinesWithOffsets(oldContent).map { it.text }
+
+        // Tier (a) trailing-whitespace only, then tier (b) unicode-normalized (which also
+        // ignores trailing whitespace, so it is a superset of tier (a)).
+        for (unicodeNormalized in listOf(false, true)) {
+            val keyOf: (String) -> String = if (unicodeNormalized) {
+                { line -> normalizeUnicodeForMatching(line).trimEnd() }
+            } else {
+                { line -> line.trimEnd() }
+            }
+
+            val needleKeysAll = needleLineTexts.map(keyOf)
+            val firstNonBlank = needleKeysAll.indexOfFirst { it.isNotBlank() }
+            if (firstNonBlank < 0) return null
+            val lastNonBlank = needleKeysAll.indexOfLast { it.isNotBlank() }
+            val needleKeys = needleKeysAll.subList(firstNonBlank, lastNonBlank + 1)
+            if (needleKeys.size > origLines.size) continue
+
+            val origKeys = origLines.map { keyOf(it.text) }
+            val matches = mutableListOf<Int>()
+            for (start in 0..(origLines.size - needleKeys.size)) {
+                var allMatch = true
+                for (j in needleKeys.indices) {
+                    if (origKeys[start + j] != needleKeys[j]) {
+                        allMatch = false
+                        break
+                    }
+                }
+                if (allMatch) matches.add(start)
+            }
+
+            if (matches.size == 1) {
+                val spliced = spliceLineRange(
+                    originalContent = originalContent,
+                    origLines = origLines,
+                    startIdx = matches[0],
+                    sliceSize = needleKeys.size,
+                    newContent = newContent,
+                    hasCrLf = hasCrLf
+                )
+                return ResolveResult(success = true, proposedContent = spliced)
+            }
+            if (matches.size > 1) {
+                return ResolveResult(
+                    success = false,
+                    proposedContent = originalContent,
+                    errorMessage = "Could not find a unique 'old_content' in the file: it matches multiple locations (${matches.size} matches). Please provide more surrounding context in 'old_content' so it matches exactly one location. Use read_file to inspect the file first."
+                )
+            }
+            // No match at this tier; continue to the next (looser) tier.
+        }
+        return null
+    }
+
+    private data class OriginalLine(
+        val text: String,
+        val start: Int,
+        val end: Int
+    )
+
+    /**
+     * Splits [content] into lines without their end-of-line sequences, recording the character
+     * offset of each line's start and of the end of its text (just before its EOL). A trailing
+     * EOL yields a final empty line, mirroring `split("\n")`, so joining the slices around a
+     * matched range in the original string reproduces the original bytes exactly.
+     */
+    private fun splitLinesWithOffsets(content: String): List<OriginalLine> {
+        val lines = mutableListOf<OriginalLine>()
+        var lineStart = 0
+        var i = 0
+        while (i < content.length) {
+            val c = content[i]
+            if (c == '\r' || c == '\n') {
+                lines.add(OriginalLine(content.substring(lineStart, i), lineStart, i))
+                i += eolLengthAt(content, i)
+                lineStart = i
+            } else {
+                i++
+            }
+        }
+        lines.add(OriginalLine(content.substring(lineStart), lineStart, content.length))
+        return lines
+    }
+
+    private fun eolLengthAt(content: String, index: Int): Int {
+        if (index < 0 || index >= content.length) return 0
+        return when {
+            content[index] == '\r' && index + 1 < content.length && content[index + 1] == '\n' -> 2
+            content[index] == '\r' || content[index] == '\n' -> 1
+            else -> 0
+        }
+    }
+
+    /**
+     * Splices [newContent] into [originalContent] in place of the matched line range, working
+     * with character offsets into the original string so prefix/suffix bytes are untouched.
+     * The replacement's own line endings are converted to the file's dominant EOL (CRLF if the
+     * file contains any CRLF, matching the conversion used by the other tiers). Because the
+     * matched range excludes the EOL following its last line, one trailing EOL is dropped from
+     * the replacement when such an EOL exists (it remains as the separator before the suffix);
+     * at end-of-file without a following EOL the replacement is kept verbatim. An empty
+     * replacement deletes the matched line together with one adjacent EOL.
+     */
+    private fun spliceLineRange(
+        originalContent: String,
+        origLines: List<OriginalLine>,
+        startIdx: Int,
+        sliceSize: Int,
+        newContent: String,
+        hasCrLf: Boolean
+    ): String {
+        val matchStart = origLines[startIdx].start
+        val matchEnd = origLines[startIdx + sliceSize - 1].end
+        var replacement = newContent.replace("\r\n", "\n").replace("\r", "\n")
+
+        if (replacement.isEmpty()) {
+            val followingEolLength = eolLengthAt(originalContent, matchEnd)
+            if (followingEolLength > 0) {
+                return originalContent.substring(0, matchStart) +
+                    originalContent.substring(matchEnd + followingEolLength)
+            }
+            if (matchStart > 0) {
+                var deleteStart = matchStart - 1
+                if (originalContent[deleteStart] == '\n' && deleteStart > 0 &&
+                    originalContent[deleteStart - 1] == '\r'
+                ) {
+                    deleteStart--
+                }
+                return originalContent.substring(0, deleteStart) +
+                    originalContent.substring(matchEnd)
+            }
+            return ""
+        }
+
+        if (eolLengthAt(originalContent, matchEnd) > 0 && replacement.endsWith("\n")) {
+            replacement = replacement.dropLast(1)
+        }
+        val dominantEol = if (hasCrLf) "\r\n" else "\n"
+        val replacementWithDominantEol = replacement.replace("\n", dominantEol)
+        return originalContent.substring(0, matchStart) +
+            replacementWithDominantEol +
+            originalContent.substring(matchEnd)
+    }
+
+    /**
+     * Normalizes common unicode punctuation/whitespace variants to their ASCII forms for
+     * comparison only: curly/smart quotes to straight quotes, en/em (and other) dashes to '-',
+     * non-breaking and other unicode spaces to a plain space, and the ellipsis character to
+     * "...". Applied to both the file lines and the needle lines; never applied to newContent
+     * or to any text written into the result.
+     */
+    private fun normalizeUnicodeForMatching(line: String): String {
+        val result = StringBuilder(line.length)
+        for (ch in line) {
+            when (ch) {
+                '\u2018', '\u2019', '\u201A', '\u201B', '\u2032', '\u02B9', '\u02BC' ->
+                    result.append('\'')
+                '\u201C', '\u201D', '\u201E', '\u201F', '\u2033', '\u02BA', '\u00AB', '\u00BB' ->
+                    result.append('"')
+                '\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212' ->
+                    result.append('-')
+                '\u00A0', '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006',
+                '\u2007', '\u2008', '\u2009', '\u200A', '\u202F', '\u205F', '\u3000' ->
+                    result.append(' ')
+                '\u2026' -> result.append("...")
+                else -> result.append(ch)
+            }
+        }
+        return result.toString()
     }
 
     private fun tryResolveSnippet(

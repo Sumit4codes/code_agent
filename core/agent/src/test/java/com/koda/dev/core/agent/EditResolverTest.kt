@@ -173,4 +173,172 @@ class EditResolverTest {
         assertFalse(result.success)
         assertTrue(result.errorMessage?.contains("Safety guard") == true)
     }
+
+    @Test
+    fun `exact targeted edit regression produces exact expected content`() {
+        val original = "val a = 1\nval b = 2\nval c = 3\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val b = 20",
+            oldContent = "val b = 2"
+        )
+
+        assertTrue(result.success)
+        assertEquals("val a = 1\nval b = 20\nval c = 3\n", result.proposedContent)
+    }
+
+    @Test
+    fun `trailing whitespace differing old_content succeeds and preserves untouched CRLF lines`() {
+        // Tab trailing-whitespace on the untouched middle line and CRLF endings everywhere
+        // must survive byte-for-byte; only the matched line is replaced.
+        val original = "val a = 1   \r\nval b = 2\t\r\nval c = 3\r\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val a = 10",
+            oldContent = "val a = 1 \r\n"
+        )
+
+        assertTrue(result.success)
+        assertEquals("val a = 10\r\nval b = 2\t\r\nval c = 3\r\n", result.proposedContent)
+    }
+
+    @Test
+    fun `trailing whitespace tier ignores missing final newline difference`() {
+        // File has no final newline and the matched line carries trailing spaces in the file
+        // but not in old_content; the untouched first line keeps its trailing spaces.
+        val original = "val a = 1   \nval b = 2"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val b = 20\n",
+            oldContent = "val b = 2\n"
+        )
+
+        assertTrue(result.success)
+        assertEquals("val a = 1   \nval b = 20\n", result.proposedContent)
+    }
+
+    @Test
+    fun `smart quote old_content matches straight quote file content`() {
+        val original = "val s = \"it's\"\nval t = 'keep'\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val s = \"bye\"",
+            oldContent = "val s = \u201Cit\u2019s\u201D"
+        )
+
+        assertTrue(result.success)
+        assertEquals("val s = \"bye\"\nval t = 'keep'\n", result.proposedContent)
+    }
+
+    @Test
+    fun `straight quote old_content matches smart quote file and untouched smart quotes are preserved`() {
+        val original = "val s = \u201Chello\u201D\nval t = \u2018keep\u2019\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val s = \"bye\"",
+            oldContent = "val s = \"hello\""
+        )
+
+        assertTrue(result.success)
+        // The untouched second line must keep its original curly quotes, not normalized ones.
+        assertEquals("val s = \"bye\"\nval t = \u2018keep\u2019\n", result.proposedContent)
+    }
+
+    @Test
+    fun `non-breaking space in old_content matches plain space in file`() {
+        val original = "val x = 1\nval y = 2\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val x = 10",
+            oldContent = "val\u00A0x = 1"
+        )
+
+        assertTrue(result.success)
+        assertEquals("val x = 10\nval y = 2\n", result.proposedContent)
+    }
+
+    @Test
+    fun `unicode tier matches en dash and ellipsis variants`() {
+        val original = "val label = \"a - b...\"\nval z = 0\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val label = \"changed\"",
+            oldContent = "val label = \"a \u2013 b\u2026\""
+        )
+
+        assertTrue(result.success)
+        assertEquals("val label = \"changed\"\nval z = 0\n", result.proposedContent)
+    }
+
+    @Test
+    fun `nonexistent unicode-normalized old_content still fails`() {
+        val original = "val s = \"hello\"\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val s = \"bye\"",
+            oldContent = "val s = \u201Cgoodbye\u201D"
+        )
+
+        assertFalse(result.success)
+        assertEquals(original, result.proposedContent)
+        assertTrue(result.errorMessage?.contains("Could not find 'old_content'") == true)
+    }
+
+    @Test
+    fun `ambiguous trailing whitespace match does not silently pick the first occurrence`() {
+        // Both "val a = 1" lines match old_content once trailing whitespace is ignored
+        // (old_content has more trailing spaces than either file line, so the exact tier
+        // cannot match). The new tiers must refuse to guess instead of picking the first.
+        val original = "val a = 1  \nval b = 2\nval a = 1   \nval c = 3\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val a = 10",
+            oldContent = "val a = 1    "
+        )
+
+        assertFalse(result.success)
+        assertEquals(original, result.proposedContent)
+        assertTrue(result.errorMessage?.contains("multiple") == true)
+    }
+
+    @Test
+    fun `ambiguous unicode-normalized match does not silently pick the first occurrence`() {
+        val original = "val s = \"hello\"\nval x = 1\nval s = \"hello\"\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val s = \"bye\"",
+            oldContent = "val s = \u201Chello\u201D"
+        )
+
+        assertFalse(result.success)
+        assertEquals(original, result.proposedContent)
+        assertTrue(result.errorMessage?.contains("multiple") == true)
+    }
+
+    @Test
+    fun `newContent with smart quotes is inserted verbatim not normalized`() {
+        val original = "val s = \"hello\"\nval t = 1\n"
+
+        val result = EditResolver.resolveEdit(
+            originalContent = original,
+            newContent = "val s = \u201Cgoodbye \u2014 world\u201D",
+            oldContent = "val s = \u201Chello\u201D"
+        )
+
+        assertTrue(result.success)
+        assertEquals(
+            "val s = \u201Cgoodbye \u2014 world\u201D\nval t = 1\n",
+            result.proposedContent
+        )
+    }
 }
