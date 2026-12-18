@@ -769,9 +769,98 @@ class PosixTerminalExecutor(
             }
         } finally {
             if (process.isAlive) {
+                // SIGKILL on the direct child alone would orphan the traced guest
+                // processes (bash, dev servers) spawned inside PRoot; kill the whole
+                // descendant tree first (see ProcessTreeKiller), then the child.
+                ProcessTreeKiller.killProcessTree(process)
                 process.destroyForcibly()
             }
         }
+    }
+}
+
+/**
+ * Kills a process and its entire descendant tree.
+ *
+ * `Process.destroyForcibly()` only SIGKILLs the direct child (the PRoot binary). Guest
+ * processes traced inside it — the shell and any servers it spawned — survive as orphans
+ * while the tool reports "terminated successfully". This walks the per-thread children
+ * files under `/proc/<pid>/task/<tid>/children` breadth-first and kills every
+ * descendant deepest-first,
+ * so nothing can re-parent or respawn before its parent dies. The caller is then expected
+ * to destroy the direct child itself (`destroyForcibly()`).
+ *
+ * [readChildren] and [killPid] are injectable function parameters (defaults read /proc and
+ * call [android.os.Process.killProcess]) so JVM unit tests can exercise the traversal
+ * without Android. Missing /proc support (kernels without CONFIG_PROC_CHILDREN) degrades
+ * gracefully to a no-op tree walk; the caller's destroyForcibly still kills the child.
+ */
+internal object ProcessTreeKiller {
+
+    fun killProcessTree(
+        process: Process,
+        readChildren: (Int) -> List<Int> = ::readProcTaskChildren,
+        killPid: (Int) -> Unit = ::killPidAndroid
+    ) {
+        val rootPid = try {
+            process.pid().toInt()
+        } catch (_: Throwable) {
+            -1
+        }
+        if (rootPid <= 0) return
+
+        // BFS the descendant tree level by level, guarding against pid cycles.
+        val levels = mutableListOf<List<Int>>()
+        val visited = mutableSetOf(rootPid)
+        var frontier = listOf(rootPid)
+        while (frontier.isNotEmpty()) {
+            val nextLevel = mutableListOf<Int>()
+            for (parent in frontier) {
+                val children = try {
+                    readChildren(parent)
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                for (child in children) {
+                    if (child > 0 && visited.add(child)) {
+                        nextLevel.add(child)
+                    }
+                }
+            }
+            levels.add(nextLevel)
+            frontier = nextLevel
+        }
+
+        // Kill deepest-first so a killed parent cannot leave live children behind.
+        for (level in levels.asReversed()) {
+            for (pid in level) {
+                try {
+                    killPid(pid)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /** Reads the direct children of [pid] from the children file of every task (thread) under /proc/<pid>/task. */
+    private fun readProcTaskChildren(pid: Int): List<Int> {
+        val taskDirs = File("/proc/$pid/task").listFiles() ?: return emptyList()
+        val children = linkedSetOf<Int>()
+        for (taskDir in taskDirs) {
+            val text = try {
+                File(taskDir, "children").readText()
+            } catch (_: Exception) {
+                continue
+            }
+            for (token in text.split(Regex("\\s+"))) {
+                token.toIntOrNull()?.takeIf { it > 0 }?.let { children.add(it) }
+            }
+        }
+        return children.toList()
+    }
+
+    private fun killPidAndroid(pid: Int) {
+        android.os.Process.killProcess(pid)
     }
 }
 

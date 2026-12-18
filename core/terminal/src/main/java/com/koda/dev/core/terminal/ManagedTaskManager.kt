@@ -311,6 +311,9 @@ class ManagedTaskManager @Inject constructor(
             } catch (_: Exception) {
             } finally {
                 if (process.isAlive) {
+                    // Tree-kill first so traced guest processes cannot outlive the child
+                    // (same orphan-kill rationale as [kill]).
+                    ProcessTreeKiller.killProcessTree(process)
                     process.destroyForcibly()
                 }
                 updateActiveTasksFlow()
@@ -404,6 +407,9 @@ class ManagedTaskManager @Inject constructor(
         task.job.cancel()
         try {
             if (task.process.isAlive) {
+                // destroyForcibly() alone would orphan traced guest processes (bash, dev
+                // servers) spawned by the PRoot child; kill the descendant tree first.
+                ProcessTreeKiller.killProcessTree(task.process)
                 task.process.destroyForcibly()
             }
         } catch (_: Exception) {}
@@ -449,6 +455,8 @@ class ManagedTaskManager @Inject constructor(
                 task.isKilled = true
                 task.job.cancel()
                 try {
+                    // Same orphan-kill rationale as [kill]: tree first, then the child.
+                    ProcessTreeKiller.killProcessTree(task.process)
                     task.process.destroyForcibly()
                 } catch (_: Exception) {}
             }

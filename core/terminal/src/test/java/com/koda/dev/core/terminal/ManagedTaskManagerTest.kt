@@ -67,6 +67,24 @@ class ManagedTaskManagerTest {
     }
 
     @Test
+    fun `kill terminates a task that has spawned child processes`() = runTest {
+        // The shell forks a background sleep; kill() must tree-kill descendants
+        // (ProcessTreeKiller) instead of only SIGKILLing the direct child.
+        val result = taskManager.launch(
+            command = "sleep 30 & sleep 30",
+            waitSeconds = 1,
+            isBackground = false
+        )
+
+        assertTrue(result is TaskLaunchResult.Running)
+        val running = result as TaskLaunchResult.Running
+        assertTrue(taskManager.getStatus(running.taskId)!!.isAlive)
+
+        assertTrue(taskManager.kill(running.taskId))
+        assertFalse(taskManager.getStatus(running.taskId)!!.isAlive)
+    }
+
+    @Test
     fun `command yields early to background if yieldEarlyIf triggers`() = runTest {
         var shouldYield = false
         val job = backgroundScope.launch {
