@@ -52,6 +52,27 @@ class UbuntuBootstrapManager(
             ?: context?.filesDir
             ?: File(System.getProperty("user.dir") ?: ".", "terminal_root")
 
+    /**
+     * Where the downloaded rootfs tarball is cached.
+     *
+     * rootDir (the app's filesDir) is bind-mounted into the PRoot container, so any
+     * guest command can overwrite it, delete it, or stage a trojaned tarball there to
+     * poison the next silent auto-bootstrap. [android.content.Context.getCacheDir] is a
+     * SIBLING of filesDir that is NOT bind-mounted, so container processes cannot reach
+     * it; prefer it whenever a Context exists. Falls back to rootDir only for JVM tests
+     * and standalone usage without a Context, where the container threat model does not
+     * apply. The extraction target (ubuntuDir) is unaffected.
+     *
+     * Residual risk (accepted, documented): we cannot pin a trustworthy SHA-256 for the
+     * Ubuntu tarball offline, so the archive is still trusted on the strength of HTTPS to
+     * cdimage.ubuntu.com — a compromised CA or CDN could serve a trojaned rootfs once.
+     * The cacheDir placement removes the PERSISTENCE path: a one-time network compromise
+     * cannot be laundered through a bind-mounted cache, and the OS may evict cacheDir at
+     * any time without breaking [isInstalled] (the extracted rootfs lives in rootDir).
+     */
+    val tarballCacheDir: File
+        get() = context?.cacheDir ?: rootDir
+
     val ubuntuDir: File
         get() = File(rootDir, "ubuntu")
 
@@ -94,6 +115,23 @@ class UbuntuBootstrapManager(
         } catch (_: Throwable) {
             null
         } ?: System.getProperty("os.arch") ?: "aarch64"
+
+        // NOTE on repoUrl scheme (kept as http://, deliberate trade-off):
+        // - A fresh ubuntu-base rootfs ships WITHOUT ca-certificates (verified against
+        //   ubuntu-base-24.04.5: no /etc/ssl, no ca-certificates dpkg entry), so apt over
+        //   https would fail TLS verification until the user installs ca-certificates —
+        //   a chicken-and-egg problem, since installing ca-certificates requires apt.
+        //   GitEnvironmentManager's CA-bundle sync only configures Git (http.sslCAInfo /
+        //   SSL_CERT_FILE); apt does not read those.
+        // - The rootfs also ships /etc/apt/sources.list.d/ubuntu.sources (deb822) with
+        //   http:// URIs signed by the Ubuntu archive keyring, which apt reads in addition
+        //   to the sources.list written by configureUbuntuEnvironment — switching only
+        //   repoUrl here would not make apt use https anyway.
+        // - Package integrity is covered by apt's GPG archive signing (InRelease/Release
+        //   plus per-package checksums verified against /etc/apt/trusted.gpg.d/ubuntu-
+        //   keyring-*.gpg); an on-path attacker can observe or block metadata fetches but
+        //   cannot inject or tamper with packages without the archive private key.
+        //   Metadata transport confidentiality remains unprotected — accepted trade-off.
 
         val lower = primaryAbi.lowercase()
         return when {
@@ -211,10 +249,21 @@ class UbuntuBootstrapManager(
         arch: UbuntuArchInfo,
         onProgress: ((String, Float) -> Unit)?
     ): InputStream {
-        // 1. Try local archive in rootDir if already present (e.g. pre-cached or in test environments)
-        val localArchive = File(rootDir, "ubuntu.tar.gz")
+        // 1. Try the cached archive in the (non-container-writable) tarball cache dir
+        //    if already present (e.g. pre-cached or in test environments). See
+        //    [tarballCacheDir] for why the cache lives outside the bind-mounted rootDir.
+        val cacheRoot = tarballCacheDir
+        val localArchive = File(cacheRoot, "ubuntu.tar.gz")
         if (localArchive.exists()) {
             return localArchive.inputStream()
+        }
+
+        // Never trust the legacy cache location: older versions cached the tarball inside
+        // rootDir (filesDir), which is bind-mounted into the container and can therefore
+        // be overwritten or staged by guest commands. Delete it so a tampered copy is
+        // neither reused nor left behind for a downgrade.
+        if (cacheRoot.absoluteFile != rootDir.absoluteFile) {
+            File(rootDir, "ubuntu.tar.gz").delete()
         }
 
         // 2. Try bundled asset
@@ -237,7 +286,9 @@ class UbuntuBootstrapManager(
         )
 
         updateState("Downloading Ubuntu 24.04 LTS rootfs from Canonical...", 0.20f, onProgress)
-        val tempTarGz = File(rootDir, "ubuntu.tar.gz")
+        cacheRoot.mkdirs()
+        val cachedTarGz = File(cacheRoot, "ubuntu.tar.gz")
+        val partialTarGz = File(cacheRoot, "ubuntu.tar.gz.part")
 
         var lastException: Exception? = null
         for (urlStr in downloadCandidates) {
@@ -248,9 +299,12 @@ class UbuntuBootstrapManager(
                 conn.instanceFollowRedirects = true
 
                 if (conn.responseCode in 200..299) {
+                    // Atomic download: write to a .part file and publish it via rename
+                    // only after the transfer completes, so an interrupted download can
+                    // never leave a truncated archive that the next bootstrap reuses.
                     val contentLength = conn.contentLengthLong
                     conn.inputStream.use { input ->
-                        FileOutputStream(tempTarGz).use { output ->
+                        FileOutputStream(partialTarGz).use { output ->
                             val buffer = ByteArray(32 * 1024)
                             var bytesRead: Int
                             var totalRead = 0L
@@ -267,21 +321,42 @@ class UbuntuBootstrapManager(
                             }
                         }
                     }
-                    return tempTarGz.inputStream()
+                    if (!partialTarGz.renameTo(cachedTarGz)) {
+                        throw java.io.IOException("Failed to finalize downloaded rootfs archive at ${cachedTarGz.absolutePath}")
+                    }
+                    return cachedTarGz.inputStream()
                 } else {
                     conn.disconnect()
                 }
             } catch (e: Exception) {
                 lastException = e
+            } finally {
+                // Never leave a partial archive behind (no-op once renamed away).
+                if (partialTarGz.exists()) {
+                    partialTarGz.delete()
+                }
             }
         }
 
         throw lastException ?: IllegalStateException("Could not download Ubuntu rootfs from Canonical mirrors.")
     }
 
+    /**
+     * Extracts a rootfs tar.gz into [targetDir], enforcing zip-slip, symlink and
+     * decompression-bomb guards (see [TarExtractionSafety]). Extraction aborts with an
+     * [java.io.IOException] when the entry count or cumulative decompressed byte count
+     * exceeds the caps; the configured marker is never written in that case, so the next
+     * bootstrap attempt simply retries.
+     *
+     * [maxEntries]/[maxTotalDecompressedBytes] exist so unit tests can exercise the caps
+     * with tiny synthetic archives; production callers use the defaults. They precede
+     * [onFileExtracted] so the trailing-lambda call style keeps binding to the callback.
+     */
     fun extractTarGz(
         inputStream: InputStream,
         targetDir: File,
+        maxEntries: Int = TarExtractionSafety.MAX_ENTRY_COUNT,
+        maxTotalDecompressedBytes: Long = TarExtractionSafety.MAX_TOTAL_DECOMPRESSED_BYTES,
         onFileExtracted: ((Int, Int) -> Unit)? = null
     ) {
         targetDir.mkdirs()
@@ -291,8 +366,12 @@ class UbuntuBootstrapManager(
         val rootCanonical = targetDir.canonicalPath
         var entry: TarArchiveEntry? = tarIn.nextEntry
         var count = 0
+        var totalDecompressedBytes = 0L
 
         while (entry != null) {
+            if (count >= maxEntries) {
+                throw java.io.IOException("Rootfs tarball exceeds the $maxEntries entry cap; aborting extraction")
+            }
             val destFile = File(targetDir, entry.name)
 
             // Zip-slip security guard (fail closed with separator boundary)
@@ -323,7 +402,16 @@ class UbuntuBootstrapManager(
                 entry.isFile -> {
                     destFile.parentFile?.mkdirs()
                     FileOutputStream(destFile).use { fos ->
-                        tarIn.copyTo(fos)
+                        // Bounded copy: budget + 1 lets an entry that overflows the
+                        // cumulative cap be detected instead of silently written.
+                        val remainingBudget = maxTotalDecompressedBytes - totalDecompressedBytes
+                        val copied = TarExtractionSafety.copyBounded(tarIn, fos, remainingBudget + 1)
+                        if (copied > remainingBudget) {
+                            throw java.io.IOException(
+                                "Rootfs tarball exceeds the $maxTotalDecompressedBytes-byte decompressed cap; aborting extraction"
+                            )
+                        }
+                        totalDecompressedBytes += copied
                     }
                     // Preserve executable permissions
                     val isExecutable = (entry.mode and 0b001_001_001) != 0 ||
@@ -379,6 +467,9 @@ class UbuntuBootstrapManager(
         )
 
         // 5. APT Sources List for Ubuntu 24.04 (Noble)
+        // http:// is deliberate — see resolveArchitecture() for the full rationale
+        // (fresh rootfs lacks CA certs; rootfs also ships a deb822 ubuntu.sources with
+        // http:// URIs; apt's GPG archive signing covers package integrity).
         val sourcesList = File(etcDir, "apt/sources.list")
         val repo = arch.repoUrl.trimEnd('/')
         sourcesList.writeText(

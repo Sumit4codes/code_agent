@@ -53,6 +53,26 @@ class AlpineBootstrapManager(
             ?: context?.filesDir
             ?: File(System.getProperty("user.dir") ?: ".", "terminal_root")
 
+    /**
+     * Where the downloaded rootfs tarball is cached.
+     *
+     * rootDir (the app's filesDir) is bind-mounted into the PRoot container, so any
+     * guest command can overwrite it or stage a trojaned tarball there to poison the
+     * next silent auto-bootstrap. [android.content.Context.getCacheDir] is a SIBLING of
+     * filesDir that is NOT bind-mounted, so container processes cannot reach it; prefer
+     * it whenever a Context exists. Falls back to rootDir only for JVM tests and
+     * standalone usage without a Context. The extraction target (alpineDir) is unaffected.
+     *
+     * Residual risk (accepted, documented): we cannot pin a trustworthy SHA-256 for the
+     * Alpine tarball offline, so the archive is still trusted on the strength of HTTPS to
+     * dl-cdn.alpinelinux.org. The cacheDir placement removes the PERSISTENCE path: a
+     * one-time network compromise cannot be laundered through a bind-mounted cache, and
+     * the OS may evict cacheDir at any time without breaking [isInstalled] (the extracted
+     * rootfs lives in rootDir).
+     */
+    val tarballCacheDir: File
+        get() = context?.cacheDir ?: rootDir
+
     val alpineDir: File
         get() = File(rootDir, "alpine")
 
@@ -216,10 +236,21 @@ class AlpineBootstrapManager(
         arch: AlpineArchInfo,
         onProgress: ((String, Float) -> Unit)?
     ): InputStream {
-        // 1. Try local archive in rootDir if already present (e.g. pre-cached or in test environments)
-        val localArchive = File(rootDir, "alpine.tar.gz")
+        // 1. Try the cached archive in the (non-container-writable) tarball cache dir
+        //    if already present (e.g. pre-cached or in test environments). See
+        //    [tarballCacheDir] for why the cache lives outside the bind-mounted rootDir.
+        val cacheRoot = tarballCacheDir
+        val localArchive = File(cacheRoot, "alpine.tar.gz")
         if (localArchive.exists()) {
             return localArchive.inputStream()
+        }
+
+        // Never trust the legacy cache location: older versions cached the tarball inside
+        // rootDir (filesDir), which is bind-mounted into the container and can therefore
+        // be overwritten or staged by guest commands. Delete it so a tampered copy is
+        // neither reused nor left behind for a downgrade.
+        if (cacheRoot.absoluteFile != rootDir.absoluteFile) {
+            File(rootDir, "alpine.tar.gz").delete()
         }
 
         // 2. Try bundled asset
@@ -235,36 +266,67 @@ class AlpineBootstrapManager(
         }
 
         // 3. Download from official Alpine CDN mirror
+        // (apk repositories configured later are https as well; the minirootfs ships
+        // ca-certificates-bundle, so apk TLS works out of the box.)
         val downloadUrl = "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/${arch.alpineArch}/${arch.filename}"
         updateState("Downloading rootfs from Alpine CDN...", 0.20f, onProgress)
-        val tempTarGz = File(rootDir, "alpine.tar.gz")
-        val conn = URL(downloadUrl).openConnection() as HttpURLConnection
-        conn.connectTimeout = 5_000
-        conn.readTimeout = 10_000
-        conn.instanceFollowRedirects = true
+        cacheRoot.mkdirs()
+        val cachedTarGz = File(cacheRoot, "alpine.tar.gz")
+        val partialTarGz = File(cacheRoot, "alpine.tar.gz.part")
 
-        val contentLength = conn.contentLengthLong
-        conn.inputStream.use { input ->
-            FileOutputStream(tempTarGz).use { output ->
-                val buffer = ByteArray(16 * 1024)
-                var bytesRead: Int
-                var totalRead = 0L
-                while (input.read(buffer).also { bytesRead = it } != -1) {
-                    output.write(buffer, 0, bytesRead)
-                    totalRead += bytesRead
-                    if (contentLength > 0) {
-                        val progress = 0.20f + (0.15f * (totalRead.toFloat() / contentLength))
-                        updateState("Downloading rootfs (${totalRead / 1024} KB / ${contentLength / 1024} KB)...", progress, onProgress)
+        try {
+            val conn = URL(downloadUrl).openConnection() as HttpURLConnection
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 10_000
+            conn.instanceFollowRedirects = true
+
+            // Atomic download: write to a .part file and publish it via rename only
+            // after the transfer completes, so an interrupted download can never leave
+            // a truncated archive that the next bootstrap reuses.
+            val contentLength = conn.contentLengthLong
+            conn.inputStream.use { input ->
+                FileOutputStream(partialTarGz).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    var bytesRead: Int
+                    var totalRead = 0L
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        output.write(buffer, 0, bytesRead)
+                        totalRead += bytesRead
+                        if (contentLength > 0) {
+                            val progress = 0.20f + (0.15f * (totalRead.toFloat() / contentLength))
+                            updateState("Downloading rootfs (${totalRead / 1024} KB / ${contentLength / 1024} KB)...", progress, onProgress)
+                        }
                     }
                 }
             }
+            if (!partialTarGz.renameTo(cachedTarGz)) {
+                throw java.io.IOException("Failed to finalize downloaded rootfs archive at ${cachedTarGz.absolutePath}")
+            }
+            return cachedTarGz.inputStream()
+        } finally {
+            // Never leave a partial archive behind (no-op once renamed away).
+            if (partialTarGz.exists()) {
+                partialTarGz.delete()
+            }
         }
-        return tempTarGz.inputStream()
     }
 
+    /**
+     * Extracts a rootfs tar.gz into [targetDir], enforcing zip-slip, symlink and
+     * decompression-bomb guards (see [TarExtractionSafety]). Extraction aborts with an
+     * [java.io.IOException] when the entry count or cumulative decompressed byte count
+     * exceeds the caps; the configured marker is never written in that case, so the next
+     * bootstrap attempt simply retries.
+     *
+     * [maxEntries]/[maxTotalDecompressedBytes] exist so unit tests can exercise the caps
+     * with tiny synthetic archives; production callers use the defaults. They precede
+     * [onFileExtracted] so the trailing-lambda call style keeps binding to the callback.
+     */
     fun extractTarGz(
         inputStream: InputStream,
         targetDir: File,
+        maxEntries: Int = TarExtractionSafety.MAX_ENTRY_COUNT,
+        maxTotalDecompressedBytes: Long = TarExtractionSafety.MAX_TOTAL_DECOMPRESSED_BYTES,
         onFileExtracted: ((Int, Int) -> Unit)? = null
     ) {
         val rootCanonical = targetDir.canonicalPath
@@ -273,8 +335,12 @@ class AlpineBootstrapManager(
         val tarIn = TarArchiveInputStream(gzipIn)
 
         var count = 0
+        var totalDecompressedBytes = 0L
         var entry: TarArchiveEntry? = tarIn.nextEntry
         while (entry != null) {
+            if (count >= maxEntries) {
+                throw java.io.IOException("Rootfs tarball exceeds the $maxEntries entry cap; aborting extraction")
+            }
             val destFile = File(targetDir, entry.name)
             // Zip-slip security guard (fail closed with separator boundary)
             if (!TarExtractionSafety.isWithinExtractionRoot(rootCanonical, destFile)) {
@@ -304,7 +370,16 @@ class AlpineBootstrapManager(
                 entry.isFile -> {
                     destFile.parentFile?.mkdirs()
                     FileOutputStream(destFile).use { fos ->
-                        tarIn.copyTo(fos)
+                        // Bounded copy: budget + 1 lets an entry that overflows the
+                        // cumulative cap be detected instead of silently written.
+                        val remainingBudget = maxTotalDecompressedBytes - totalDecompressedBytes
+                        val copied = TarExtractionSafety.copyBounded(tarIn, fos, remainingBudget + 1)
+                        if (copied > remainingBudget) {
+                            throw java.io.IOException(
+                                "Rootfs tarball exceeds the $maxTotalDecompressedBytes-byte decompressed cap; aborting extraction"
+                            )
+                        }
+                        totalDecompressedBytes += copied
                     }
                     // Preserve executable permissions
                     val isExecutable = (entry.mode and 0b001_001_001) != 0 ||

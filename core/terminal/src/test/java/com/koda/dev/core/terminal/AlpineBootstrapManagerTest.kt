@@ -5,6 +5,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -13,6 +14,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.zip.GZIPOutputStream
 
 class AlpineBootstrapManagerTest {
@@ -146,5 +148,86 @@ class AlpineBootstrapManagerTest {
         val tallocLink = File(rootDir, "libtalloc.so")
         assertTrue(tallocLink2.exists())
         assertTrue(tallocLink.exists())
+    }
+
+    @Test
+    fun tarballCacheDir_fallsBackToRootDirWithoutContext() {
+        // JVM/test construction has no Android Context: the tarball cache must stay
+        // inside rootDir so pre-cached test archives keep working.
+        assertEquals(rootDir, manager.tarballCacheDir)
+    }
+
+    @Test
+    fun extractTarGz_abortsWhenEntryCapExceeded() {
+        val targetDir = File(rootDir, "alpine_entry_cap").apply { mkdirs() }
+        val tar = buildTinyFileTar(entryCount = 15)
+
+        val error = assertThrows(IOException::class.java) {
+            manager.extractTarGz(ByteArrayInputStream(tar), targetDir, maxEntries = 10)
+        }
+        assertTrue(error.message!!.contains("entry cap"))
+        assertTrue((targetDir.listFiles()?.size ?: 0) <= 10)
+    }
+
+    @Test
+    fun extractTarGz_abortsWhenDecompressedByteCapExceeded() {
+        val targetDir = File(rootDir, "alpine_bytes_cap").apply { mkdirs() }
+        // Single 100-byte entry against a 50-byte cumulative budget.
+        val tar = buildTarWithSingleFile("bomb.bin", 100)
+
+        val error = assertThrows(IOException::class.java) {
+            manager.extractTarGz(ByteArrayInputStream(tar), targetDir, maxTotalDecompressedBytes = 50)
+        }
+        assertTrue(error.message!!.contains("decompressed cap"))
+    }
+
+    @Test
+    fun extractTarGz_defaultCapsAllowNormalRootfsSizedExtraction() {
+        val targetDir = File(rootDir, "alpine_default_caps").apply { mkdirs() }
+        val tar = buildTinyFileTar(entryCount = 200)
+
+        var finalCount = -1
+        manager.extractTarGz(ByteArrayInputStream(tar), targetDir) { count, _ -> finalCount = count }
+
+        assertEquals(200, finalCount)
+        for (i in 0 until 200) {
+            assertTrue(File(targetDir, "f$i.txt").exists())
+        }
+    }
+
+    /** Builds a gzipped tar with [entryCount] tiny single-byte file entries. */
+    private fun buildTinyFileTar(entryCount: Int): ByteArray {
+        val byteOut = ByteArrayOutputStream()
+        GZIPOutputStream(byteOut).use { gzOut ->
+            TarArchiveOutputStream(gzOut).use { tarOut ->
+                for (i in 0 until entryCount) {
+                    val content = "x".toByteArray()
+                    val entry = TarArchiveEntry("f$i.txt").apply {
+                        size = content.size.toLong()
+                    }
+                    tarOut.putArchiveEntry(entry)
+                    tarOut.write(content)
+                    tarOut.closeArchiveEntry()
+                }
+            }
+        }
+        return byteOut.toByteArray()
+    }
+
+    /** Builds a gzipped tar containing one file entry of [size] bytes. */
+    private fun buildTarWithSingleFile(name: String, size: Int): ByteArray {
+        val byteOut = ByteArrayOutputStream()
+        GZIPOutputStream(byteOut).use { gzOut ->
+            TarArchiveOutputStream(gzOut).use { tarOut ->
+                val content = ByteArray(size) { 'z'.code.toByte() }
+                val entry = TarArchiveEntry(name).apply {
+                    this.size = content.size.toLong()
+                }
+                tarOut.putArchiveEntry(entry)
+                tarOut.write(content)
+                tarOut.closeArchiveEntry()
+            }
+        }
+        return byteOut.toByteArray()
     }
 }
