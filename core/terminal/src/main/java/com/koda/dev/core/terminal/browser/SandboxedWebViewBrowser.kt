@@ -518,30 +518,10 @@ class SandboxedWebViewBrowser @Inject constructor(
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     private fun ensureWebViewMain(): WebView {
         webView?.let { return it }
         val wv = WebView(context).apply {
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                databaseEnabled = true
-                mediaPlaybackRequiresUserGesture = false
-                setSupportMultipleWindows(true)
-                allowFileAccess = false
-                allowContentAccess = false
-                @Suppress("DEPRECATION")
-                allowFileAccessFromFileURLs = false
-                @Suppress("DEPRECATION")
-                allowUniversalAccessFromFileURLs = false
-                @Suppress("DEPRECATION")
-                saveFormData = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                builtInZoomControls = true
-                displayZoomControls = false
-            }
+            applySandboxSettings(this)
             applyUserAgentSettings(this, _state.value.userAgentMode)
             configureWebViewCompatBridge(this)
 
@@ -567,6 +547,10 @@ class SandboxedWebViewBrowser @Inject constructor(
                 ): Boolean {
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                     val popupShim = WebView(context)
+                    // Hardening parity: the shim must carry the exact same WebSettings as the
+                    // main view (see applySandboxSettings). Without this, API 26–29 defaults
+                    // (e.g. allowFileAccess = true) would apply to popup content.
+                    applySandboxSettings(popupShim)
                     popupShim.webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(
                             shimView: WebView?,
@@ -629,6 +613,21 @@ class SandboxedWebViewBrowser @Inject constructor(
                     }
                 }
 
+                /**
+                 * Main-frame and subresource SSRF gate.
+                 *
+                 * Residual DNS-rebinding TOCTOU (documented, not fixed): for main-frame requests,
+                 * [BrowserSecurityPolicy.validateNavigationUrlWithDns] resolves DNS at check time,
+                 * while the WebView re-resolves the hostname when it connects. An attacker who
+                 * controls a domain's authoritative DNS could flip the record between the two
+                 * lookups and land the main frame on a private IP. The risk is bounded — it
+                 * requires attacker-controlled authoritative DNS plus precise timing, and the
+                 * main-frame policy still blocks non-DNS private schemes/hosts outright — but
+                 * fully closing it would require proxying all WebView traffic through the
+                 * validating HTTP client (architectural change, out of scope). By contrast,
+                 * `fetch_web_page` (DefaultWebPageFetcher) is rebinding-safe: it pins the
+                 * validated IP at connect time via OkHttp's `Dns` hook.
+                 */
                 override fun shouldInterceptRequest(
                     view: WebView?,
                     request: WebResourceRequest?
@@ -732,6 +731,45 @@ class SandboxedWebViewBrowser @Inject constructor(
         }
         webView = wv
         return wv
+    }
+
+    /**
+     * Applies the full security-hardening [WebSettings] block to a [WebView].
+     *
+     * SECURITY PARITY REQUIREMENT: every WebView this controller creates — the main view and
+     * any `window.open` popup shim — MUST be hardened through this single function. An
+     * unhardened WebView on API 26–29 defaults `allowFileAccess = true` (among other unsafe
+     * defaults), which would silently reintroduce file-scheme exposure through popup windows.
+     *
+     * Verification note: WebView settings cannot be unit-tested in this repo's JVM test setup
+     * (no Robolectric in `core:terminal`); verify on-device that popups opened via `window.open`
+     * inherit the same settings as the main view.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun applySandboxSettings(wv: WebView) {
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            // Web SQL is deprecated and unused by the agent's snapshot/act tooling (see
+            // DomSnapshotScript — no openDatabase/IndexedDB persistence), so disable it.
+            databaseEnabled = false
+            // The agent browser never needs autoplaying media; require a user gesture.
+            mediaPlaybackRequiresUserGesture = true
+            setSupportMultipleWindows(true)
+            allowFileAccess = false
+            allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            saveFormData = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            builtInZoomControls = true
+            displayZoomControls = false
+        }
     }
 
     private fun applyUserAgentSettings(wv: WebView, mode: BrowserUserAgentMode) {
