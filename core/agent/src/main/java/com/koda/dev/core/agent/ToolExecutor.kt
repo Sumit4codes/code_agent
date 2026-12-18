@@ -79,6 +79,17 @@ class ToolExecutor @Inject constructor(
     private var projectRootUri: Uri? = null
     private var localProjectDir: File? = null
 
+    /**
+     * Task ids launched as background tasks through THIS executor's [executeCommand].
+     *
+     * The injected [com.koda.dev.core.terminal.TaskManager] is app-global (shared across chat
+     * sessions and projects), so [executeManageTask] only exposes tasks recorded here:
+     * status/kill/send_input reject ids outside this set and list() filters to owned ids. The
+     * set is cleared on [bind]/[unbind], so tasks from a previous project context intentionally
+     * become invisible. Completed launches return their output inline and are never recorded.
+     */
+    private val ownedTaskIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     fun bind(fileSystem: ProjectFileSystem, rootUri: Uri, localWorkDir: File? = null) {
         this.fileSystem = fileSystem
         this.projectRootUri = rootUri
@@ -88,6 +99,8 @@ class ToolExecutor @Inject constructor(
             if (f.exists()) f else null
         }
         this.localProjectDir = resolvedLocalDir
+        // Per-project isolation: tasks from a previous project context become invisible.
+        ownedTaskIds.clear()
         terminalExecutor.bind(fileSystem, rootUri, resolvedLocalDir)
     }
 
@@ -95,6 +108,7 @@ class ToolExecutor @Inject constructor(
         this.fileSystem = null
         this.projectRootUri = null
         this.localProjectDir = null
+        ownedTaskIds.clear()
         terminalExecutor.unbind()
     }
 
@@ -236,13 +250,47 @@ class ToolExecutor @Inject constructor(
             fs.resolveRelativeUri(rootUri, safePath) ?: return ToolResult(false, "Cannot resolve path: $rawPath")
         }
 
+        // Bound the output so a huge directory cannot flood the agent context. PathSafety is
+        // intentionally NOT applied here: visibility semantics stay unchanged (ignored segments
+        // remain listed); PathSafety already blocks .git/build etc. as path arguments.
         val children = fs.listChildren(targetUri)
-        val listing = children.joinToString("\n") { node ->
+        val totalCount = children.size
+        val shownChildren = if (totalCount > MAX_LIST_FILES_ENTRIES) {
+            children.take(MAX_LIST_FILES_ENTRIES)
+        } else {
+            children
+        }
+
+        var listing = shownChildren.joinToString("\n") { node ->
             val prefix = if (node.isDirectory) "DIR " else "    "
             val size = if (!node.isDirectory && node.size != null) " (${node.size}B)" else ""
             "${prefix}${node.name}$size"
         }
-        return ToolResult(true, if (listing.isEmpty()) "(empty directory)" else listing)
+
+        var byteTruncated = false
+        val utf8Bytes = listing.toByteArray(Charsets.UTF_8)
+        if (utf8Bytes.size > MAX_BYTES_PER_READ) {
+            byteTruncated = true
+            val truncatedString = String(utf8Bytes, 0, MAX_BYTES_PER_READ, Charsets.UTF_8)
+            val lastNewline = truncatedString.lastIndexOf('\n')
+            listing = if (lastNewline > MAX_BYTES_PER_READ / 2) {
+                truncatedString.substring(0, lastNewline)
+            } else {
+                truncatedString
+            }
+        }
+
+        if (listing.isEmpty()) return ToolResult(true, "(empty directory)")
+
+        val notice = buildString {
+            if (totalCount > MAX_LIST_FILES_ENTRIES) {
+                append("\n\n[Truncated: showing $MAX_LIST_FILES_ENTRIES of $totalCount entries.]")
+            }
+            if (byteTruncated) {
+                append("\n\n[Content truncated at 45 KB (46,080 bytes) limit.]")
+            }
+        }
+        return ToolResult(true, listing + notice)
     }
 
     private suspend fun executeReadFile(fs: ProjectFileSystem, args: JsonObject): ToolResult {
@@ -347,18 +395,125 @@ class ToolExecutor @Inject constructor(
         val query = argString(args, "query") ?: return ToolResult(false, "Missing 'query' argument")
         val filePattern = argString(args, "file_pattern")
 
+        // ReDoS mitigation 1/3: reject over-long queries — no legitimate per-line search needs
+        // them, and a long pattern leaves a catastrophic regex more room to explode.
+        if (query.length > MAX_SEARCH_QUERY_LENGTH) {
+            return ToolResult(
+                false,
+                "Search query is too long (${query.length} characters, max $MAX_SEARCH_QUERY_LENGTH). Use a shorter query or narrow the search with 'file_pattern'."
+            )
+        }
+
         val rootUri = projectRootUri ?: return ToolResult(false, "No project root")
         val results = mutableListOf<String>()
 
         val queryRegex = if (query.contains('|') || query.contains(".*") || query.contains("\\b")) {
+            // ReDoS mitigation 2/3: reject nested-quantifier patterns before compiling them.
+            if (looksLikeNestedQuantifierPattern(query)) {
+                return ToolResult(
+                    false,
+                    "Search query '$query' looks like a nested-quantifier regex (e.g. '(a+)+') that can hang the search. Simplify the pattern or search for a literal string."
+                )
+            }
             runCatching { Regex(query, RegexOption.IGNORE_CASE) }.getOrNull()
         } else null
 
-        searchRecursive(fs, rootUri, rootUri, query, queryRegex, filePattern, results, depth = 0, maxDepth = 10, maxResults = 30)
+        // ReDoS mitigation 3/3 (amplification guard): bound total directory listings per search.
+        // Self-referential in-root symlinks (link -> .) would otherwise turn depth-bounded
+        // recursion into an exponential fan-out of listChildren calls.
+        val budget = SearchListBudget(MAX_SEARCH_LIST_CALLS)
+        searchRecursive(fs, rootUri, rootUri, query, queryRegex, filePattern, results, depth = 0, maxDepth = 10, maxResults = 30, budget = budget)
+        if (budget.exhausted) {
+            results.add(
+                "[Search stopped early: reached the limit of $MAX_SEARCH_LIST_CALLS directory listings " +
+                    "(often caused by recursive symlinks); some directories were not searched.]"
+            )
+        }
 
         ToolResult(true, if (results.isEmpty()) "No matches found" else results.joinToString("\n"))
     }.getOrElse { e ->
         ToolResult(false, "Search failed: ${e.message ?: e.javaClass.simpleName}")
+    }
+
+    /**
+     * Heuristic ReDoS guard for model-chosen search regexes: detects the classic catastrophic
+     * backtracking shape — a quantifier (*, +, ?, {n,m}) applied to a group that itself contains
+     * a quantifier, e.g. `(a+)+`, `(a*)*`, `((a)+)+`, `(a+){2,5}`.
+     *
+     * This is a scanner over the pattern string, NOT a full regex analyzer, and is imperfect by
+     * nature: it does not model character classes (`[*]` inside `[...]` is a literal, not a
+     * quantifier), and it misses some dangerous forms such as overlapping alternations
+     * (`(a|aa)+`). False rejections and false acceptances are both possible; this guard only
+     * narrows the attack surface alongside the query-length cap, the per-line input truncation,
+     * and the listChildren budget.
+     */
+    internal fun looksLikeNestedQuantifierPattern(pattern: String): Boolean {
+        // One entry per currently open group: whether a quantifier was seen inside it so far.
+        val groupHasQuantifier = ArrayDeque<Boolean>()
+
+        fun markInnermostGroup() {
+            if (groupHasQuantifier.isNotEmpty()) {
+                val lastIndex = groupHasQuantifier.size - 1
+                groupHasQuantifier[lastIndex] = true
+            }
+        }
+
+        fun isQuantifierChar(c: Char): Boolean = c == '*' || c == '+' || c == '?'
+
+        /** True when the pattern position starts a quantifier (*, +, ?, or a {n,m} repetition). */
+        fun startsQuantifierAt(index: Int): Boolean {
+            if (index >= pattern.length) return false
+            val c = pattern[index]
+            if (isQuantifierChar(c)) return true
+            if (c == '{') {
+                val close = pattern.indexOf('}', index)
+                if (close > index + 1) {
+                    val body = pattern.substring(index + 1, close)
+                    return body.all { it.isDigit() || it == ',' }
+                }
+            }
+            return false
+        }
+
+        var i = 0
+        while (i < pattern.length) {
+            when (val c = pattern[i]) {
+                '\\' -> i += 2 // Escaped character (or a trailing escape): skip it.
+                '(' -> {
+                    groupHasQuantifier.addLast(false)
+                    i++
+                }
+                ')' -> {
+                    val hasQuantifierInside = groupHasQuantifier.removeLastOrNull() ?: false
+                    if (hasQuantifierInside && startsQuantifierAt(i + 1)) return true
+                    // A quantified inner group makes the enclosing group quantified too.
+                    if (hasQuantifierInside) markInnermostGroup()
+                    i++
+                }
+                '*', '+', '?' -> {
+                    // Count as a quantifier only when it follows a real atom: not at the start,
+                    // right after '(' (handles (?: and (?= ...), or after another quantifier
+                    // (lazy markers like +?).
+                    val prev = pattern.getOrNull(i - 1)
+                    if (prev != null && prev != '(' && !isQuantifierChar(prev)) {
+                        markInnermostGroup()
+                    }
+                    i++
+                }
+                '{' -> {
+                    // A repetition like a{2,3} quantifies the preceding atom; a '{' right after
+                    // ')' is already covered by the ')' branch above.
+                    val prev = pattern.getOrNull(i - 1)
+                    val followsAtom = prev != null && prev != '(' && prev != '{' && !isQuantifierChar(prev)
+                    if (followsAtom && startsQuantifierAt(i)) {
+                        markInnermostGroup()
+                    }
+                    i++
+                }
+                else -> i++
+            }
+        }
+        return false
     }
 
     private suspend fun searchRecursive(
@@ -372,9 +527,12 @@ class ToolExecutor @Inject constructor(
         depth: Int,
         maxDepth: Int,
         maxResults: Int,
-        currentPath: String = ""
+        currentPath: String = "",
+        budget: SearchListBudget
     ) {
         if (depth > maxDepth || results.size >= maxResults) return
+        // Stop descending once the per-search listing budget is spent (symlink-loop guard).
+        if (!budget.tryConsume()) return
 
         val children = runCatching { fs.listChildren(uri) }.getOrElse { emptyList() }
         for (child in children) {
@@ -389,7 +547,7 @@ class ToolExecutor @Inject constructor(
             }
 
             if (child.isDirectory) {
-                searchRecursive(fs, rootUri, entryUri, query, queryRegex, filePattern, results, depth + 1, maxDepth, maxResults, childPath)
+                searchRecursive(fs, rootUri, entryUri, query, queryRegex, filePattern, results, depth + 1, maxDepth, maxResults, childPath, budget)
             } else {
                 if (filePattern != null) {
                     val matchesName = globMatch(filePattern, child.name)
@@ -402,8 +560,16 @@ class ToolExecutor @Inject constructor(
                 val content = runCatching { fs.readTextFile(entryUri) }.getOrNull() ?: continue
                 val lines = content.lines()
                 for ((i, line) in lines.withIndex()) {
+                    // Bound the input the model-chosen regex sees per line (ReDoS mitigation);
+                    // literal (non-regex) matching keeps the full line so its behavior is
+                    // unchanged.
+                    val matchSubject = if (queryRegex != null && line.length > MAX_SEARCH_LINE_LENGTH) {
+                        line.substring(0, MAX_SEARCH_LINE_LENGTH)
+                    } else {
+                        line
+                    }
                     val isMatch = if (queryRegex != null) {
-                        queryRegex.containsMatchIn(line) || line.contains(query, ignoreCase = true)
+                        queryRegex.containsMatchIn(matchSubject) || matchSubject.contains(query, ignoreCase = true)
                     } else {
                         line.contains(query, ignoreCase = true)
                     }
@@ -413,6 +579,27 @@ class ToolExecutor @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Per-search budget on [ProjectFileSystem.listChildren] calls. Depth-bounded recursion over
+     * self-referential in-root symlinks (link -> .) would otherwise amplify into ~k^maxDepth
+     * listings; once the budget is exhausted the search stops descending and reports a notice.
+     * Search recursion is sequential, so no synchronization is needed.
+     */
+    private class SearchListBudget(private val maxCalls: Int) {
+        private var used = 0
+        var exhausted: Boolean = false
+            private set
+
+        fun tryConsume(): Boolean {
+            if (used >= maxCalls) {
+                exhausted = true
+                return false
+            }
+            used++
+            return true
         }
     }
 
@@ -578,7 +765,26 @@ class ToolExecutor @Inject constructor(
             return ToolResult(false, "File not found: $rawPath")
         }
 
-        val originalContent = fs.readTextFile(fileUri) ?: ""
+        // Rollback integrity: a rejected edit is restored from originalContent, so refuse files
+        // whose content cannot be captured losslessly — the same guard delete_file applies.
+        // Size is checked BEFORE reading so oversized files are never materialized in memory.
+        val size = fs.fileSize(fileUri)
+            ?: return ToolResult(false, "Cannot determine the size of '$relPath'; refusing to edit it safely.")
+        if (size > MAX_FILE_SIZE_BYTES) {
+            val sizeMb = size / (1024 * 1024)
+            return ToolResult(
+                false,
+                "File '$relPath' exceeds maximum allowed size (${sizeMb} MB > ${MAX_FILE_SIZE_MB} MB). Files larger than ${MAX_FILE_SIZE_MB} MB cannot be edited."
+            )
+        }
+
+        // A rejected edit is restored from this snapshot; unreadable or binary content could not
+        // be restored, so refuse to propose the edit instead of staging an irreversible change.
+        val originalContent = fs.readTextFile(fileUri)
+            ?: return ToolResult(false, "Cannot safely edit '$relPath': original content is unreadable, so it could not be restored on rejection.")
+        if (!isSafeTextContent(originalContent)) {
+            return ToolResult(false, "Cannot safely edit '$relPath': content appears binary and cannot be restored losslessly by text rollback.")
+        }
 
         val resolveResult = EditResolver.resolveEdit(
             originalContent = originalContent,
@@ -759,6 +965,9 @@ class ToolExecutor @Inject constructor(
                 )
             }
             is com.koda.dev.core.terminal.TaskLaunchResult.Running -> {
+                // Record ownership so manage_task can reject cross-session task ids. Completed
+                // results return their output inline and are never recorded (nothing to manage).
+                ownedTaskIds.add(res.taskId)
                 val msg = buildString {
                     append("Command is running in background task '${res.taskId}'.\n")
                     if (res.waitSeconds > 0) {
@@ -784,13 +993,25 @@ class ToolExecutor @Inject constructor(
         }
     }
 
+    /**
+     * manage_task: inspect and control background tasks.
+     *
+     * Session-ownership semantics: [taskManager] is app-global (shared across chat sessions and
+     * projects), so this executor records every task id it launches through [executeCommand] in
+     * [ownedTaskIds]. status/kill/send_input reject ids outside that set with "Task not found or
+     * not owned by this session", and list() filters the manager's results to owned ids only.
+     * The set is cleared on bind()/unbind(), so tasks from a previous project context
+     * intentionally become invisible after switching projects. Completed launches return their
+     * output inline and are never recorded (there is nothing left to manage).
+     */
     private fun executeManageTask(args: JsonObject): ToolResult {
         val action = argString(args, "action")?.lowercase()?.trim()
             ?: return ToolResult(false, "Missing 'action' parameter (must be 'status', 'kill', 'send_input', or 'list')")
 
         return when (action) {
             "list" -> {
-                val list = taskManager.list()
+                // Only tasks this session launched are visible (cross-session isolation).
+                val list = taskManager.list().filter { it.taskId in ownedTaskIds }
                 if (list.isEmpty()) {
                     ToolResult(true, "No background tasks currently running.")
                 } else {
@@ -807,6 +1028,9 @@ class ToolExecutor @Inject constructor(
             "status" -> {
                 val taskId = argString(args, "task_id")
                     ?: return ToolResult(false, "Missing 'task_id' parameter for status action")
+                if (taskId !in ownedTaskIds) {
+                    return ToolResult(false, "Task '$taskId' not found or not owned by this session.")
+                }
                 val status = taskManager.getStatus(taskId)
                     ?: return ToolResult(false, "Task '$taskId' not found")
 
@@ -838,6 +1062,9 @@ class ToolExecutor @Inject constructor(
             "kill" -> {
                 val taskId = argString(args, "task_id")
                     ?: return ToolResult(false, "Missing 'task_id' parameter for kill action")
+                if (taskId !in ownedTaskIds) {
+                    return ToolResult(false, "Task '$taskId' not found or not owned by this session.")
+                }
                 val success = taskManager.kill(taskId)
                 if (success) {
                     ToolResult(true, "Task '$taskId' was terminated successfully.")
@@ -848,6 +1075,9 @@ class ToolExecutor @Inject constructor(
             "send_input" -> {
                 val taskId = argString(args, "task_id")
                     ?: return ToolResult(false, "Missing 'task_id' parameter for send_input action")
+                if (taskId !in ownedTaskIds) {
+                    return ToolResult(false, "Task '$taskId' not found or not owned by this session.")
+                }
                 val input = argString(args, "input")
                     ?: return ToolResult(false, "Missing 'input' parameter for send_input action")
                 val success = taskManager.sendInput(taskId, input)
@@ -1068,28 +1298,32 @@ class ToolExecutor @Inject constructor(
 
         val discovery = skillDiscovery
         if (discovery != null) {
+            // With a WorkspaceSkillDiscovery wired, it is the authority on the skill's enabled
+            // state: a null resolution means the skill is missing or user-disabled, so return
+            // the failure immediately. Falling through to the raw-filesystem fallback below
+            // would bypass the disabled-skill control.
             val resolved = discovery.resolveSkillFile(localProjectDir, rawName, companionFile)
-            if (resolved != null) {
-                val utf8 = resolved.content.toByteArray(Charsets.UTF_8)
-                val body = if (utf8.size > MAX_BYTES_PER_READ) {
-                    String(utf8, 0, MAX_BYTES_PER_READ, Charsets.UTF_8) +
-                        "\n\n[Truncated at 45 KB limit.]"
-                } else {
-                    resolved.content
-                }
-                val companionsNotice = if (resolved.skill.companionFiles.isNotEmpty() && resolved.fileName == "SKILL.md") {
-                    "\n\n---\nCompanion files in '${resolved.skill.slug}': ${resolved.skill.companionFiles.joinToString(", ")}"
-                } else {
-                    ""
-                }
-                return ToolResult(
-                    true,
-                    "Skill: ${resolved.skill.name} [${resolved.skill.scope.name.lowercase()}] (${resolved.fileName})\n\n$body$companionsNotice"
-                )
+                ?: return ToolResult(false, "Skill '$rawName' not found or disabled.")
+            val utf8 = resolved.content.toByteArray(Charsets.UTF_8)
+            val body = if (utf8.size > MAX_BYTES_PER_READ) {
+                String(utf8, 0, MAX_BYTES_PER_READ, Charsets.UTF_8) +
+                    "\n\n[Truncated at 45 KB limit.]"
+            } else {
+                resolved.content
             }
+            val companionsNotice = if (resolved.skill.companionFiles.isNotEmpty() && resolved.fileName == "SKILL.md") {
+                "\n\n---\nCompanion files in '${resolved.skill.slug}': ${resolved.skill.companionFiles.joinToString(", ")}"
+            } else {
+                ""
+            }
+            return ToolResult(
+                true,
+                "Skill: ${resolved.skill.name} [${resolved.skill.scope.name.lowercase()}] (${resolved.fileName})\n\n$body$companionsNotice"
+            )
         }
 
-        // Fallback via ProjectFileSystem (for unit tests with FakeProjectFileSystem)
+        // Fallback via ProjectFileSystem — only used when no WorkspaceSkillDiscovery is wired
+        // (its stated test-only purpose with FakeProjectFileSystem).
         val fs = fileSystem
         val rootUri = projectRootUri
         if (fs != null && rootUri != null) {
@@ -1150,5 +1384,9 @@ class ToolExecutor @Inject constructor(
         const val MAX_BYTES_PER_READ = 46_080 // 45 KB (46,080 bytes)
         const val MAX_FILE_SIZE_MB = 10
         const val MAX_FILE_SIZE_BYTES = 10L * 1024L * 1024L
+        const val MAX_LIST_FILES_ENTRIES = 500
+        const val MAX_SEARCH_QUERY_LENGTH = 256
+        const val MAX_SEARCH_LINE_LENGTH = 1_024
+        const val MAX_SEARCH_LIST_CALLS = 2_000
     }
 }

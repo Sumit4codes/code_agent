@@ -341,4 +341,29 @@ class EditResolverTest {
             result.proposedContent
         )
     }
+
+    @Test
+    fun `huge files skip the trimmed fallback and require an exact match`() {
+        // More than 100k lines forces the O(origLines × oldLines) trimmed-line fallback to be
+        // skipped (CPU bound); exact matches must still succeed on such files.
+        val hugeOriginal = (1..100_001).joinToString("\n") { "val v$it = $it" }
+
+        val exact = EditResolver.resolveEdit(
+            originalContent = hugeOriginal,
+            newContent = "val v50000 = 500000",
+            oldContent = "val v50000 = 50000"
+        )
+        assertTrue(exact.success)
+        assertTrue(exact.proposedContent.contains("val v50000 = 500000"))
+
+        // An indentation-only (trimmed-tier) match would have succeeded via the fallback on
+        // small files; on a huge file the fallback is skipped, so the edit fails instead.
+        val trimmedOnly = EditResolver.resolveEdit(
+            originalContent = hugeOriginal,
+            newContent = "val v50001 = 1",
+            oldContent = "    val v50001 = 50001"
+        )
+        assertFalse(trimmedOnly.success)
+        assertTrue(trimmedOnly.errorMessage?.contains("Could not find 'old_content'") == true)
+    }
 }

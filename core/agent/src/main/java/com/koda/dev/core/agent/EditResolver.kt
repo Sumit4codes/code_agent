@@ -13,6 +13,13 @@ object EditResolver {
     )
 
     /**
+     * Upper bound on originalContent line count for the trimmed-line matching fallback.
+     * The fallback is O(origLines × oldLines), so on files with more lines than this it is
+     * skipped entirely (exact and line-tier matches still apply) to bound CPU.
+     */
+    private const val MAX_TRIMMED_FALLBACK_LINES = 100_000
+
+    /**
      * Resolves the proposed full file content from the original file content and the LLM's edit arguments.
      *
      * Supports:
@@ -108,18 +115,23 @@ object EditResolver {
             return lineTierResult
         }
 
-        // Trimmed line matching fallback (handles indentation difference or minor whitespace variations)
+        // Trimmed line matching fallback (handles indentation difference or minor whitespace
+        // variations). CPU bound: this fallback is O(origLines × oldLines), so on very large
+        // files it is skipped — such files must match exactly (or via the line tiers above,
+        // which are bounded by the needle length) instead of pinning the CPU on a quadratic scan.
         val origLines = normalizedOrig.lines()
         val oldLines = normalizedOld.lines()
-        val matchRange = findMatchingLineRange(origLines, oldLines)
-        if (matchRange != null) {
-            val (startIdx, endIdx) = matchRange
-            val prefix = origLines.subList(0, startIdx)
-            val suffix = origLines.subList(endIdx + 1, origLines.size)
-            val replacementLines = normalizedNew.lines()
-            val combined = (prefix + replacementLines + suffix).joinToString("\n")
-            val finalContent = if (hasCrLf) combined.replace("\n", "\r\n") else combined
-            return ResolveResult(success = true, proposedContent = finalContent)
+        if (origLines.size <= MAX_TRIMMED_FALLBACK_LINES) {
+            val matchRange = findMatchingLineRange(origLines, oldLines)
+            if (matchRange != null) {
+                val (startIdx, endIdx) = matchRange
+                val prefix = origLines.subList(0, startIdx)
+                val suffix = origLines.subList(endIdx + 1, origLines.size)
+                val replacementLines = normalizedNew.lines()
+                val combined = (prefix + replacementLines + suffix).joinToString("\n")
+                val finalContent = if (hasCrLf) combined.replace("\n", "\r\n") else combined
+                return ResolveResult(success = true, proposedContent = finalContent)
+            }
         }
 
         return ResolveResult(
