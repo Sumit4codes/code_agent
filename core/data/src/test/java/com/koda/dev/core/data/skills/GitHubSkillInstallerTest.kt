@@ -118,10 +118,12 @@ class GitHubSkillInstallerTest {
         val projectRoot = tempFolder.newFolder("project")
         val prefs = InMemorySharedPreferences()
         val discovery = WorkspaceSkillDiscovery(filesRoot) { prefs }
+        val driftLogs = mutableListOf<String>()
         val installer = GitHubSkillInstaller(
             discovery = discovery,
             gitConfigRepository = FakeGitConfigRepo("ghp_secret_pat"),
-            httpClient = fakeClient
+            httpClient = fakeClient,
+            driftLogger = { driftLogs.add(it) }
         )
 
         // 1. Search repos & verify GitHub PAT is ONLY sent to api.github.com (never raw.githubusercontent.com)
@@ -190,10 +192,12 @@ class GitHubSkillInstallerTest {
         assertTrue(companion!!.content.contains("Reference Guide"))
         assertNull(discovery.resolveSkillFile(projectRoot, "kotlin-audit", "../../etc/passwd"))
 
-        // 5. Update skill picks up v2
+        // 5. Update skill picks up v2; the changed content is flagged as integrity drift
         versionCounter = 2
         val updated = installer.updateSkill(SkillScope.PROJECT, projectRoot, installedProject).getOrThrow()
-        assertTrue(updated.description.contains("v2"))
+        assertTrue(updated.installed.description.contains("v2"))
+        assertTrue(updated.integrityDrift)
+        assertTrue(driftLogs.any { it.contains("integrity drift") })
 
         // 6. Toggle off & remove
         discovery.setSkillEnabled(SkillScope.PROJECT, projectRoot, "kotlin-audit", enabled = false)
@@ -208,7 +212,12 @@ class GitHubSkillInstallerTest {
         val filesRoot = tempFolder.newFolder("files_sec")
         val prefs = InMemorySharedPreferences()
         val discovery = WorkspaceSkillDiscovery(filesRoot) { prefs }
-        val installer = GitHubSkillInstaller(discovery = discovery)
+        val installer = GitHubSkillInstaller(
+            discovery = discovery,
+            httpClient = fakeClientResponding { url ->
+                if (url == "https://api.github.com/repos/acme/repo") """{ "default_branch": "main" }""" else null
+            }
+        )
 
         val maliciousCandidate = RemoteSkillCandidate(
             slug = "bad-skill",
@@ -217,8 +226,8 @@ class GitHubSkillInstallerTest {
             skillMdPath = "skills/bad-skill/SKILL.md",
             directoryPath = "skills/bad-skill",
             files = listOf(
-                "skills/bad-skill/SKILL.md",
-                "skills/bad-skill/../../escape.txt"
+                "SKILL.md",
+                "../../escape.txt"
             ),
             hasScripts = false,
             rawSkillMdPreview = "# bad"
@@ -231,6 +240,7 @@ class GitHubSkillInstallerTest {
             candidate = maliciousCandidate
         )
         assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is SecurityException)
         assertFalse(File(filesRoot, "escape.txt").exists())
     }
 
@@ -240,7 +250,12 @@ class GitHubSkillInstallerTest {
         val projectRoot = tempFolder.newFolder("project_nondir")
         val prefs = InMemorySharedPreferences()
         val discovery = WorkspaceSkillDiscovery(filesRoot) { prefs }
-        val installer = GitHubSkillInstaller(discovery = discovery)
+        val installer = GitHubSkillInstaller(
+            discovery = discovery,
+            httpClient = fakeClientResponding { url ->
+                if (url == "https://api.github.com/repos/acme/repo") """{ "default_branch": "main" }""" else null
+            }
+        )
 
         // Simulates a symlink checked out as a plain file on Android shared storage.
         val blockingFile = File(projectRoot, ".agents/skills")
@@ -272,6 +287,241 @@ class GitHubSkillInstallerTest {
         assertEquals(1, backups.size)
         assertEquals("../skills", backups.single().readText())
     }
+
+    @Test
+    fun `install rejects explicit ref that does not match the default branch`() = runTest {
+        val filesRoot = tempFolder.newFolder("files_explicit_ref")
+        val projectRoot = tempFolder.newFolder("project_explicit_ref")
+        val prefs = InMemorySharedPreferences()
+        val discovery = WorkspaceSkillDiscovery(filesRoot) { prefs }
+        val requestedUrls = mutableListOf<String>()
+        val installer = GitHubSkillInstaller(
+            discovery = discovery,
+            httpClient = fakeClientResponding { url ->
+                requestedUrls.add(url)
+                if (url == "https://api.github.com/repos/acme/agent-skills") """{ "default_branch": "main" }""" else null
+            }
+        )
+
+        val result = installer.installSkill(
+            scope = SkillScope.PROJECT,
+            projectDir = projectRoot,
+            source = GitHubSkillSource(
+                owner = "acme",
+                repo = "agent-skills",
+                ref = "attacker-branch",
+                rawInput = "https://github.com/acme/agent-skills/tree/attacker-branch"
+            ),
+            candidate = RemoteSkillCandidate(
+                slug = "demo",
+                name = "demo",
+                description = "demo",
+                skillMdPath = "skills/demo/SKILL.md",
+                directoryPath = "skills/demo",
+                files = listOf("SKILL.md"),
+                hasScripts = false,
+                rawSkillMdPreview = "# demo"
+            )
+        )
+
+        assertTrue(result.isFailure)
+        val error = result.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message?.contains("Explicit ref not allowed") == true)
+
+        // Rejection happens before staging or download: nothing is written anywhere
+        // and the attacker branch is never fetched from the raw CDN.
+        assertFalse(File(projectRoot, ".agents").exists())
+        assertFalse(File(projectRoot, "skills-lock.json").exists())
+        assertFalse(File(filesRoot, "global_skills").exists())
+        assertTrue(requestedUrls.none { it.contains("attacker-branch") })
+        assertTrue(requestedUrls.none { it.startsWith("https://raw.githubusercontent.com") })
+    }
+
+    @Test
+    fun `install without ref resolves and uses the default branch`() = runTest {
+        val filesRoot = tempFolder.newFolder("files_default_branch")
+        val prefs = InMemorySharedPreferences()
+        val discovery = WorkspaceSkillDiscovery(filesRoot) { prefs }
+        val requestedUrls = mutableListOf<String>()
+        val installer = GitHubSkillInstaller(
+            discovery = discovery,
+            httpClient = fakeClientResponding { url ->
+                requestedUrls.add(url)
+                when (url) {
+                    "https://api.github.com/repos/acme/agent-skills" -> """{ "default_branch": "release-stable" }"""
+                    // The blank preview below forces the raw fetch, which must target
+                    // the resolved default branch; any other ref 404s.
+                    "https://raw.githubusercontent.com/acme/agent-skills/release-stable/skills/demo/SKILL.md" ->
+                        "---\nname: demo\ndescription: Demo skill\n---\nRelease body\n"
+                    else -> null
+                }
+            }
+        )
+
+        val installed = installer.installSkill(
+            scope = SkillScope.GLOBAL,
+            projectDir = null,
+            source = GitHubSkillSource(owner = "acme", repo = "agent-skills", ref = null, rawInput = "acme/agent-skills"),
+            candidate = RemoteSkillCandidate(
+                slug = "demo",
+                name = "demo",
+                description = "demo",
+                skillMdPath = "skills/demo/SKILL.md",
+                directoryPath = "skills/demo",
+                files = listOf("SKILL.md"),
+                hasScripts = false,
+                rawSkillMdPreview = ""
+            )
+        ).getOrThrow()
+
+        assertEquals("demo", installed.slug)
+        val skillFile = File(filesRoot, "global_skills/demo/SKILL.md")
+        assertTrue(skillFile.exists())
+        assertTrue(skillFile.readText().contains("Release body"))
+        assertTrue(requestedUrls.contains("https://raw.githubusercontent.com/acme/agent-skills/release-stable/skills/demo/SKILL.md"))
+    }
+
+    @Test
+    fun `install surfaces default-branch resolution errors instead of the explicit-ref message`() = runTest {
+        val filesRoot = tempFolder.newFolder("files_resolution_error")
+        val prefs = InMemorySharedPreferences()
+        val discovery = WorkspaceSkillDiscovery(filesRoot) { prefs }
+        val installer = GitHubSkillInstaller(
+            discovery = discovery,
+            httpClient = fakeClientResponding { null } // every endpoint 404s
+        )
+        val candidate = RemoteSkillCandidate(
+            slug = "demo",
+            name = "demo",
+            description = "demo",
+            skillMdPath = "skills/demo/SKILL.md",
+            directoryPath = "skills/demo",
+            files = listOf("SKILL.md"),
+            hasScripts = false,
+            rawSkillMdPreview = "# demo"
+        )
+
+        val withoutRef = installer.installSkill(
+            scope = SkillScope.GLOBAL,
+            projectDir = null,
+            source = GitHubSkillSource("acme", "agent-skills", ref = null, rawInput = "acme/agent-skills"),
+            candidate = candidate
+        )
+        assertTrue(withoutRef.isFailure)
+        val withoutRefMessage = withoutRef.exceptionOrNull()?.message.orEmpty()
+        assertTrue(withoutRefMessage.contains("404"))
+        assertFalse(withoutRefMessage.contains("Explicit ref"))
+
+        // Even with an explicit ref present, a failed resolution surfaces the real cause.
+        val withRef = installer.installSkill(
+            scope = SkillScope.GLOBAL,
+            projectDir = null,
+            source = GitHubSkillSource("acme", "agent-skills", ref = "attacker-branch", rawInput = "acme/agent-skills"),
+            candidate = candidate
+        )
+        assertTrue(withRef.isFailure)
+        val withRefMessage = withRef.exceptionOrNull()?.message.orEmpty()
+        assertTrue(withRefMessage.contains("404"))
+        assertFalse(withRefMessage.contains("Explicit ref"))
+    }
+
+    @Test
+    fun `update detects integrity drift when remote content changed`() = runTest {
+        val filesRoot = tempFolder.newFolder("files_drift")
+        val prefs = InMemorySharedPreferences()
+        val discovery = WorkspaceSkillDiscovery(filesRoot) { prefs }
+        val driftLogs = mutableListOf<String>()
+        var version = 1
+        val installer = GitHubSkillInstaller(
+            discovery = discovery,
+            httpClient = fakeClientResponding { url ->
+                when {
+                    url == "https://api.github.com/repos/acme/agent-skills" -> """{ "default_branch": "main" }"""
+                    url.startsWith("https://api.github.com/repos/acme/agent-skills/git/trees/main") -> """
+                        {
+                          "truncated": false,
+                          "tree": [
+                            { "path": "skills/demo/SKILL.md", "type": "blob", "size": 120 }
+                          ]
+                        }
+                    """.trimIndent()
+                    url == "https://raw.githubusercontent.com/acme/agent-skills/main/skills/demo/SKILL.md" -> """
+                        ---
+                        name: demo
+                        description: Demo skill v$version
+                        ---
+                        Body v$version
+                    """.trimIndent()
+                    else -> null
+                }
+            },
+            driftLogger = { driftLogs.add(it) }
+        )
+        val source = GitHubSkillSource("acme", "agent-skills", rawInput = "acme/agent-skills")
+        val v1Preview = """
+            ---
+            name: demo
+            description: Demo skill v$version
+            ---
+            Body v$version
+        """.trimIndent()
+
+        val installed = installer.installSkill(
+            scope = SkillScope.GLOBAL,
+            projectDir = null,
+            source = source,
+            candidate = RemoteSkillCandidate(
+                slug = "demo",
+                name = "demo",
+                description = "demo",
+                skillMdPath = "skills/demo/SKILL.md",
+                directoryPath = "skills/demo",
+                files = listOf("SKILL.md"),
+                hasScripts = false,
+                rawSkillMdPreview = v1Preview
+            )
+        ).getOrThrow()
+        assertEquals("Demo skill v1", installed.description)
+        assertTrue(driftLogs.isEmpty())
+
+        // Upstream content changed: the update still proceeds but reports integrity drift
+        version = 2
+        val updated = installer.updateSkill(SkillScope.GLOBAL, null, installed).getOrThrow()
+        assertTrue(updated.installed.description.contains("v2"))
+        assertTrue(updated.integrityDrift)
+        assertTrue(driftLogs.any { it.contains("integrity drift") && it.contains("demo") })
+        assertTrue(File(filesRoot, "global_skills/demo/SKILL.md").readText().contains("v2"))
+
+        // A second update with unchanged content reports no drift
+        val stable = installer.updateSkill(SkillScope.GLOBAL, null, updated.installed).getOrThrow()
+        assertFalse(stable.integrityDrift)
+    }
+
+    private fun fakeClientResponding(responder: (String) -> String?): OkHttpClient =
+        OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                val body = responder(req.url.toString())
+                if (body == null) {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(404)
+                        .message("Not Found")
+                        .body("Not Found".toResponseBody("text/plain".toMediaType()))
+                        .build()
+                } else {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(body.toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            })
+            .build()
 
     private class FakeGitConfigRepo(private val pat: String) : GitConfigPreferencesRepository {
         override val globalConfigFlow: StateFlow<GitGlobalConfig> = MutableStateFlow(GitGlobalConfig()).asStateFlow()

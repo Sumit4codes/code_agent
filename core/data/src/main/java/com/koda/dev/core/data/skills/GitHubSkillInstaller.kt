@@ -1,6 +1,7 @@
 package com.koda.dev.core.data.skills
 
 import android.content.Context
+import android.util.Log
 import com.koda.dev.core.data.GitConfigPreferencesRepository
 import com.koda.dev.core.model.GitHubRepoSearchResult
 import com.koda.dev.core.model.GitHubSkillSource
@@ -34,6 +35,14 @@ data class DiscoveredSkillPack(
     val candidates: List<RemoteSkillCandidate>
 )
 
+// Result of GitHubSkillInstaller.updateSkill. integrityDrift is true when the freshly
+// fetched SKILL.md hash no longer matches the hash recorded in the skills lock file,
+// i.e. the upstream content changed since the previous install (supply-chain signal).
+data class SkillUpdateResult(
+    val installed: InstalledSkill,
+    val integrityDrift: Boolean = false
+)
+
 @Singleton
 class GitHubSkillInstaller(
     private val discovery: WorkspaceSkillDiscovery,
@@ -41,7 +50,9 @@ class GitHubSkillInstaller(
     private val httpClient: OkHttpClient = defaultHttpClient(),
     private val apiBaseUrl: String = DEFAULT_API_BASE_URL,
     private val rawBaseUrl: String = DEFAULT_RAW_BASE_URL,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // Sink for skill integrity drift warnings detected during updates; overridable in tests.
+    private val driftLogger: (String) -> Unit = { msg -> Log.w(TAG, msg) }
 ) {
     @Inject
     constructor(
@@ -248,23 +259,25 @@ class GitHubSkillInstaller(
             return@withContext Result.failure(IllegalArgumentException("Invalid skill slug: $slug"))
         }
 
-        // Always use the default branch; reject explicitly provided refs to
-        // prevent supply-chain attacks where an attacker could force installation
-        // from a different branch with malicious code.
-        val effectiveRef = source.ref?.takeIf { it.isNotBlank() } ?: runCatching {
-            fetchDefaultBranch(source.owner, source.repo).getOrElse {
-                return@withContext Result.failure(it)
-            }
-        }.getOrElse {
-            // Ref was explicitly provided - reject it to prevent branch bypass
+        // Always install from the repository's default branch. Discovery hands back
+        // its resolved default-branch ref, so re-resolve the default branch here and
+        // accept a provided ref only while it still matches; anything else is rejected
+        // to prevent supply-chain attacks where an attacker could force installation
+        // from a different branch/tag/commit with malicious code. A resolution failure
+        // surfaces its real cause (rate limit, 404, …) instead of the rejection message.
+        val defaultRef = fetchDefaultBranch(source.owner, source.repo).getOrElse {
+            return@withContext Result.failure(it)
+        }
+        val requestedRef = source.ref?.takeIf { it.isNotBlank() }
+        if (requestedRef != null && requestedRef != defaultRef) {
             return@withContext Result.failure(
                 IllegalArgumentException(
                     "Explicit ref not allowed for skill installation. " +
-                        "Skills must use the default branch. " +
-                        "Use 'owner/repo@skill-slug' shorthand if you need a specific skill version."
+                        "Skills must use the default branch."
                 )
             )
         }
+        val effectiveRef = requestedRef ?: defaultRef
 
         // Android shared storage has no symlink support, so a repository's
         // `.agents/skills -> ../skills` link is checked out by git as a regular file.
@@ -459,7 +472,7 @@ class GitHubSkillInstaller(
         scope: SkillScope,
         projectDir: File?,
         skill: InstalledSkill
-    ): Result<InstalledSkill> {
+    ): Result<SkillUpdateResult> {
         val rawSource = skill.source
             ?: return Result.failure(IllegalStateException("Skill '${skill.name}' has no recorded GitHub source"))
         val parsedSource = GitHubSkillSourceParser.parse(rawSource).getOrElse {
@@ -475,7 +488,28 @@ class GitHubSkillInstaller(
             ?: pack.candidates.firstOrNull()
             ?: return Result.failure(IllegalStateException("Could not find '${skill.slug}' in $rawSource"))
 
-        return installSkill(scope, projectDir, pack.resolvedSource, candidate)
+        // Capture the previously locked hash before installSkill overwrites it, so a
+        // silent replacement of upstream content is detected and reported as drift.
+        val previousHash = resolveStorageRoots(scope, projectDir)
+            ?.let { (_, lockFile) -> readLockEntryHash(lockFile, skill.slug) }
+
+        return installSkill(scope, projectDir, pack.resolvedSource, candidate).map { installed ->
+            // The lock hash covers the exact SKILL.md bytes installSkill writes (the
+            // previewed content), so comparing against that preview is faithful.
+            val driftedHash = previousHash?.let { old ->
+                candidate.rawSkillMdPreview.takeIf { it.isNotBlank() }
+                    ?.let { sha256Hex(it.toByteArray(Charsets.UTF_8)) }
+                    ?.takeIf { it != old }
+            }
+            if (driftedHash != null && previousHash != null) {
+                driftLogger(
+                    "Skill integrity drift: '${skill.slug}' from $rawSource changed since the previous " +
+                        "install (lockfile ${previousHash.take(12)}… → SKILL.md ${driftedHash.take(12)}…); " +
+                        "the default-branch content was still installed."
+                )
+            }
+            SkillUpdateResult(installed = installed, integrityDrift = driftedHash != null)
+        }
     }
 
     private fun resolveStorageRoots(scope: SkillScope, projectDir: File?): Pair<File, File>? {
@@ -579,6 +613,13 @@ class GitHubSkillInstaller(
         }
     }
 
+    private fun readLockEntryHash(lockFile: File, slug: String): String? {
+        if (!lockFile.exists() || !lockFile.isFile) return null
+        val existing = runCatching { json.decodeFromString(SkillsLockFile.serializer(), lockFile.readText()) }
+            .getOrNull() ?: return null
+        return existing.skills[slug]?.computedHash?.takeIf { it.isNotBlank() }
+    }
+
     private fun updateLockFile(lockFile: File, slug: String, entry: SkillsLockEntry) {
         val existing = if (lockFile.exists() && lockFile.isFile) {
             runCatching { json.decodeFromString(SkillsLockFile.serializer(), lockFile.readText()) }
@@ -610,6 +651,7 @@ class GitHubSkillInstaller(
     }
 
     companion object {
+        private const val TAG = "GitHubSkillInstaller"
         const val DEFAULT_API_BASE_URL = "https://api.github.com"
         const val DEFAULT_RAW_BASE_URL = "https://raw.githubusercontent.com"
         const val MAX_FILE_BYTES = 256 * 1024

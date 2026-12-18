@@ -239,7 +239,10 @@ class SkillManagerDelegate(
                     isInstalling = false,
                     installedSkills = refreshed,
                     statusMessage = res.fold(
-                        onSuccess = { "Updated '${it.name}'" },
+                        onSuccess = { result ->
+                            val base = "Updated '${result.installed.name}'"
+                            if (result.integrityDrift) "$base (content changed since last install)" else base
+                        },
                         onFailure = { it.message ?: "Failed to update '${skill.name}'" }
                     ),
                     isError = res.isFailure
