@@ -101,12 +101,42 @@ class FileProjectFileSystem(
     override suspend fun deleteFile(uri: Uri): Boolean = withContext(dispatchers.io) {
         try {
             val file = uriToFile(uri)
+            val path = file.toPath()
+            // Symlink-safe deletion: a symlink (file or directory) is unlinked, never followed.
+            // File.deleteRecursively() follows directory symlinks on some platforms, which would
+            // delete data outside the project through a link planted inside it.
+            if (Files.isSymbolicLink(path)) {
+                return@withContext Files.deleteIfExists(path)
+            }
             if (!file.exists()) return@withContext true
-            file.deleteRecursively()
+            deleteRecursivelySymlinkSafe(file)
         } catch (e: Exception) {
             android.util.Log.e("FileProjectFileSystem", "Failed to delete $uri", e)
             false
         }
+    }
+
+    /**
+     * Recursively deletes [dir] without following symlinks: symlinked children (files or
+     * directories) are unlinked, never descended into, and [dir] itself is removed only once
+     * all children are gone. Returns true only when [dir] itself was deleted.
+     */
+    private fun deleteRecursivelySymlinkSafe(dir: File): Boolean {
+        val children = dir.listFiles()
+        if (children != null) {
+            var allChildrenDeleted = true
+            for (child in children) {
+                val childPath = child.toPath()
+                val deleted = when {
+                    Files.isSymbolicLink(childPath) -> Files.deleteIfExists(childPath)
+                    child.isDirectory -> deleteRecursivelySymlinkSafe(child)
+                    else -> child.delete()
+                }
+                if (!deleted) allChildrenDeleted = false
+            }
+            if (!allChildrenDeleted) return false
+        }
+        return dir.delete()
     }
 
     override suspend fun rename(uri: Uri, newName: String): Uri? = withContext(dispatchers.io) {

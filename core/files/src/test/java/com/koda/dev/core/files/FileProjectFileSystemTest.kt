@@ -181,4 +181,60 @@ class FileProjectFileSystemTest {
             FileProjectFileSystem.safDocumentIdToFilePath("/already/absolute/path")
         )
     }
+
+    @Test
+    fun `deletes directory containing symlinked dir by unlinking the symlink, never following it`() = runBlocking {
+        val outsideDir = Files.createTempDirectory("outside-delete-target").toFile()
+        try {
+            val outsideFile = File(outsideDir, "keep.txt").apply { writeText("KEEP") }
+            val outsideNested = File(outsideDir, "nested").apply { mkdirs() }
+            File(outsideNested, "deep.txt").writeText("DEEP")
+
+            // Project directory containing a symlink that points at the outside directory.
+            val projectDir = File(tempDir, "project").apply { mkdirs() }
+            File(projectDir, "inner.txt").writeText("inner")
+            Files.createSymbolicLink(File(projectDir, "link_to_outside").toPath(), outsideDir.toPath())
+
+            val deleted = fileSystem.deleteFile(FakeUri("file://" + projectDir.absolutePath))
+
+            assertTrue(deleted)
+            assertFalse(projectDir.exists())
+            // The outside target must be untouched: the symlink was unlinked, never followed.
+            assertTrue(outsideDir.exists())
+            assertEquals("KEEP", outsideFile.readText())
+            assertEquals("DEEP", File(outsideNested, "deep.txt").readText())
+        } finally {
+            outsideDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `deletes symlink-to-file by unlinking the link without touching the target`() = runBlocking {
+        val outsideDir = Files.createTempDirectory("outside-link-target").toFile()
+        try {
+            val outsideFile = File(outsideDir, "target.txt").apply { writeText("KEEP") }
+            val link = File(tempDir, "link.txt")
+            Files.createSymbolicLink(link.toPath(), outsideFile.toPath())
+
+            val deleted = fileSystem.deleteFile(FakeUri("file://" + link.absolutePath))
+
+            assertTrue(deleted)
+            assertFalse(link.exists())
+            assertFalse(Files.isSymbolicLink(link.toPath()))
+            assertEquals("KEEP", outsideFile.readText())
+        } finally {
+            outsideDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `deletes broken symlink without failing`() = runBlocking {
+        val link = File(tempDir, "broken_link.txt")
+        Files.createSymbolicLink(link.toPath(), File(tempDir, "missing_target.txt").toPath())
+
+        val deleted = fileSystem.deleteFile(FakeUri("file://" + link.absolutePath))
+
+        assertTrue(deleted)
+        assertFalse(link.exists())
+    }
 }
