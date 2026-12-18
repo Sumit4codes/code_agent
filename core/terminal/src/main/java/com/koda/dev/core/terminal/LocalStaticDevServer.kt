@@ -19,6 +19,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Embedded pure-Kotlin HTTP/1.1 static preview server bound strictly to `127.0.0.1`.
  * Enforces canonical root-directory containment and blocks sensitive dotfiles (.git, .env, etc.)
  * while permitting built output directories like `dist/` and `build/`.
+ *
+ * Security notes:
+ * - Requests must carry a loopback `Host` header (127.0.0.1, localhost, or [::1], port
+ *   ignored); anything else is rejected with 400. This specifically kills the DNS-rebinding
+ *   vector: a rebinding attacker controls DNS but not the `Host` header their browser sends,
+ *   so their requests arrive as `Host: attacker.example` and never match.
+ * - No authentication token is added: on Android, loopback is shared across apps on the
+ *   device, so co-resident-app access to a running preview remains possible BY DESIGN
+ *   (an auth token would break the agent's detected-URL preview flow, which opens
+ *   `http://127.0.0.1:<port>/...` from outside this process). The static content served is
+ *   the user's own project preview, and the Host check removes the cross-site vector.
  */
 class LocalStaticDevServer(
     val rootDir: File,
@@ -87,10 +98,23 @@ class LocalStaticDevServer(
             val out = BufferedOutputStream(socket.getOutputStream())
 
             val requestLine = reader.readLine() ?: return
-            // Drain remaining request headers cleanly before replying
+            // Drain remaining request headers cleanly before replying, capturing Host
+            // for the loopback check below.
+            var hostHeader: String? = null
             while (true) {
                 val headerLine = reader.readLine() ?: break
                 if (headerLine.isEmpty()) break
+                if (hostHeader == null && headerLine.startsWith("Host:", ignoreCase = true)) {
+                    hostHeader = headerLine.substringAfter(':').trim()
+                }
+            }
+
+            // Loopback Host validation: reject DNS-rebinding / cross-site requests whose
+            // Host header names a non-loopback host (see class KDoc). Missing Host is
+            // also rejected — every browser we care about sends one for HTTP/1.1.
+            if (!isAllowedHost(hostHeader)) {
+                writeTextResponse(out, 400, "Bad Request", "Host header must be 127.0.0.1, localhost or [::1]")
+                return
             }
 
             val parts = requestLine.trim().split(' ')
@@ -120,6 +144,22 @@ class LocalStaticDevServer(
         data class Ok(val file: File) : FileResolution()
         data class Forbidden(val reason: String) : FileResolution()
         data object NotFound : FileResolution()
+    }
+
+    /**
+     * Validates the Host header: it must be present and its hostname (port ignored,
+     * IPv6 literals bracketed) must be a loopback name. Hostnames are case-insensitive,
+     * so the value is normalized before comparison.
+     */
+    private fun isAllowedHost(hostHeader: String?): Boolean {
+        if (hostHeader.isNullOrBlank()) return false
+        val normalized = hostHeader.trim().lowercase()
+        val hostname = when {
+            normalized.startsWith("[") -> normalized.substringBefore(']').removePrefix("[")
+            normalized.contains(':') -> normalized.substringBeforeLast(':')
+            else -> normalized
+        }
+        return hostname in LOOPBACK_HOSTS
     }
 
     private fun resolveSafeFile(rawPath: String): FileResolution {
@@ -238,6 +278,9 @@ class LocalStaticDevServer(
     }
 
     companion object {
+        /** Hostnames accepted in the Host header (brackets stripped; port ignored). */
+        private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "::1")
+
         private val SENSITIVE_EXACT = setOf(
             ".git", ".git-credentials", ".ssh", ".gradle", ".idea", ".ds_store", "thumbs.db",
             "local.properties", "release.keystore", ".koda-cacerts.crt", ".npmrc", ".pypirc", ".netrc"

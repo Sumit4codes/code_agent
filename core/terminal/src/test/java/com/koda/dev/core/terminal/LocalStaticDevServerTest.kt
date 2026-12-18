@@ -10,7 +10,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.Socket
 import java.net.URL
+import java.nio.charset.StandardCharsets
 
 class LocalStaticDevServerTest {
 
@@ -94,6 +96,27 @@ class LocalStaticDevServerTest {
         assertEquals(403, httpGet("${server.baseUrl}/.npmrc").first)
     }
 
+    @Test
+    fun `rejects requests with missing or non-loopback Host header`() {
+        // DNS-rebinding vector: attacker-controlled hostname in Host must be refused.
+        assertEquals(400, rawStatus("GET / HTTP/1.1\r\nHost: evil.com\r\n\r\n"))
+        assertEquals(400, rawStatus("GET / HTTP/1.1\r\nHost: evil.com:8080\r\n\r\n"))
+        assertEquals(400, rawStatus("GET / HTTP/1.1\r\nHost: 127.0.0.1.evil.com\r\n\r\n"))
+        // Missing Host header is rejected as well.
+        assertEquals(400, rawStatus("GET / HTTP/1.1\r\nAccept: */*\r\n\r\n"))
+        // Sanity: the same raw flow succeeds with a loopback Host.
+        assertEquals(200, rawStatus("GET / HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\n\r\n"))
+    }
+
+    @Test
+    fun `serves loopback Host variants with explicit port and case-insensitive name`() {
+        assertEquals(200, rawStatus("GET / HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\n\r\n"))
+        assertEquals(200, rawStatus("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+        assertEquals(200, rawStatus("GET / HTTP/1.1\r\nHost: LOCALHOST:${server.port}\r\n\r\n"))
+        assertEquals(200, rawStatus("GET / HTTP/1.1\r\nHost: [::1]:${server.port}\r\n\r\n"))
+        assertEquals(200, rawStatus("GET / HTTP/1.1\r\nhost: 127.0.0.1:${server.port}\r\n\r\n"))
+    }
+
     private fun httpGet(rawUrl: String): Triple<Int, String, String> {
         val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -108,6 +131,21 @@ class LocalStaticDevServerTest {
             Triple(code, contentType, body)
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /**
+     * Sends a raw HTTP request over a plain socket (so the Host header can be fully
+     * controlled) and returns the numeric status code of the first response line.
+     */
+    private fun rawStatus(rawRequest: String): Int {
+        Socket("127.0.0.1", server.port).use { socket ->
+            socket.soTimeout = 3_000
+            socket.getOutputStream().write(rawRequest.toByteArray(StandardCharsets.US_ASCII))
+            socket.getOutputStream().flush()
+            val response = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII).readText()
+            val statusLine = response.lineSequence().firstOrNull().orEmpty()
+            return statusLine.substringAfter(' ').substringBefore(' ').toIntOrNull() ?: -1
         }
     }
 }
