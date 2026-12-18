@@ -167,6 +167,26 @@ class AgentWorkManager @Inject constructor(
     }
 
     /**
+     * Cancels the active task if it is still running for a DIFFERENT project
+     * than [projectId]. ToolExecutor/PendingChangeManager are singletons that
+     * get rebound on project open; without this, an in-flight task for another
+     * project would resolve its next tool calls against the newly bound
+     * filesystem and silently edit the wrong project. Re-opening the same
+     * project is a no-op: the rebind is harmless (same root) and the task
+     * keeps running.
+     *
+     * @return true if a mismatched running task was cancelled; false when
+     *         nothing was cancelled (no active task, task already finished,
+     *         or the task belongs to the same project).
+     */
+    fun cancelTaskIfProjectMismatch(projectId: String): Boolean {
+        val current = _activeTaskState.value ?: return false
+        if (!current.isRunning || current.projectId == projectId) return false
+        cancelCurrentTask()
+        return true
+    }
+
+    /**
      * Enqueue a live mid-run steering message to the active running task.
      * Returns true if a running task matches the session and accepted the guidance.
      */

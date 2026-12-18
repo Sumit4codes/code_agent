@@ -527,6 +527,15 @@ class ChatViewModel @Inject constructor(
     }
 
     fun openProject(treeUri: Uri, name: String, projectId: String) {
+        // ToolExecutor/PendingChangeManager are singletons: rebinding them while
+        // a task for another project is still in flight would make that task's
+        // next tool calls resolve paths against the newly opened project.
+        // Cancel the mismatched task before rebinding; re-opening the same
+        // project keeps its task running (same root, harmless rebind).
+        if (agentWorkManager.cancelTaskIfProjectMismatch(projectId)) {
+            Log.i("ChatViewModel", "Cancelled running task for another project before opening '$projectId'")
+        }
+
         toolExecutor.bind(fileSystem, treeUri)
         pendingChangeManager.bind(fileSystem, treeUri)
 
