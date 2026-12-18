@@ -13,6 +13,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.jsoup.Jsoup
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -31,6 +32,19 @@ class DefaultWebSearchClient(
 ) : WebSearchClient {
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    // Redirects are followed manually through WebSsrfGuard so every hop is re-validated against
+    // the SSRF policy. Normalizing followRedirects here also neutralizes an injected client that
+    // would otherwise follow redirects (and thus SSRF hops) without validation.
+    private val validatedHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
+    private fun executeRequest(request: Request): Response =
+        WebSsrfGuard.executeWithValidatedRedirects(validatedHttpClient, request)
 
     override suspend fun search(query: String, limit: Int): Result<List<WebSearchResult>> = withContext(Dispatchers.IO) {
         val trimmedQuery = query.trim()
@@ -83,7 +97,7 @@ class DefaultWebSearchClient(
             .build()
 
         return try {
-            httpClient.newCall(request).execute().use { response ->
+            executeRequest(request).use { response ->
                 if (!response.isSuccessful) {
                     // Try DDG Lite fallback
                     return searchDuckDuckGoLite(query, limit)
@@ -132,7 +146,7 @@ class DefaultWebSearchClient(
             .build()
 
         return try {
-            httpClient.newCall(request).execute().use { response ->
+            executeRequest(request).use { response ->
                 if (!response.isSuccessful) {
                     return Result.failure(Exception("DuckDuckGo returned HTTP ${response.code}"))
                 }
@@ -203,7 +217,7 @@ class DefaultWebSearchClient(
             .build()
 
         return try {
-            httpClient.newCall(request).execute().use { response ->
+            executeRequest(request).use { response ->
                 if (!response.isSuccessful) {
                     return Result.failure(Exception("Tavily returned HTTP ${response.code}"))
                 }
@@ -237,7 +251,7 @@ class DefaultWebSearchClient(
             .build()
 
         return try {
-            httpClient.newCall(request).execute().use { response ->
+            executeRequest(request).use { response ->
                 if (!response.isSuccessful) {
                     return Result.failure(Exception("Brave Search returned HTTP ${response.code}"))
                 }
@@ -263,8 +277,18 @@ class DefaultWebSearchClient(
     }
 
     private fun searchSearxng(query: String, limit: Int, instanceUrl: String): Result<List<WebSearchResult>> {
+        // The instance URL is user-configured; only its scheme is constrained (a self-hosted
+        // instance may legitimately live on a private network). Reject anything not http(s).
+        val trimmedInstance = instanceUrl.trim()
+        if (!trimmedInstance.startsWith("http://", ignoreCase = true) &&
+            !trimmedInstance.startsWith("https://", ignoreCase = true)
+        ) {
+            return Result.failure(
+                IllegalArgumentException("Invalid SearXNG instance URL protocol. Only HTTP and HTTPS are supported: $instanceUrl")
+            )
+        }
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val baseUrl = instanceUrl.trimEnd('/')
+        val baseUrl = trimmedInstance.trimEnd('/')
         val request = Request.Builder()
             .url("$baseUrl/search?q=$encoded&format=json")
             .header("User-Agent", USER_AGENT)
@@ -273,7 +297,7 @@ class DefaultWebSearchClient(
             .build()
 
         return try {
-            httpClient.newCall(request).execute().use { response ->
+            executeRequest(request).use { response ->
                 if (!response.isSuccessful) {
                     return Result.failure(Exception("SearXNG returned HTTP ${response.code}"))
                 }
@@ -320,8 +344,9 @@ class DefaultWebSearchClient(
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
+            // Redirects are validated and followed manually in executeRequest().
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 }

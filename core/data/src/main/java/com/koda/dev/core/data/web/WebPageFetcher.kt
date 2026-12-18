@@ -42,7 +42,7 @@ class DefaultWebPageFetcher(
             ?: return@withContext Result.failure(IllegalArgumentException("Invalid URL: $url"))
 
         // 2. SSRF Protection: Check host
-        val ssrfError = validateSsrfSafety(parsedUrl)
+        val ssrfError = WebSsrfGuard.validateSsrfSafety(parsedUrl)
         if (ssrfError != null) {
             return@withContext Result.failure(SecurityException(ssrfError))
         }
@@ -61,11 +61,11 @@ class DefaultWebPageFetcher(
                 .followRedirects(false)
                 .followSslRedirects(false)
             if (enforceSsrfDns) {
-                clientBuilder.dns(validatingDns(httpClient.dns))
+                clientBuilder.dns(WebSsrfGuard.validatingDns(httpClient.dns))
             }
             val client = clientBuilder.build()
 
-            executeFollowingRedirects(client, request).use { response ->
+            WebSsrfGuard.executeWithValidatedRedirects(client, request).use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(Exception("HTTP request failed with status ${response.code}: ${response.message.ifBlank { "Error" }}"))
                 }
@@ -154,114 +154,6 @@ class DefaultWebPageFetcher(
         } catch (e: Exception) {
             Result.failure(e)
         }
-    }
-
-    private fun executeFollowingRedirects(client: OkHttpClient, initialRequest: Request): Response {
-        var request = initialRequest
-        var redirectCount = 0
-
-        while (true) {
-            val response = client.newCall(request).execute()
-            if (!isFollowableRedirect(response.code)) return response
-
-            val location = response.header("Location")
-            if (location.isNullOrBlank()) return response
-
-            try {
-                if (redirectCount >= MAX_REDIRECTS) {
-                    throw IOException("Too many redirects (max $MAX_REDIRECTS)")
-                }
-
-                val nextUrl = request.url.resolve(location)
-                    ?: throw IOException("Invalid redirect location: $location")
-
-                if (nextUrl.scheme != "http" && nextUrl.scheme != "https") {
-                    throw SecurityException("Redirect to unsupported protocol blocked: $nextUrl")
-                }
-
-                val ssrfError = validateSsrfSafety(nextUrl)
-                if (ssrfError != null) {
-                    throw SecurityException(ssrfError)
-                }
-
-                request = request.newBuilder().url(nextUrl).get().build()
-                redirectCount++
-            } finally {
-                response.close()
-            }
-        }
-    }
-
-    private fun isFollowableRedirect(code: Int): Boolean =
-        code == 301 || code == 302 || code == 303 || code == 307 || code == 308
-
-    private fun validatingDns(delegate: Dns): Dns = object : Dns {
-        override fun lookup(hostname: String): List<InetAddress> {
-            val blockedHostReason = blockedHostReason(hostname)
-            if (blockedHostReason != null) {
-                throw SecurityException(blockedHostReason)
-            }
-            val addresses = delegate.lookup(hostname)
-            for (addr in addresses) {
-                val reason = blockedAddressReason(addr)
-                if (reason != null) {
-                    throw SecurityException("Access to $reason ($hostname) is blocked: ${addr.hostAddress}")
-                }
-            }
-            return addresses
-        }
-    }
-
-    private fun blockedHostReason(host: String): String? {
-        val lowerHost = host.lowercase()
-        if (lowerHost == "169.254.169.254" || lowerHost.contains("metadata.google.internal")) {
-            return "Access to cloud metadata endpoints is blocked for security: $host"
-        }
-        return null
-    }
-
-    private fun validateSsrfSafety(url: HttpUrl): String? {
-        val host = url.host
-        val hostReason = blockedHostReason(host)
-        if (hostReason != null) {
-            return hostReason
-        }
-
-        // Resolve host IP; only defer UnknownHostException so parser/security checks never fail open.
-        val addresses = try {
-            InetAddress.getAllByName(host)
-        } catch (_: UnknownHostException) {
-            return null
-        }
-
-        for (addr in addresses) {
-            val reason = blockedAddressReason(addr)
-            if (reason != null) {
-                return "Access to $reason ($host) is blocked: ${addr.hostAddress}"
-            }
-        }
-        return null
-    }
-
-    private fun blockedAddressReason(addr: InetAddress): String? {
-        if (addr.isAnyLocalAddress) return "unspecified address"
-        if (addr.isLoopbackAddress) return "loopback address"
-        if (addr.isLinkLocalAddress) return "link-local address"
-        if (addr.isSiteLocalAddress) return "private local network address"
-        if (addr.isMulticastAddress) return "multicast address"
-
-        val bytes = addr.address
-        if (addr is Inet4Address && bytes.size == 4) {
-            val first = bytes[0].toInt() and 0xFF
-            val second = bytes[1].toInt() and 0xFF
-            if (first == 0) return "reserved address"
-            if (first == 100 && second in 64..127) return "carrier-grade NAT address"
-        }
-        if (addr is Inet6Address && bytes.size == 16) {
-            val first = bytes[0].toInt() and 0xFF
-            if ((first and 0xFE) == 0xFC) return "unique local address"
-        }
-        return null
     }
 
     private fun htmlToMarkdown(html: String, baseUrl: String): String {
@@ -444,7 +336,6 @@ class DefaultWebPageFetcher(
         const val MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024 // 5 MB
         const val MAX_LINES_PER_READ = 600
         const val MAX_BYTES_PER_READ = 46_080 // 45 KB
-        const val MAX_REDIRECTS = 10
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -453,5 +344,136 @@ class DefaultWebPageFetcher(
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
+    }
+}
+
+/**
+ * Shared SSRF validation and redirect-following helpers for the web tools in this package
+ * ([DefaultWebPageFetcher] and [DefaultWebSearchClient]).
+ *
+ * Every outbound hop (initial URL and each redirect target) is re-validated against the
+ * loopback/private/metadata rules, and [validatingDns] re-checks resolved addresses at connect
+ * time so a DNS answer cannot change between validation and connection (rebinding-safe).
+ */
+internal object WebSsrfGuard {
+
+    const val MAX_REDIRECTS = 10
+
+    fun blockedHostReason(host: String): String? {
+        val lowerHost = host.lowercase()
+        if (lowerHost == "169.254.169.254" || lowerHost.contains("metadata.google.internal")) {
+            return "Access to cloud metadata endpoints is blocked for security: $host"
+        }
+        return null
+    }
+
+    fun validateSsrfSafety(url: HttpUrl): String? {
+        val host = url.host
+        val hostReason = blockedHostReason(host)
+        if (hostReason != null) {
+            return hostReason
+        }
+
+        // Resolve host IP; only defer UnknownHostException so parser/security checks never fail open.
+        val addresses = try {
+            InetAddress.getAllByName(host)
+        } catch (_: UnknownHostException) {
+            return null
+        }
+
+        for (addr in addresses) {
+            val reason = blockedAddressReason(addr)
+            if (reason != null) {
+                return "Access to $reason ($host) is blocked: ${addr.hostAddress}"
+            }
+        }
+        return null
+    }
+
+    fun blockedAddressReason(addr: InetAddress): String? {
+        if (addr.isAnyLocalAddress) return "unspecified address"
+        if (addr.isLoopbackAddress) return "loopback address"
+        if (addr.isLinkLocalAddress) return "link-local address"
+        if (addr.isSiteLocalAddress) return "private local network address"
+        if (addr.isMulticastAddress) return "multicast address"
+
+        val bytes = addr.address
+        if (addr is Inet4Address && bytes.size == 4) {
+            val first = bytes[0].toInt() and 0xFF
+            val second = bytes[1].toInt() and 0xFF
+            if (first == 0) return "reserved address"
+            if (first == 100 && second in 64..127) return "carrier-grade NAT address"
+        }
+        if (addr is Inet6Address && bytes.size == 16) {
+            val first = bytes[0].toInt() and 0xFF
+            if ((first and 0xFE) == 0xFC) return "unique local address"
+        }
+        return null
+    }
+
+    fun validatingDns(delegate: Dns): Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val blockedHostReason = blockedHostReason(hostname)
+            if (blockedHostReason != null) {
+                throw SecurityException(blockedHostReason)
+            }
+            val addresses = delegate.lookup(hostname)
+            for (addr in addresses) {
+                val reason = blockedAddressReason(addr)
+                if (reason != null) {
+                    throw SecurityException("Access to $reason ($hostname) is blocked: ${addr.hostAddress}")
+                }
+            }
+            return addresses
+        }
+    }
+
+    fun isFollowableRedirect(code: Int): Boolean =
+        code == 301 || code == 302 || code == 303 || code == 307 || code == 308
+
+    /**
+     * Executes [initialRequest] against [client] (which must not follow redirects automatically),
+     * following each hop only after re-validating its scheme and SSRF safety. 301/302/303 hops
+     * switch to GET; 307/308 hops preserve the method and body. The caller owns the returned
+     * response and must close it.
+     */
+    fun executeWithValidatedRedirects(client: OkHttpClient, initialRequest: Request): Response {
+        var request = initialRequest
+        var redirectCount = 0
+
+        while (true) {
+            val response = client.newCall(request).execute()
+            if (!isFollowableRedirect(response.code)) return response
+
+            val location = response.header("Location")
+            if (location.isNullOrBlank()) return response
+
+            try {
+                if (redirectCount >= MAX_REDIRECTS) {
+                    throw IOException("Too many redirects (max $MAX_REDIRECTS)")
+                }
+
+                val nextUrl = request.url.resolve(location)
+                    ?: throw IOException("Invalid redirect location: $location")
+
+                if (nextUrl.scheme != "http" && nextUrl.scheme != "https") {
+                    throw SecurityException("Redirect to unsupported protocol blocked: $nextUrl")
+                }
+
+                val ssrfError = validateSsrfSafety(nextUrl)
+                if (ssrfError != null) {
+                    throw SecurityException(ssrfError)
+                }
+
+                request = if (response.code == 307 || response.code == 308) {
+                    request.newBuilder().url(nextUrl).build()
+                } else {
+                    request.newBuilder().url(nextUrl).get().build()
+                }
+                redirectCount++
+            } finally {
+                response.close()
+            }
+        }
     }
 }
