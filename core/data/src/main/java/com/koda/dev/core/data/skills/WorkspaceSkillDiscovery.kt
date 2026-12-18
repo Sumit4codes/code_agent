@@ -150,8 +150,17 @@ class WorkspaceSkillDiscovery(
         var included = 0
         for (skill in skills.take(MAX_PROMPT_SKILLS)) {
             val scopeTag = if (skill.scope == SkillScope.PROJECT) "project" else "global"
-            val desc = skill.description.replace('\n', ' ').trim().take(200)
-            val line = "- ${skill.slug} [$scopeTag] (${skill.relativePath}): $desc\n"
+            // Workspace directory names can contain newlines and other control characters
+            // on Linux, so the slug, relative path and description are sanitized before
+            // they reach the model to keep the prompt structure intact. NOTE: only the
+            // displayed text is sanitized — read_skill resolution still matches on the
+            // raw directory name / frontmatter name. (Consent-flow hardening — requiring
+            // an explicit enable for repo-discovered skills before they enter prompts —
+            // is a pending product decision and is intentionally not implemented here.)
+            val displaySlug = sanitizePromptText(skill.slug, MAX_PROMPT_SLUG_CHARS)
+            val displayPath = sanitizePromptText(skill.relativePath, MAX_PROMPT_PATH_CHARS)
+            val desc = sanitizePromptText(skill.description.replace('\n', ' '), MAX_PROMPT_DESC_CHARS)
+            val line = "- $displaySlug [$scopeTag] ($displayPath): $desc\n"
             if (sb.length + line.length > MAX_PROMPT_CHARS) break
             sb.append(line)
             included++
@@ -161,6 +170,11 @@ class WorkspaceSkillDiscovery(
         }
         return sb.toString().trimEnd()
     }
+
+    // Strips control characters (C0 < 0x20 and DEL 0x7F) and caps length so untrusted
+    // workspace metadata cannot smuggle extra lines or inflate the system prompt.
+    private fun sanitizePromptText(raw: String, maxLength: Int): String =
+        raw.filter { it.code >= 0x20 && it.code != 0x7F }.trim().take(maxLength)
 
     private fun scanRoot(
         skillsDir: File,
@@ -179,6 +193,10 @@ class WorkspaceSkillDiscovery(
             val slug = dir.name
             val skillMd = File(dir, SKILL_MD_FILENAME)
             if (!skillMd.exists() || !skillMd.isFile) continue
+            // A malicious repository can ship an enormous SKILL.md to OOM the app on
+            // every effective-skills refresh; skip files over the read cap (the same
+            // limit resolveSkillFile enforces) instead of reading them into memory.
+            if (skillMd.length() > MAX_SKILL_READ_BYTES) continue
 
             val raw = runCatching { skillMd.readText() }.getOrNull() ?: continue
             val parsed = SkillFrontmatterParser.parse(raw, slug)
@@ -261,6 +279,9 @@ class WorkspaceSkillDiscovery(
         private const val MAX_LISTED_COMPANIONS = 40
         private const val MAX_PROMPT_SKILLS = 30
         private const val MAX_PROMPT_CHARS = 4_000
+        private const val MAX_PROMPT_SLUG_CHARS = 128
+        private const val MAX_PROMPT_PATH_CHARS = 256
+        private const val MAX_PROMPT_DESC_CHARS = 200
         private const val MAX_SKILL_READ_BYTES = 512 * 1024L
     }
 }
