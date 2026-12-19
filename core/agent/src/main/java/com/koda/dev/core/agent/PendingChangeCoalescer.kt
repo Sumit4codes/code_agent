@@ -64,14 +64,6 @@ data class CoalescedHunk(
 object PendingChangeCoalescer {
 
     /**
-     * Upper bound on the number of DP cells (middleOldLines x middleNewLines)
-     * the LCS table may span. Above this, [diffHunks] falls back to a single
-     * hunk spanning the whole differing middle range instead of computing an
-     * exact diff, so pathological inputs cannot allocate unbounded memory.
-     */
-    private const val MAX_DP_CELLS = 4_000_000L
-
-    /**
      * Groups [changes] by file path into one [CoalescedPendingChange] per
      * file.
      *
@@ -114,169 +106,38 @@ object PendingChangeCoalescer {
      * is split on '\n' with a trailing '\r' stripped from each line (so CRLF
      * and LF inputs diff identically), and empty content has zero lines.
      *
-     * The diff trims the common prefix/suffix lines and runs an LCS dynamic
-     * program over the differing middle slices only. If the middle slices'
-     * size product exceeds [MAX_DP_CELLS], it falls back to a single hunk
-     * spanning that middle range. Runs of edits separated by zero unchanged
-     * lines are a single hunk; one or more unchanged lines start a new hunk.
-     * Identical contents yield an empty list. No external dependencies.
+     * The diff itself is delegated to the shared [LineDiffEngine] (common
+     * prefix/suffix trim, LCS over the differing middle slices only, and a
+     * single macro hunk when the middle slices exceed its DP-cell cap).
+     * Runs of edits separated by zero unchanged lines are a single hunk;
+     * one or more unchanged lines start a new hunk. Identical contents
+     * yield an empty list. No external dependencies.
      */
     fun diffHunks(oldContent: String?, newContent: String?): List<CoalescedHunk> {
         val oldLines = splitLines(oldContent)
         val newLines = splitLines(newContent)
         if (oldLines == newLines) return emptyList()
 
-        var prefix = 0
-        val maxPrefix = minOf(oldLines.size, newLines.size)
-        while (prefix < maxPrefix && oldLines[prefix] == newLines[prefix]) {
-            prefix++
-        }
-
-        var suffix = 0
-        val maxSuffix = maxPrefix - prefix
-        while (
-            suffix < maxSuffix &&
-            oldLines[oldLines.size - 1 - suffix] == newLines[newLines.size - 1 - suffix]
-        ) {
-            suffix++
-        }
-
-        val oldMiddle = oldLines.subList(prefix, oldLines.size - suffix)
-        val newMiddle = newLines.subList(prefix, newLines.size - suffix)
-        if (oldMiddle.isEmpty() && newMiddle.isEmpty()) return emptyList()
-
-        val cellCount = oldMiddle.size.toLong() * newMiddle.size.toLong()
-        if (cellCount > MAX_DP_CELLS) {
-            return listOf(
-                CoalescedHunk(
-                    oldStartLine = prefix,
-                    oldLines = oldMiddle.toList(),
-                    newStartLine = prefix,
-                    newLines = newMiddle.toList()
-                )
+        // Engine hunks carry only old-side positions; a hunk's newStartLine
+        // is its oldStartLine plus the cumulative size delta of all
+        // preceding hunks (unchanged lines before it are equal in both
+        // texts, so they contribute nothing to the delta).
+        val hunks = ArrayList<CoalescedHunk>()
+        var delta = 0
+        for (hunk in LineDiffEngine.diffHunks(oldLines, newLines)) {
+            hunks += CoalescedHunk(
+                oldStartLine = hunk.oldStart,
+                oldLines = hunk.oldLines,
+                newStartLine = hunk.oldStart + delta,
+                newLines = hunk.newLines
             )
+            delta += hunk.newLines.size - hunk.oldLines.size
         }
-
-        val ops = lcsEditScript(oldMiddle, newMiddle)
-        return opsToHunks(ops, prefix)
+        return hunks
     }
 
     private fun splitLines(content: String?): List<String> {
         if (content.isNullOrEmpty()) return emptyList()
         return content.split('\n').map { line -> line.removeSuffix("\r") }
-    }
-
-    /** One step of the edit script aligning the middle slices. */
-    private sealed interface EditOp {
-        val line: String
-
-        data class Equal(override val line: String) : EditOp
-        data class Delete(override val line: String) : EditOp
-        data class Insert(override val line: String) : EditOp
-    }
-
-    /**
-     * Classic LCS-table edit script for the middle slices: an Equal op per
-     * matched line, a Delete per old-only line and an Insert per new-only
-     * line, in forward order.
-     */
-    private fun lcsEditScript(oldLines: List<String>, newLines: List<String>): List<EditOp> {
-        val oldSize = oldLines.size
-        val newSize = newLines.size
-        // dp[i][j] = LCS length of oldLines[0 until i] and newLines[0 until j].
-        val dp = Array(oldSize + 1) { IntArray(newSize + 1) }
-        for (i in 1..oldSize) {
-            for (j in 1..newSize) {
-                dp[i][j] = if (oldLines[i - 1] == newLines[j - 1]) {
-                    dp[i - 1][j - 1] + 1
-                } else {
-                    maxOf(dp[i - 1][j], dp[i][j - 1])
-                }
-            }
-        }
-
-        // Backtrack from the end, preferring a deletion on ties.
-        val reversed = ArrayList<EditOp>(oldSize + newSize)
-        var i = oldSize
-        var j = newSize
-        while (i > 0 || j > 0) {
-            when {
-                i > 0 && j > 0 && oldLines[i - 1] == newLines[j - 1] -> {
-                    reversed += EditOp.Equal(oldLines[i - 1])
-                    i--
-                    j--
-                }
-                j > 0 && (i == 0 || dp[i][j - 1] > dp[i - 1][j]) -> {
-                    reversed += EditOp.Insert(newLines[j - 1])
-                    j--
-                }
-                else -> {
-                    // i > 0 here: either j == 0, or dp[i - 1][j] >= dp[i][j - 1].
-                    reversed += EditOp.Delete(oldLines[i - 1])
-                    i--
-                }
-            }
-        }
-        reversed.reverse()
-        return reversed
-    }
-
-    /**
-     * Folds an edit script over the middle slices (which start at line
-     * [prefix] in both texts) into maximal changed hunks: a run of
-     * Delete/Insert ops becomes one hunk, and any Equal op closes it, so
-     * hunks are separated by at least one unchanged line.
-     */
-    private fun opsToHunks(ops: List<EditOp>, prefix: Int): List<CoalescedHunk> {
-        val hunks = ArrayList<CoalescedHunk>()
-        var oldIndex = prefix
-        var newIndex = prefix
-        var hunkOldStart = -1
-        var hunkNewStart = -1
-        var hunkOldLines = ArrayList<String>()
-        var hunkNewLines = ArrayList<String>()
-
-        fun flush() {
-            if (hunkOldStart >= 0) {
-                hunks += CoalescedHunk(
-                    oldStartLine = hunkOldStart,
-                    oldLines = hunkOldLines.toList(),
-                    newStartLine = hunkNewStart,
-                    newLines = hunkNewLines.toList()
-                )
-                hunkOldStart = -1
-                hunkNewStart = -1
-                hunkOldLines = ArrayList()
-                hunkNewLines = ArrayList()
-            }
-        }
-
-        for (op in ops) {
-            when (op) {
-                is EditOp.Equal -> {
-                    flush()
-                    oldIndex++
-                    newIndex++
-                }
-                is EditOp.Delete -> {
-                    if (hunkOldStart < 0) {
-                        hunkOldStart = oldIndex
-                        hunkNewStart = newIndex
-                    }
-                    hunkOldLines += op.line
-                    oldIndex++
-                }
-                is EditOp.Insert -> {
-                    if (hunkOldStart < 0) {
-                        hunkOldStart = oldIndex
-                        hunkNewStart = newIndex
-                    }
-                    hunkNewLines += op.line
-                    newIndex++
-                }
-            }
-        }
-        flush()
-        return hunks
     }
 }

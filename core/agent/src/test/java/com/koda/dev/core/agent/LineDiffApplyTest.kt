@@ -118,4 +118,56 @@ class LineDiffApplyTest {
         assertTrue(result.success)
         assertEquals("x\nsame\nx\nsame\nCHANGED", result.content)
     }
+
+    @Test
+    fun `applies change near end of 2000-line document`() {
+        val originalLines = (1..2000).map { "line-$it" }
+        val from = originalLines.joinToString("\n")
+        val to = originalLines.toMutableList().apply { this[1999] = "changed-last" }
+            .joinToString("\n")
+        // An unrelated user edit on the first line must be preserved.
+        val currentLines = originalLines.toMutableList().apply { this[0] = "user-first-line" }
+        val current = currentLines.joinToString("\n")
+        val expected = currentLines.toMutableList()
+            .apply { this[1999] = "changed-last" }
+            .joinToString("\n")
+
+        val result = LineDiffApply.applyDiff(current = current, from = from, to = to)
+
+        assertTrue(result.success)
+        assertEquals(expected, result.content)
+    }
+
+    @Test
+    fun `macro hunk fallback over DP cap applies 10000-line full rewrite when content matches`() {
+        // Every line differs, so the middle slices are 10000x10000 — far
+        // over the engine's DP-cell cap — and the diff is one macro hunk.
+        val fromLines = (1..10000).map { "old-$it" }
+        val from = fromLines.joinToString("\n")
+        val to = (1..10000).map { "new-$it" }.joinToString("\n")
+
+        val result = LineDiffApply.applyDiff(current = from, from = from, to = to)
+
+        assertTrue(result.success)
+        assertEquals(1, result.appliedHunks)
+        assertEquals(to, result.content)
+    }
+
+    @Test
+    fun `macro hunk fallback over DP cap conflicts on diverged 10000-line rewrite`() {
+        // Same over-cap full rewrite, but current diverged in the middle,
+        // so the macro hunk's whole block is no longer present verbatim.
+        val fromLines = (1..10000).map { "old-$it" }
+        val from = fromLines.joinToString("\n")
+        val to = (1..10000).map { "new-$it" }.joinToString("\n")
+        val current = fromLines.toMutableList()
+            .apply { this[5000] = "user-diverged" }
+            .joinToString("\n")
+
+        val result = LineDiffApply.applyDiff(current = current, from = from, to = to)
+
+        assertFalse(result.success)
+        assertEquals(1, result.conflictHunks)
+        assertEquals(null, result.content)
+    }
 }

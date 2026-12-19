@@ -114,73 +114,14 @@ object LineDiffApply {
         return found
     }
 
-    private fun diffHunks(oldLines: List<String>, newLines: List<String>): List<Hunk> {
-        var prefix = 0
-        while (prefix < oldLines.size && prefix < newLines.size && oldLines[prefix] == newLines[prefix]) prefix++
-        var suffix = 0
-        while (suffix < oldLines.size - prefix && suffix < newLines.size - prefix &&
-            oldLines[oldLines.size - 1 - suffix] == newLines[newLines.size - 1 - suffix]
-        ) suffix++
-
-        val oldMid = oldLines.subList(prefix, oldLines.size - suffix)
-        val newMid = newLines.subList(prefix, newLines.size - suffix)
-        if (oldMid.isEmpty() && newMid.isEmpty()) return emptyList()
-        if (oldMid.isEmpty()) return listOf(Hunk(prefix, emptyList(), newMid.toList()))
-        if (newMid.isEmpty()) return listOf(Hunk(prefix, oldMid.toList(), emptyList()))
-
-        // Cap the DP table; a full-file rewrite falls back to one macro hunk,
-        // which then applies only if that whole block is still present verbatim.
-        if (oldMid.size.toLong() * newMid.size.toLong() > MAX_DP_CELLS) {
-            return listOf(Hunk(prefix, oldMid.toList(), newMid.toList()))
+    // The shared engine caps its DP table and falls back to one macro hunk
+    // for a full-file rewrite, which then applies only if that whole block
+    // is still present verbatim.
+    private fun diffHunks(oldLines: List<String>, newLines: List<String>): List<Hunk> =
+        LineDiffEngine.diffHunks(oldLines, newLines).map { engineHunk ->
+            Hunk(engineHunk.oldStart, engineHunk.oldLines, engineHunk.newLines)
         }
-
-        val lcs = Array(oldMid.size + 1) { IntArray(newMid.size + 1) }
-        for (i in oldMid.size - 1 downTo 0) {
-            for (j in newMid.size - 1 downTo 0) {
-                lcs[i][j] = if (oldMid[i] == newMid[j]) lcs[i + 1][j + 1] + 1
-                else maxOf(lcs[i + 1][j], lcs[i][j + 1])
-            }
-        }
-
-        val hunks = mutableListOf<Hunk>()
-        var i = 0
-        var j = 0
-        var curOldStart = -1
-        val curOld = mutableListOf<String>()
-        val curNew = mutableListOf<String>()
-        fun flush() {
-            if (curOldStart >= 0 && (curOld.isNotEmpty() || curNew.isNotEmpty())) {
-                hunks.add(Hunk(curOldStart, curOld.toList(), curNew.toList()))
-            }
-            curOldStart = -1
-            curOld.clear()
-            curNew.clear()
-        }
-        while (i < oldMid.size || j < newMid.size) {
-            when {
-                i < oldMid.size && j < newMid.size && oldMid[i] == newMid[j] -> {
-                    flush()
-                    i++
-                    j++
-                }
-                j < newMid.size && (i >= oldMid.size || lcs[i][j + 1] > lcs[i + 1][j]) -> {
-                    if (curOldStart < 0) curOldStart = prefix + i
-                    curNew.add(newMid[j])
-                    j++
-                }
-                else -> {
-                    if (curOldStart < 0) curOldStart = prefix + i
-                    curOld.add(oldMid[i])
-                    i++
-                }
-            }
-        }
-        flush()
-        return hunks
-    }
 
     private fun splitLines(content: String): List<String> =
         content.replace("\r\n", "\n").split("\n")
-
-    private const val MAX_DP_CELLS = 4_000_000L
 }

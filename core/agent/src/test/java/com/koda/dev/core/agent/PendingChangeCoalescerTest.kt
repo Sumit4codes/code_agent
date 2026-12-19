@@ -283,4 +283,53 @@ class PendingChangeCoalescerTest {
 
         assertEquals(new, applyHunks(old, hunks))
     }
+
+    @Test
+    fun `coalesce 2000-line content with edits at start middle and end reconstructs`() {
+        // Edits on the first/last lines leave a 2000x2000 middle slice —
+        // exactly at (not over) the DP-cell cap, so the LCS path still runs.
+        val oldLines = (1..2000).map { "line-$it" }
+        val old = oldLines.joinToString("\n")
+        val new = oldLines.toMutableList().apply {
+            this[0] = "START"
+            this[1000] = "MIDDLE"
+            this[1999] = "END"
+        }.joinToString("\n")
+
+        val entry = PendingChangeCoalescer.coalesce(
+            listOf(edit("big1", "Big.kt", old, new, createdAt = 1000L))
+        ).single()
+
+        assertEquals(old, entry.baseContent)
+        assertEquals(new, entry.currentProposedContent)
+        assertEquals(
+            listOf(
+                CoalescedHunk(0, listOf("line-1"), 0, listOf("START")),
+                CoalescedHunk(1000, listOf("line-1001"), 1000, listOf("MIDDLE")),
+                CoalescedHunk(1999, listOf("line-2000"), 1999, listOf("END"))
+            ),
+            entry.hunks
+        )
+        assertEquals(new, applyHunks(old, entry.hunks))
+    }
+
+    @Test
+    fun `full rewrite over DP cap is single macro hunk that reconstructs`() {
+        // 3000x3000 middle slice exceeds the DP-cell cap, so the diff
+        // falls back to one macro hunk spanning the whole content.
+        val oldLines = (1..3000).map { "old-$it" }
+        val newLines = (1..3000).map { "new-$it" }
+        val old = oldLines.joinToString("\n")
+        val new = newLines.joinToString("\n")
+
+        val hunks = PendingChangeCoalescer.diffHunks(old, new)
+
+        assertEquals(1, hunks.size)
+        val hunk = hunks.single()
+        assertEquals(0, hunk.oldStartLine)
+        assertEquals(0, hunk.newStartLine)
+        assertEquals(oldLines, hunk.oldLines)
+        assertEquals(newLines, hunk.newLines)
+        assertEquals(new, applyHunks(old, hunks))
+    }
 }
