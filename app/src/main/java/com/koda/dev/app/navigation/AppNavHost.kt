@@ -314,7 +314,13 @@ fun AppNavHost(
                     onRejectAll = { chatViewModel.rejectAllChanges() },
                     onNavigateBack = { navController.popBackStack() },
                     onRejectWithReason = { change, reason -> chatViewModel.rejectChange(change, reason) },
-                    onRejectAllWithReason = { reason -> chatViewModel.rejectAllChanges(reason) }
+                    onRejectAllWithReason = { reason -> chatViewModel.rejectAllChanges(reason) },
+                    onApproveHunks = { changes, keep -> chatViewModel.approveCoalescedHunks(changes, keep) },
+                    conflict = chatState.pendingConflict,
+                    onConflictKeepDisk = { chatViewModel.dismissPendingConflict() },
+                    onConflictForceApprove = { chatViewModel.forceApprovePendingConflict() },
+                    onConflictForceReject = { chatViewModel.forceRejectPendingConflict() },
+                    onUndoLastTurn = { chatViewModel.undoLastTurn() }
                 )
             }
             composable(Routes.SETTINGS) {

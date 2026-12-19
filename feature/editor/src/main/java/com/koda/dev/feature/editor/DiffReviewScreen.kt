@@ -27,14 +27,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.koda.dev.core.agent.CoalescedHunk
+import com.koda.dev.core.agent.CoalescedPendingChange
 import com.koda.dev.core.agent.PendingChangeCoalescer
+import com.koda.dev.core.agent.PendingChangeConflict
 import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.model.DiffHunk
 import com.koda.dev.core.model.DiffLineType
 import com.koda.dev.core.model.PendingChange
 import com.koda.dev.core.ui.material.FloatingSurface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DiffReviewScreen(
     pendingChanges: List<PendingChange>,
@@ -44,13 +49,26 @@ fun DiffReviewScreen(
     onRejectAll: () -> Unit,
     onNavigateBack: (() -> Unit)? = null,
     onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
-    onRejectAllWithReason: ((String?) -> Unit)? = null
+    onRejectAllWithReason: ((String?) -> Unit)? = null,
+    onApproveHunks: ((List<PendingChange>, Set<Int>) -> Unit)? = null,
+    conflict: PendingChangeConflict? = null,
+    onConflictKeepDisk: (() -> Unit)? = null,
+    onConflictForceApprove: (() -> Unit)? = null,
+    onConflictForceReject: (() -> Unit)? = null,
+    onUndoLastTurn: (() -> Unit)? = null
 ) {
     val barShape = RoundedCornerShape(28.dp)
     var topBarHeightPx by remember { mutableFloatStateOf(0f) }
     // One review card per file showing the NET diff (first original -> latest
     // proposal), Zed-style, instead of one card per intermediate tool call.
-    val coalesced = remember(pendingChanges) { PendingChangeCoalescer.coalesce(pendingChanges) }
+    // F-10: coalescing runs a line diff that can be expensive on large files,
+    // so it runs off the main thread. While it loads the list is briefly
+    // empty even though pendingChanges is not (the empty-state branch keys
+    // off pendingChanges.isEmpty()), and the top-bar count may briefly show 0.
+    var coalesced by remember { mutableStateOf(emptyList<CoalescedPendingChange>()) }
+    LaunchedEffect(pendingChanges) {
+        coalesced = withContext(Dispatchers.Default) { PendingChangeCoalescer.coalesce(pendingChanges) }
+    }
     var showBulkRejectDialog by remember { mutableStateOf(false) }
     var bulkRejectReason by remember { mutableStateOf("") }
     val density = LocalDensity.current
@@ -113,7 +131,82 @@ fun DiffReviewScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (pendingChanges.size > 1) {
+                if (conflict != null) {
+                    item(key = "conflict_banner") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "This change conflicts with newer edits",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    conflict.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    conflict.change.filePath,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (onConflictKeepDisk != null) {
+                                        OutlinedButton(
+                                            onClick = onConflictKeepDisk,
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("Keep disk version", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    if (onConflictForceApprove != null) {
+                                        Button(
+                                            onClick = onConflictForceApprove,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF238636),
+                                                contentColor = Color.White
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("Overwrite with proposed", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    if (onConflictForceReject != null) {
+                                        OutlinedButton(
+                                            onClick = onConflictForceReject,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error
+                                            ),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("Restore original", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (pendingChanges.size > 1 || onUndoLastTurn != null) {
                     item(key = "bulk_actions") {
                         Row(
                             modifier = Modifier
@@ -122,30 +215,46 @@ fun DiffReviewScreen(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedButton(
-                                onClick = { showBulkRejectDialog = true },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                Text("Reject All", style = MaterialTheme.typography.labelMedium)
+                            if (onUndoLastTurn != null) {
+                                OutlinedButton(
+                                    onClick = onUndoLastTurn,
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Undo last turn", style = MaterialTheme.typography.labelMedium)
+                                }
+
+                                if (pendingChanges.size > 1) {
+                                    Spacer(Modifier.width(10.dp))
+                                }
                             }
 
-                            Spacer(Modifier.width(10.dp))
+                            if (pendingChanges.size > 1) {
+                                OutlinedButton(
+                                    onClick = { showBulkRejectDialog = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    ),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Reject All", style = MaterialTheme.typography.labelMedium)
+                                }
 
-                            Button(
-                                onClick = onApproveAll,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF238636),
-                                    contentColor = Color.White
-                                ),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                Text("Apply All (${pendingChanges.size})", style = MaterialTheme.typography.labelMedium)
+                                Spacer(Modifier.width(10.dp))
+
+                                Button(
+                                    onClick = onApproveAll,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF238636),
+                                        contentColor = Color.White
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Apply All (${pendingChanges.size})", style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                         }
                     }
@@ -169,7 +278,19 @@ fun DiffReviewScreen(
                     PendingChangeCard(
                         change = displayChange,
                         editCount = group.changes.size,
-                        onApprove = { group.changes.forEach { onApprove(it) } },
+                        hunks = group.hunks,
+                        onApprove = { selected ->
+                            if (onApproveHunks != null && group.hunks.isNotEmpty()) {
+                                onApproveHunks(group.changes, selected)
+                            } else if (selected == group.hunks.indices.toSet() || group.hunks.isEmpty()) {
+                                group.changes.forEach { onApprove(it) }
+                            } else {
+                                // Partial selection but no hunk-aware callback wired:
+                                // there is no per-hunk approve path, so fall back to
+                                // approving each underlying change as before.
+                                group.changes.forEach { onApprove(it) }
+                            }
+                        },
                         onReject = { reason ->
                             // Reject in reverse (LIFO) order so each rollback sees the
                             // content its own change produced.
@@ -300,13 +421,21 @@ fun DiffReviewScreen(
 @Composable
 private fun PendingChangeCard(
     change: PendingChange,
-    onApprove: () -> Unit,
+    onApprove: (Set<Int>) -> Unit,
     onReject: (String?) -> Unit,
-    editCount: Int = 1
+    editCount: Int = 1,
+    hunks: List<CoalescedHunk>? = null
 ) {
     val cardShape = RoundedCornerShape(18.dp)
     var showRejectDialog by remember(change.id) { mutableStateOf(false) }
     var rejectReason by remember(change.id) { mutableStateOf("") }
+    // F-01: hunk selection defaults to all hunks kept for this file.
+    val hunkList = hunks.orEmpty()
+    val hunkMode = hunkList.isNotEmpty()
+    var selectedHunkIndices by remember(change.filePath) {
+        mutableStateOf(hunks?.indices?.toSet().orEmpty())
+    }
+    val effectiveSelectedHunks = effectiveHunkSelection(selectedHunkIndices, hunks?.size ?: 0)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -374,7 +503,63 @@ private fun PendingChangeCard(
                 border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             ) {
                 Box(modifier = Modifier.padding(8.dp)) {
-                    if (change.changeType == ChangeType.DELETE) {
+                    if (hunkMode) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            hunkList.forEachIndexed { index, hunk ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Checkbox(
+                                        checked = index in effectiveSelectedHunks,
+                                        onCheckedChange = { checked ->
+                                            selectedHunkIndices = toggleHunkSelection(
+                                                selectedHunkIndices, index, checked
+                                            )
+                                        }
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            coalescedHunkHeader(index, hunk),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
+                                        )
+                                        for (line in hunk.oldLines) {
+                                            Text(
+                                                "- $line",
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.5.sp
+                                                ),
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                            )
+                                        }
+                                        for (line in hunk.newLines) {
+                                            Text(
+                                                "+ $line",
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.5.sp
+                                                ),
+                                                color = Color(0xFF39D353),
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (index < hunkList.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                    )
+                                }
+                            }
+                        }
+                    } else if (change.changeType == ChangeType.DELETE) {
                         Text(
                             "This file will be deleted.",
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -446,7 +631,7 @@ private fun PendingChangeCard(
                 Spacer(Modifier.width(10.dp))
 
                 Button(
-                    onClick = onApprove,
+                    onClick = { onApprove(effectiveSelectedHunks) },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF238636),
@@ -454,7 +639,14 @@ private fun PendingChangeCard(
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
                 ) {
-                    Text("Apply", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text(
+                        if (hunkMode) {
+                            hunkApplyLabel(effectiveSelectedHunks.size, hunkList.size)
+                        } else {
+                            "Apply"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                    )
                 }
             }
 
@@ -493,6 +685,27 @@ private fun PendingChangeCard(
         }
     }
 }
+
+/** 1-based "Hunk N (lines X-Y)" header for a 0-based [CoalescedHunk]. */
+internal fun coalescedHunkHeader(index: Int, hunk: CoalescedHunk): String {
+    val startLineZeroBased = if (hunk.oldLines.isNotEmpty()) hunk.oldStartLine else hunk.newStartLine
+    val lineCount = if (hunk.oldLines.isNotEmpty()) hunk.oldLines.size else hunk.newLines.size
+    val start = startLineZeroBased + 1
+    val end = startLineZeroBased + maxOf(lineCount, 1)
+    return "Hunk ${index + 1} (lines $start-$end)"
+}
+
+/** Returns [selected] with [index] added ([checked]) or removed. Pure; input unchanged. */
+internal fun toggleHunkSelection(selected: Set<Int>, index: Int, checked: Boolean): Set<Int> =
+    if (checked) selected + index else selected - index
+
+/** Prunes [selected] to indices valid for a list of [totalHunks] hunks. */
+internal fun effectiveHunkSelection(selected: Set<Int>, totalHunks: Int): Set<Int> =
+    selected.filterTo(mutableSetOf()) { it in 0 until totalHunks }
+
+/** Apply-button label in hunk-selection mode, e.g. "Apply selected (1/2)". */
+internal fun hunkApplyLabel(selectedCount: Int, totalHunks: Int): String =
+    "Apply selected ($selectedCount/$totalHunks)"
 
 @Composable
 fun DiffViewer(
