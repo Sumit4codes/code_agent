@@ -6,6 +6,9 @@ import android.util.Log
 import com.koda.dev.core.agent.AgentContext
 import com.koda.dev.core.agent.AgentEvent
 import com.koda.dev.core.agent.AgentOrchestrator
+import com.koda.dev.core.agent.ContentHash
+import com.koda.dev.core.agent.mimeTypeForFileName
+import com.koda.dev.core.agent.resolveOrCreateParent
 import com.koda.dev.core.agent.PendingChangeManager
 import com.koda.dev.core.agent.ToolExecutor
 import com.koda.dev.core.ai.ChatMessage
@@ -79,6 +82,10 @@ class AgentWorkManager @Inject constructor(
     private val sessionDao: SessionDao,
     private val projectDao: ProjectDao,
     private val fileSystem: ProjectFileSystem,
+    // Default value keeps manual constructions in tests (which cannot be
+    // updated here) compiling; Hilt ignores the default and provides the
+    // @Singleton TurnSnapshotStore binding instead.
+    private val turnSnapshotStore: TurnSnapshotStore = TurnSnapshotStore(),
     var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val _activeTaskState = MutableStateFlow<AgentTaskState?>(null)
@@ -89,6 +96,15 @@ class AgentWorkManager @Inject constructor(
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
     )
     val liveEvents: SharedFlow<AgentEvent> = _liveEvents.asSharedFlow()
+
+    /**
+     * Project root most recently passed to [startTask]. [executeTask] does not
+     * receive the root uri, so turn-snapshot capture (and undo) resolve the
+     * workspace through this binding. Null when no task has bound a project
+     * (or a task started without a project uri); undo fails in that state.
+     */
+    @Volatile
+    private var boundProjectUri: Uri? = null
 
     private val steeringInbox = com.koda.dev.core.agent.SteeringInbox()
     private var activeJob: Job? = null
@@ -129,6 +145,7 @@ class AgentWorkManager @Inject constructor(
         )
         _activeTaskState.value = initialTask
 
+        boundProjectUri = projectUri
         if (projectUri != null) {
             toolExecutor.bind(fileSystem, projectUri)
             pendingChangeManager.bind(fileSystem, projectUri)
@@ -215,6 +232,12 @@ class AgentWorkManager @Inject constructor(
         val livePendingChanges = java.util.Collections.synchronizedList(mutableListOf<PendingChange>())
 
         try {
+            // F-02: snapshot the workspace BEFORE the orchestrator runs so
+            // undoLastTurn() can restore to this turn's starting state.
+            // Best-effort only: capture failures are logged and swallowed
+            // inside captureTurnSnapshot() and must never fail the task.
+            captureTurnSnapshot(task.sessionId)
+
             // Reconstruct chat history from DB. ChatViewModel may still be inserting the same
             // user turn in parallel, so identify it by the shared ID when available.
             val existingEntities = messageDao.getBySessionList(task.sessionId)
@@ -448,7 +471,9 @@ class AgentWorkManager @Inject constructor(
                         originalContent = boundChange.originalContent,
                         proposedContent = boundChange.proposedContent,
                         createdAt = boundChange.createdAt,
-                        status = boundChange.status.name
+                        status = boundChange.status.name,
+                        originalHash = ContentHash.sha256Hex(boundChange.originalContent),
+                        proposedHash = ContentHash.sha256Hex(boundChange.proposedContent)
                     )
                     pendingChangeDao.upsert(pcEntity)
                 } catch (e: Exception) {
@@ -527,6 +552,338 @@ class AgentWorkManager @Inject constructor(
                     errorMessage = errorMsg
                 )
             } catch (_: Throwable) {}
+        }
+    }
+
+    // ---- F-02 turn snapshot capture / undo ---------------------------------
+
+    /** Counters collected during one [walkProjectFiles] pass, for logging. */
+    private class SnapshotWalkMetrics {
+        var totalBytes: Long = 0
+        var skippedDirs: Int = 0
+        var skippedOversized: Int = 0
+        var skippedUnreadable: Int = 0
+        var skippedOverTotalCap: Int = 0
+        var skippedInvalidPath: Int = 0
+        var dirListFailures: Int = 0
+        val visitedDirUris = mutableSetOf<String>()
+        /** Existing files skipped due to size caps/unreadable content (rel paths). */
+        val skippedPaths = mutableSetOf<String>()
+    }
+
+    private data class ProjectWalk(
+        val files: Map<String, String>,
+        /** False when even the root directory could not be listed. */
+        val rootListed: Boolean,
+        val metrics: SnapshotWalkMetrics,
+        /** Existing files the walk saw but skipped; undo must never delete these. */
+        val skippedPaths: Set<String> = emptySet()
+    )
+
+    /**
+     * Captures the bound project's workspace into [turnSnapshotStore] for
+     * [sessionId], replacing any previous snapshot. Best-effort: any failure
+     * (no bound project, root listing failure, walk exception) is logged,
+     * clears the session snapshot, and never propagates to the caller.
+     * [CancellationException] is rethrown so task cancellation still works.
+     */
+    private suspend fun captureTurnSnapshot(sessionId: String) {
+        val rootUri = boundProjectUri
+        if (rootUri == null) {
+            Log.w("AgentWorkManager", "No bound project; skipping turn snapshot for session $sessionId")
+            turnSnapshotStore.clear(sessionId)
+            return
+        }
+        try {
+            val walk = walkProjectFiles(rootUri)
+            if (!walk.rootListed) {
+                Log.w(
+                    "AgentWorkManager",
+                    "Turn snapshot root listing failed for session $sessionId; continuing with no snapshot"
+                )
+                turnSnapshotStore.clear(sessionId)
+                return
+            }
+            turnSnapshotStore.capture(sessionId, walk.files, walk.skippedPaths)
+            val m = walk.metrics
+            Log.i(
+                "AgentWorkManager",
+                "Turn snapshot captured for session $sessionId: ${walk.files.size} files " +
+                    "(${m.totalBytes} bytes); skippedDirs=${m.skippedDirs}, " +
+                    "skippedOversized=${m.skippedOversized}, skippedUnreadable=${m.skippedUnreadable}, " +
+                    "skippedOverTotalCap=${m.skippedOverTotalCap}, skippedInvalidPath=${m.skippedInvalidPath}, " +
+                    "dirListFailures=${m.dirListFailures}"
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("AgentWorkManager", "Failed to capture turn snapshot for session $sessionId", e)
+            turnSnapshotStore.clear(sessionId)
+        }
+    }
+
+    /**
+     * Walks the project tree under [rootUri] collecting readable text files
+     * keyed by project-relative path. Rules: directories named in
+     * [SNAPSHOT_SKIPPED_DIR_NAMES] are not descended into; files over
+     * [MAX_SNAPSHOT_FILE_BYTES] or pushing the total past
+     * [MAX_SNAPSHOT_TOTAL_BYTES] are skipped; unreadable/binary files
+     * (`readTextFile` returns null or throws) are skipped. Per-directory
+     * listing failures skip that subtree instead of failing the walk.
+     *
+     * Note files skipped here are absent from the result, so a later undo
+     * cannot restore them. Capture-side skips are recorded in
+     * [ProjectWalk.skippedPaths] and passed to the snapshot so undo never
+     * mistakes them for turn-created files and deletes them.
+     */
+    private suspend fun walkProjectFiles(rootUri: Uri): ProjectWalk {
+        val files = LinkedHashMap<String, String>()
+        val metrics = SnapshotWalkMetrics()
+        metrics.visitedDirUris.add(rootUri.toString())
+        val rootListed = walkProjectDir(
+            dirUri = rootUri,
+            rootUri = rootUri,
+            relPrefix = "",
+            depth = 0,
+            files = files,
+            metrics = metrics
+        )
+        return ProjectWalk(
+            files = files,
+            rootListed = rootListed,
+            metrics = metrics,
+            skippedPaths = metrics.skippedPaths.toSet()
+        )
+    }
+
+    private suspend fun walkProjectDir(
+        dirUri: Uri,
+        rootUri: Uri,
+        relPrefix: String,
+        depth: Int,
+        files: MutableMap<String, String>,
+        metrics: SnapshotWalkMetrics
+    ): Boolean {
+        val children = try {
+            fileSystem.listChildren(dirUri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            metrics.dirListFailures++
+            Log.w("AgentWorkManager", "Turn snapshot: failed to list $dirUri; skipping subtree", e)
+            return false
+        }
+        for (child in children) {
+            val name = child.name
+            if (name.isBlank() || name == "." || name == ".." || '/' in name || '\\' in name) {
+                metrics.skippedInvalidPath++
+                continue
+            }
+            val nameChain = if (relPrefix.isEmpty()) name else "$relPrefix/$name"
+            val relPath = deriveSnapshotRelPath(child.uri, rootUri, nameChain)
+            if (relPath == null) {
+                metrics.skippedInvalidPath++
+                continue
+            }
+            if (child.isDirectory) {
+                if (name in SNAPSHOT_SKIPPED_DIR_NAMES) {
+                    metrics.skippedDirs++
+                    continue
+                }
+                if (depth + 1 > MAX_SNAPSHOT_DEPTH) {
+                    metrics.skippedDirs++
+                    continue
+                }
+                // Guards symlink loops that resolve back to an already-walked dir.
+                if (!metrics.visitedDirUris.add(child.uri.toString())) continue
+                walkProjectDir(child.uri, rootUri, relPath, depth + 1, files, metrics)
+            } else {
+                var declaredSize = child.size
+                if (declaredSize == null) {
+                    declaredSize = try {
+                        fileSystem.fileSize(child.uri)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (declaredSize != null && declaredSize > MAX_SNAPSHOT_FILE_BYTES) {
+                    metrics.skippedOversized++
+                    metrics.skippedPaths.add(relPath)
+                    continue
+                }
+                val content = try {
+                    fileSystem.readTextFile(child.uri)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (content == null) {
+                    // Unreadable or binary content.
+                    metrics.skippedUnreadable++
+                    metrics.skippedPaths.add(relPath)
+                    continue
+                }
+                val contentBytes = content.encodeToByteArray().size.toLong()
+                if (contentBytes > MAX_SNAPSHOT_FILE_BYTES) {
+                    metrics.skippedOversized++
+                    metrics.skippedPaths.add(relPath)
+                    continue
+                }
+                if (metrics.totalBytes + contentBytes > MAX_SNAPSHOT_TOTAL_BYTES) {
+                    metrics.skippedOverTotalCap++
+                    metrics.skippedPaths.add(relPath)
+                    continue
+                }
+                files[relPath] = content
+                metrics.totalBytes += contentBytes
+            }
+        }
+        return true
+    }
+
+    /**
+     * Derives the project-relative path for a child encountered during the
+     * walk. Prefers stripping the root uri's path prefix from the child uri's
+     * path, but only trusts that derivation when it exactly matches the name
+     * chain accumulated from the traversal (SAF/document uris may embed extra
+     * segments); otherwise falls back to the name chain. Never throws — uri
+     * path accessors that fail (e.g. opaque/fake uris) yield the name chain.
+     */
+    private fun deriveSnapshotRelPath(childUri: Uri, rootUri: Uri, nameChain: String): String? {
+        if (nameChain.isBlank()) return null
+        val childPath = try {
+            childUri.path
+        } catch (_: Exception) {
+            null
+        } ?: return nameChain
+        val rootPath = try {
+            rootUri.path
+        } catch (_: Exception) {
+            null
+        }
+        if (!rootPath.isNullOrBlank()) {
+            val rootTrimmed = rootPath.replace('\\', '/').trimEnd('/')
+            val childNormalized = childPath.replace('\\', '/')
+            if (rootTrimmed.isNotEmpty() && childNormalized.startsWith("$rootTrimmed/")) {
+                val candidate = childNormalized.substring(rootTrimmed.length + 1).trimStart('/')
+                if (candidate == nameChain) return candidate
+            }
+        }
+        return nameChain
+    }
+
+    /**
+     * Resolves [path] for a restore-write. Falls back to creating parent
+     * directories and the file itself when [ProjectFileSystem.resolveRelativeUri]
+     * returns null for a not-yet-existing path (the real file-backed FS
+     * resolves missing paths directly; existence-based resolvers such as the
+     * test fake do not).
+     */
+    private suspend fun resolveUriForRestore(rootUri: Uri, path: String): Uri? {
+        fileSystem.resolveRelativeUri(rootUri, path)?.let { return it }
+        val parentUri = resolveOrCreateParent(fileSystem, rootUri, path) ?: return null
+        val fileName = path.substringAfterLast('/')
+        if (fileName.isBlank()) return null
+        return fileSystem.createFile(parentUri, fileName, mimeTypeForFileName(fileName))
+    }
+
+    /**
+     * Undoes the last turn for [sessionId] by restoring the workspace to the
+     * snapshot captured at that turn's start (see [TurnSnapshotStore]):
+     * modified/missing files are rewritten with their snapshot content, files
+     * created during the turn are deleted.
+     *
+     * Semantics/limitations:
+     * - In-memory only: fails after process death (no snapshot retained).
+     * - Restoring overwrites any edits made after the turn, including manual
+     *   user edits — that is the documented snapshot semantics (cf. Claude
+     *   Code checkpoints). Callers should invoke this only when no task for
+     *   the session is running.
+     * - The current tree is walked with the same caps as capture, so files
+     *   over the size/total caps are invisible to the diff and are left
+     *   untouched by undo (they were likewise absent from the snapshot).
+     * - Best-effort: every planned path is attempted; if any fail, the
+     *   snapshot is kept and a failure naming the failed paths is returned.
+     *
+     * On full success the snapshot is cleared and the restored/removed paths
+     * are returned.
+     */
+    suspend fun undoLastTurn(sessionId: String): Result<List<String>> {
+        val snapshot = turnSnapshotStore.snapshotFor(sessionId)
+            ?: return Result.failure(IllegalStateException("No turn snapshot available to undo"))
+        val rootUri = boundProjectUri
+            ?: return Result.failure(
+                IllegalStateException("No project is bound; cannot undo last turn for session $sessionId")
+            )
+        return try {
+            val walk = walkProjectFiles(rootUri)
+            if (!walk.rootListed) {
+                return Result.failure(
+                    IllegalStateException("Could not read current project files; undo aborted for session $sessionId")
+                )
+            }
+            val plan = turnSnapshotStore.planRestore(
+                snapshot,
+                walk.files,
+                protectedPaths = turnSnapshotStore.skippedPathsFor(sessionId)
+            )
+            val restored = mutableListOf<String>()
+            val failures = mutableListOf<String>()
+            for ((path, content) in plan) {
+                if (path.split('/').any { it == ".." }) {
+                    failures.add(path)
+                    continue
+                }
+                try {
+                    if (content == null) {
+                        val uri = fileSystem.resolveRelativeUri(rootUri, path)
+                        if (uri == null) {
+                            failures.add(path)
+                        } else if (fileSystem.deleteFile(uri)) {
+                            restored.add(path)
+                        } else {
+                            failures.add(path)
+                        }
+                    } else {
+                        val uri = resolveUriForRestore(rootUri, path)
+                        if (uri == null) {
+                            failures.add(path)
+                        } else {
+                            fileSystem.writeTextFile(uri, content)
+                            restored.add(path)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("AgentWorkManager", "Undo last turn: failed to restore $path for session $sessionId", e)
+                    failures.add(path)
+                }
+            }
+            val m = walk.metrics
+            Log.i(
+                "AgentWorkManager",
+                "Undo last turn for session $sessionId: restored=${restored.size}, " +
+                    "failed=$failures; currentWalk skippedDirs=${m.skippedDirs}, " +
+                    "skippedOversized=${m.skippedOversized}, skippedUnreadable=${m.skippedUnreadable}, " +
+                    "skippedOverTotalCap=${m.skippedOverTotalCap}, skippedInvalidPath=${m.skippedInvalidPath}, " +
+                    "dirListFailures=${m.dirListFailures}"
+            )
+            if (failures.isNotEmpty()) {
+                Result.failure(
+                    IllegalStateException("Undo partially failed for: ${failures.joinToString(", ")}")
+                )
+            } else {
+                turnSnapshotStore.clear(sessionId)
+                Result.success(restored)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -649,6 +1006,19 @@ class AgentWorkManager @Inject constructor(
     }
 
     companion object {
+        /** Per-file cap for turn snapshots: larger files are skipped. */
+        private const val MAX_SNAPSHOT_FILE_BYTES: Long = 2L * 1024 * 1024
+
+        /** Total cap for a turn snapshot: files past this budget are skipped. */
+        private const val MAX_SNAPSHOT_TOTAL_BYTES: Long = 50L * 1024 * 1024
+
+        /** Depth cap for the snapshot walk (symlink-loop / runaway guard). */
+        private const val MAX_SNAPSHOT_DEPTH: Int = 64
+
+        private val SNAPSHOT_SKIPPED_DIR_NAMES: Set<String> = setOf(
+            ".git", ".gradle", "build", "node_modules", ".cxx", ".kotlin"
+        )
+
         fun formatPromptWithAttachments(prompt: String, attachments: List<ChatAttachment>): String {
             val textAttachments = attachments.filter { it.type == AttachmentType.TEXT_FILE && it.textContent != null }
             val hasImages = attachments.any { it.type == AttachmentType.IMAGE }

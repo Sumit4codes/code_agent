@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -120,6 +121,7 @@ class AgentWorkManagerTest {
     private lateinit var pendingChangeDao: FakePendingChangeDao
     private lateinit var sessionDao: TestSessionDao
     private lateinit var projectDao: TestProjectDao
+    private lateinit var turnSnapshotStore: TurnSnapshotStore
     private lateinit var workManager: AgentWorkManager
 
     private val rootUri = FakeUri("content://test/root")
@@ -157,6 +159,7 @@ class AgentWorkManagerTest {
             sessionDao = sessionDao,
             projectDao = projectDao,
             fileSystem = fs,
+            turnSnapshotStore = TurnSnapshotStore().also { turnSnapshotStore = it },
             ioDispatcher = testDispatcher
         )
     }
@@ -433,6 +436,118 @@ class AgentWorkManagerTest {
         assertTrue(receivedEvents.any { it is com.koda.dev.core.agent.AgentEvent.MessageAdded })
 
         job.cancel()
+    }
+
+    @Test
+    fun `undoLastTurn restores modified recreates deleted and removes created files`() = runTest(testDispatcher) {
+        fs.putFile("Main.kt", "original")
+        fs.putFile("src/Util.kt", "util v1")
+        fs.putFile("build/ignored.txt", "build v1")
+        aiProvider.enqueueResponse(
+            listOf(
+                ChatStreamEvent.TextDelta("Done!"),
+                ChatStreamEvent.Done
+            )
+        )
+
+        workManager.startTask(
+            sessionId = "s-undo",
+            projectId = "p1",
+            projectName = "UndoProj",
+            projectUri = rootUri,
+            prompt = "Make some changes",
+            model = "gpt-4o"
+        )
+        advanceUntilIdle()
+
+        // The task's start-of-turn capture holds the pre-turn workspace,
+        // without descending into skipped directories.
+        val snapshot = turnSnapshotStore.snapshotFor("s-undo")
+        assertNotNull(snapshot)
+        assertEquals("original", snapshot?.get("Main.kt"))
+        assertEquals("util v1", snapshot?.get("src/Util.kt"))
+        assertFalse(snapshot?.containsKey("build/ignored.txt") ?: true)
+
+        // Simulate the turn (and later edits): modify one file, delete one,
+        // create a new one, and touch a skipped-directory file.
+        fs.writeTextFile(FakeUri("content://test/root/Main.kt"), "agent changed")
+        assertTrue(fs.deleteFile(FakeUri("content://test/root/src/Util.kt")))
+        fs.putFile("New.kt", "created during turn")
+        fs.writeTextFile(FakeUri("content://test/root/build/ignored.txt"), "build v2")
+
+        val result = workManager.undoLastTurn("s-undo")
+
+        assertTrue("expected success but was ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals(
+            setOf("Main.kt", "src/Util.kt", "New.kt"),
+            result.getOrNull()?.toSet()
+        )
+        assertEquals("original", fs.readTextFile(FakeUri("content://test/root/Main.kt")))
+        assertEquals("util v1", fs.readTextFile(FakeUri("content://test/root/src/Util.kt")))
+        assertNull(fs.readTextFile(FakeUri("content://test/root/New.kt")))
+        // Skipped directories are outside snapshot scope: left untouched.
+        assertEquals("build v2", fs.readTextFile(FakeUri("content://test/root/build/ignored.txt")))
+
+        // Snapshot is cleared on success, so a second undo fails.
+        assertNull(turnSnapshotStore.snapshotFor("s-undo"))
+        assertTrue(workManager.undoLastTurn("s-undo").isFailure)
+    }
+
+    @Test
+    fun `undoLastTurn does not delete files skipped during capture`() = runTest(testDispatcher) {
+        fs.putFile("Main.kt", "original")
+        aiProvider.enqueueResponse(
+            listOf(
+                ChatStreamEvent.TextDelta("Done!"),
+                ChatStreamEvent.Done
+            )
+        )
+        workManager.startTask(
+            sessionId = "s-skip",
+            projectId = "p1",
+            projectName = "UndoProj",
+            projectUri = rootUri,
+            prompt = "Make some changes",
+            model = "gpt-4o"
+        )
+        advanceUntilIdle()
+
+        // Simulate a capture that skipped big.txt (size cap): it existed before
+        // the turn but is absent from the snapshot.
+        turnSnapshotStore.capture(
+            "s-skip",
+            mapOf("Main.kt" to "original"),
+            skippedPaths = setOf("big.txt")
+        )
+        fs.writeTextFile(FakeUri("content://test/root/Main.kt"), "agent changed")
+        fs.putFile("big.txt", "pre-existing file that was skipped at capture")
+
+        val result = workManager.undoLastTurn("s-skip")
+
+        assertTrue("expected success but was ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals("original", fs.readTextFile(FakeUri("content://test/root/Main.kt")))
+        assertEquals(
+            "pre-existing file that was skipped at capture",
+            fs.readTextFile(FakeUri("content://test/root/big.txt"))
+        )
+    }
+
+    @Test
+    fun `undoLastTurn fails when no snapshot exists`() = runTest(testDispatcher) {
+        val result = workManager.undoLastTurn("no-such-session")
+
+        assertTrue(result.isFailure)
+        assertEquals("No turn snapshot available to undo", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `undoLastTurn fails when no project is bound`() = runTest(testDispatcher) {
+        // No startTask call => AgentWorkManager has no bound project uri.
+        turnSnapshotStore.capture("s-unbound", mapOf("a.txt" to "1"))
+
+        val result = workManager.undoLastTurn("s-unbound")
+
+        assertTrue(result.isFailure)
     }
 
     @Test
