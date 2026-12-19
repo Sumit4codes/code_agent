@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.koda.dev.core.files.DiffEngine
+import com.koda.dev.core.model.ChangeStatus
 import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.model.DiffHunk
 import com.koda.dev.core.model.DiffLineType
@@ -78,6 +79,8 @@ fun InChatDiffBottomSheet(
     onReject: (PendingChange) -> Unit,
     onApproveAll: () -> Unit,
     onRejectAll: () -> Unit,
+    onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
+    onRejectAllWithReason: ((String?) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     if (pendingChanges.isEmpty()) {
@@ -93,6 +96,9 @@ fun InChatDiffBottomSheet(
 
     val currentChange = pendingChanges.find { it.id == selectedChangeId } ?: pendingChanges.first()
     val currentIndex = pendingChanges.indexOf(currentChange)
+
+    var changeToRejectId by remember { mutableStateOf<String?>(null) }
+    var showRejectAllDialog by remember { mutableStateOf(false) }
 
     val hunks = remember(currentChange) {
         if (currentChange.changeType == ChangeType.EDIT) {
@@ -201,10 +207,7 @@ fun InChatDiffBottomSheet(
                 ) {
                     if (pendingChanges.size > 1) {
                         OutlinedButton(
-                            onClick = {
-                                onRejectAll()
-                                onDismiss()
-                            },
+                            onClick = { showRejectAllDialog = true },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF85149)),
                             border = BorderStroke(1.dp, Color(0xFFF85149).copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(6.dp),
@@ -631,12 +634,7 @@ fun InChatDiffBottomSheet(
                         Surface(
                             modifier = Modifier
                                 .height(38.dp)
-                                .expressiveClickable {
-                                    onReject(currentChange)
-                                    if (pendingChanges.size <= 1) {
-                                        onDismiss()
-                                    }
-                                },
+                                .expressiveClickable { changeToRejectId = currentChange.id },
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
@@ -678,5 +676,46 @@ fun InChatDiffBottomSheet(
                 }
             }
         }
+    }
+
+    val targetChangeId = changeToRejectId
+    if (targetChangeId != null) {
+        RejectReasonDialog(
+            title = "Reject change?",
+            onDismiss = { changeToRejectId = null },
+            onConfirm = { reason ->
+                changeToRejectId = null
+                // Re-read the latest list: the change may have been resolved while the dialog was open.
+                val targetChange = pendingChanges.find { it.id == targetChangeId }
+                if (targetChange != null && targetChange.status == ChangeStatus.PENDING) {
+                    if (onRejectWithReason != null) {
+                        onRejectWithReason(targetChange, reason)
+                    } else {
+                        // Legacy callback has no reason channel, so the reason is dropped here.
+                        onReject(targetChange)
+                    }
+                }
+                if (pendingChanges.size <= 1) {
+                    onDismiss()
+                }
+            }
+        )
+    }
+
+    if (showRejectAllDialog) {
+        RejectReasonDialog(
+            title = "Reject all changes?",
+            onDismiss = { showRejectAllDialog = false },
+            onConfirm = { reason ->
+                showRejectAllDialog = false
+                if (onRejectAllWithReason != null) {
+                    onRejectAllWithReason(reason)
+                } else {
+                    // Legacy callback has no reason channel, so the reason is dropped here.
+                    onRejectAll()
+                }
+                onDismiss()
+            }
+        )
     }
 }

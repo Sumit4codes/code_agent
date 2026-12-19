@@ -83,6 +83,7 @@ fun ToolCallCard(
     pendingChanges: List<PendingChange> = emptyList(),
     onApproveChange: ((PendingChange) -> Unit)? = null,
     onRejectChange: ((PendingChange) -> Unit)? = null,
+    onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
     onOpenFullReview: ((PendingChange?) -> Unit)? = null
 ) {
     val normName = remember(toolCall.name) { ToolNames.normalize(toolCall.name) }
@@ -182,6 +183,7 @@ fun ToolCallCard(
             statusOverride = statusOverride,
             onApprove = onApproveChange,
             onReject = onRejectChange,
+            onRejectWithReason = onRejectWithReason,
             onOpenFullReview = onOpenFullReview,
             initiallyExpanded = statusOverride == ChangeStatus.PENDING,
             modifier = modifier

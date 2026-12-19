@@ -73,6 +73,7 @@ fun MessageItem(
     pendingChanges: List<PendingChange> = emptyList(),
     onApproveChange: ((PendingChange) -> Unit)? = null,
     onRejectChange: ((PendingChange) -> Unit)? = null,
+    onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
     onOpenFullReview: ((PendingChange?) -> Unit)? = null
 ) {
     when (message.role) {
@@ -84,6 +85,7 @@ fun MessageItem(
             pendingChanges = pendingChanges,
             onApproveChange = onApproveChange,
             onRejectChange = onRejectChange,
+            onRejectWithReason = onRejectWithReason,
             onOpenFullReview = onOpenFullReview
         )
         MessageRole.TOOL -> {
@@ -309,8 +311,12 @@ fun AssistantMessageBubble(
     pendingChanges: List<PendingChange> = emptyList(),
     onApproveChange: ((PendingChange) -> Unit)? = null,
     onRejectChange: ((PendingChange) -> Unit)? = null,
+    onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
     onOpenFullReview: ((PendingChange?) -> Unit)? = null
 ) {
+    // NOTE: onApproveChange/onRejectChange/onRejectWithReason cannot be forwarded further:
+    // AgentTimelineView (the only tool-call renderer used here) exposes no such callbacks
+    // and renders text steps only, so the inline diff card is not reachable from this bubble.
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
 

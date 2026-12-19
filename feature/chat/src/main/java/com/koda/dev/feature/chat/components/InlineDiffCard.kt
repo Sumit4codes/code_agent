@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -38,8 +39,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +68,61 @@ import com.koda.dev.core.ui.theme.JetBrainsMono
 import com.koda.dev.core.ui.theme.LocalKodaSemanticColors
 
 /**
+ * Shared optional-reason dialog shown before rejecting a pending change (or all changes).
+ * Confirms with the trimmed reason, or null when the text is blank.
+ * The text state resets on both confirm and dismiss, and is disposed with the dialog.
+ */
+internal @Composable
+fun RejectReasonDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String?) -> Unit
+) {
+    var reasonText by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = {
+            reasonText = ""
+            onDismiss()
+        },
+        title = { Text(text = title) },
+        text = {
+            OutlinedTextField(
+                value = reasonText,
+                onValueChange = { reasonText = it },
+                label = { Text(text = "Reason (optional)") },
+                supportingText = {
+                    Text(text = "Tell the agent why — it receives this as feedback on its next turn.")
+                },
+                minLines = 1,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    reasonText = ""
+                    onDismiss()
+                }
+            ) {
+                Text(text = "Cancel")
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmedReason = reasonText.trim().takeIf { it.isNotBlank() }
+                    reasonText = ""
+                    onConfirm(trimmedReason)
+                }
+            ) {
+                Text(text = "Reject")
+            }
+        }
+    )
+}
+
+/**
  * Rich inline diff card displayed directly inside the chat timeline when the agent
  * creates, writes, or edits a file.
  */
@@ -78,6 +136,7 @@ fun InlineDiffCard(
     statusOverride: ChangeStatus? = null,
     onApprove: ((PendingChange) -> Unit)? = null,
     onReject: ((PendingChange) -> Unit)? = null,
+    onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
     onOpenFullReview: ((PendingChange?) -> Unit)? = null,
     initiallyExpanded: Boolean = true,
     modifier: Modifier = Modifier
@@ -86,6 +145,8 @@ fun InlineDiffCard(
     var isExpanded by remember(status) {
         mutableStateOf(if (status == ChangeStatus.PENDING) initiallyExpanded else false)
     }
+    // Keyed by change id so dialog state resets when a different change is shown.
+    var showRejectDialog by remember(pendingChange?.id) { mutableStateOf(false) }
 
     val hunks = remember(originalContent, proposedContent, filePath) {
         if (changeType == ChangeType.EDIT && originalContent != null && proposedContent != null) {
@@ -317,7 +378,7 @@ fun InlineDiffCard(
                     }
 
                     // Bottom Action Bar (if still pending and handlers provided)
-                    if (status == ChangeStatus.PENDING && pendingChange != null && (onApprove != null || onReject != null)) {
+                    if (status == ChangeStatus.PENDING && pendingChange != null && (onApprove != null || onReject != null || onRejectWithReason != null)) {
                         Spacer(modifier = Modifier.height(8.dp))
                         HorizontalDivider(color = Color(0xFF21262D))
                         Spacer(modifier = Modifier.height(6.dp))
@@ -329,11 +390,11 @@ fun InlineDiffCard(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (onReject != null) {
+                            if (onReject != null || onRejectWithReason != null) {
                                 Surface(
                                     modifier = Modifier
                                         .height(30.dp)
-                                        .expressiveClickable { onReject(pendingChange) },
+                                        .expressiveClickable { showRejectDialog = true },
                                     shape = RoundedCornerShape(8.dp),
                                     color = MaterialTheme.colorScheme.errorContainer,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
@@ -388,6 +449,27 @@ fun InlineDiffCard(
                 }
             }
         }
+    }
+
+    val changeForRejectDialog = pendingChange
+    if (showRejectDialog && changeForRejectDialog != null) {
+        RejectReasonDialog(
+            title = "Reject change?",
+            onDismiss = { showRejectDialog = false },
+            onConfirm = { reason ->
+                showRejectDialog = false
+                // The change may have been resolved elsewhere while the dialog was open;
+                // only reject if it is still pending, otherwise the ViewModel would no-op anyway.
+                if (status == ChangeStatus.PENDING) {
+                    if (onRejectWithReason != null) {
+                        onRejectWithReason(changeForRejectDialog, reason)
+                    } else {
+                        // Legacy callback has no reason channel, so the reason is dropped here.
+                        onReject?.invoke(changeForRejectDialog)
+                    }
+                }
+            }
+        )
     }
 }
 

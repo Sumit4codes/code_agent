@@ -13,6 +13,8 @@ import com.koda.dev.core.agent.ContextUsageState
 import com.koda.dev.core.agent.HistoryCompactor
 import com.koda.dev.core.agent.AskUserAnswer
 import com.koda.dev.core.agent.PendingChangeActionResult
+import com.koda.dev.core.agent.PendingChangeConflict
+import com.koda.dev.core.agent.PendingChangeConflictException
 import com.koda.dev.core.agent.PendingChangeManager
 import com.koda.dev.core.agent.PendingQuestionStore
 import com.koda.dev.core.agent.ToolExecutor
@@ -82,6 +84,7 @@ data class ChatState(
     val streamingThinking: String = "",
     val activeTool: ActiveToolExecution? = null,
     val pendingChanges: List<PendingChange> = emptyList(),
+    val pendingConflict: PendingChangeConflict? = null,
     val error: String? = null,
     val model: String = "",
     val projectUri: Uri? = null,
@@ -1178,17 +1181,29 @@ class ChatViewModel @Inject constructor(
         return if (toAdd.isEmpty()) current else current + toAdd
     }
 
+    private fun conflictOrNull(change: PendingChange, throwable: Throwable?): PendingChangeConflict? {
+        val ex = throwable as? PendingChangeConflictException ?: return null
+        return PendingChangeConflict(change, ex.conflictingHunks, ex.operation, ex.message ?: "Conflict")
+    }
+
     fun approveChange(change: PendingChange) {
         viewModelScope.launch {
             val result = pendingChangeManager.approve(change)
             if (result.isFailure) {
+                val conflict = conflictOrNull(change, result.exceptionOrNull())
                 _state.update {
-                    it.copy(error = "Failed to apply change: ${result.exceptionOrNull()?.message}")
+                    it.copy(
+                        error = "Failed to apply change: ${result.exceptionOrNull()?.message}",
+                        pendingConflict = conflict ?: it.pendingConflict
+                    )
                 }
             } else {
                 resolvedPendingChangeIds.add(change.id)
                 _state.update { state ->
-                    state.copy(pendingChanges = state.pendingChanges.filter { it.id != change.id })
+                    state.copy(
+                        pendingChanges = state.pendingChanges.filter { it.id != change.id },
+                        pendingConflict = if (state.pendingConflict?.change?.id == change.id) null else state.pendingConflict
+                    )
                 }
             }
         }
@@ -1198,13 +1213,20 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             val result = pendingChangeManager.reject(change)
             if (result.isFailure) {
+                val conflict = conflictOrNull(change, result.exceptionOrNull())
                 _state.update {
-                    it.copy(error = "Failed to revert change: ${result.exceptionOrNull()?.message}")
+                    it.copy(
+                        error = "Failed to revert change: ${result.exceptionOrNull()?.message}",
+                        pendingConflict = conflict ?: it.pendingConflict
+                    )
                 }
             } else {
                 resolvedPendingChangeIds.add(change.id)
                 _state.update { state ->
-                    state.copy(pendingChanges = state.pendingChanges.filter { it.id != change.id })
+                    state.copy(
+                        pendingChanges = state.pendingChanges.filter { it.id != change.id },
+                        pendingConflict = if (state.pendingConflict?.change?.id == change.id) null else state.pendingConflict
+                    )
                 }
                 val cleanReason = reason?.trim()?.takeIf { it.isNotEmpty() }
                 if (cleanReason != null) {
@@ -1236,6 +1258,110 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun approveCoalescedHunks(changes: List<PendingChange>, keepHunkIndices: Set<Int>) {
+        if (changes.isEmpty()) return
+        viewModelScope.launch {
+            val result = pendingChangeManager.approveHunks(changes, keepHunkIndices)
+            if (result.isFailure) {
+                val conflict = conflictOrNull(changes.first(), result.exceptionOrNull())
+                _state.update {
+                    it.copy(
+                        error = "Failed to apply change: ${result.exceptionOrNull()?.message}",
+                        pendingConflict = conflict ?: it.pendingConflict
+                    )
+                }
+            } else {
+                val ids = changes.map { it.id }.toSet()
+                resolvedPendingChangeIds.addAll(ids)
+                _state.update { state ->
+                    state.copy(
+                        pendingChanges = state.pendingChanges.filterNot { it.id in ids },
+                        pendingConflict = if (state.pendingConflict?.change?.id?.let { it in ids } == true) null else state.pendingConflict
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissPendingConflict() {
+        _state.update { it.copy(pendingConflict = null) }
+    }
+
+    fun forceApprovePendingConflict() {
+        val conflict = _state.value.pendingConflict ?: return
+        val change = conflict.change
+        viewModelScope.launch {
+            val result = pendingChangeManager.forceApprove(change)
+            if (result.isFailure) {
+                _state.update {
+                    it.copy(error = "Failed to apply change: ${result.exceptionOrNull()?.message}")
+                }
+            } else {
+                resolvedPendingChangeIds.add(change.id)
+                _state.update { state ->
+                    state.copy(
+                        pendingChanges = state.pendingChanges.filter { it.id != change.id },
+                        pendingConflict = if (state.pendingConflict?.change?.id == change.id) null else state.pendingConflict
+                    )
+                }
+            }
+        }
+    }
+
+    fun forceRejectPendingConflict() {
+        val conflict = _state.value.pendingConflict ?: return
+        val change = conflict.change
+        viewModelScope.launch {
+            val result = pendingChangeManager.forceReject(change)
+            if (result.isFailure) {
+                _state.update {
+                    it.copy(error = "Failed to revert change: ${result.exceptionOrNull()?.message}")
+                }
+            } else {
+                resolvedPendingChangeIds.add(change.id)
+                _state.update { state ->
+                    state.copy(
+                        pendingChanges = state.pendingChanges.filter { it.id != change.id },
+                        pendingConflict = if (state.pendingConflict?.change?.id == change.id) null else state.pendingConflict
+                    )
+                }
+            }
+        }
+    }
+
+    fun undoLastTurn() {
+        val sessionId = _state.value.sessionId ?: return
+        viewModelScope.launch {
+            val result = agentWorkManager.undoLastTurn(sessionId)
+            if (result.isFailure) {
+                _state.update {
+                    it.copy(error = "Failed to undo last turn: ${result.exceptionOrNull()?.message}")
+                }
+            } else {
+                val restoredPaths = result.getOrNull().orEmpty().toSet()
+                if (restoredPaths.isNotEmpty()) {
+                    // resolvedPendingChangeIds is the mechanism mergePendingChanges
+                    // uses to keep resolved changes from resurfacing; adding the
+                    // undone changes there is the chatHistory-adjacent pruning.
+                    val restoredIds = _state.value.pendingChanges
+                        .filter { it.filePath in restoredPaths }
+                        .map { it.id }
+                    resolvedPendingChangeIds.addAll(restoredIds)
+                    _state.update { state ->
+                        state.copy(
+                            pendingChanges = state.pendingChanges.filterNot { it.filePath in restoredPaths },
+                            pendingConflict = if (state.pendingConflict?.change?.filePath?.let { it in restoredPaths } == true) {
+                                null
+                            } else {
+                                state.pendingConflict
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun applyBulkChangeResults(
         results: List<PendingChangeActionResult>,
         action: String,
@@ -1248,6 +1374,7 @@ class ChatViewModel @Inject constructor(
         _state.update { state ->
             state.copy(
                 pendingChanges = state.pendingChanges.filterNot { it.id in succeededIds },
+                pendingConflict = if (state.pendingConflict?.change?.id?.let { it in succeededIds } == true) null else state.pendingConflict,
                 error = if (failures.isNotEmpty()) {
                     val first = failures.first()
                     val reason = first.result.exceptionOrNull()?.message ?: "Unknown error"

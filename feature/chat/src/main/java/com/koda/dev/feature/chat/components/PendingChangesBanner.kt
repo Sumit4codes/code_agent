@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.koda.dev.core.files.DiffEngine
+import com.koda.dev.core.model.ChangeStatus
 import com.koda.dev.core.model.ChangeType
 import com.koda.dev.core.model.DiffLineType
 import com.koda.dev.core.model.PendingChange
@@ -63,11 +64,15 @@ fun PendingChangesBanner(
     onRejectAll: () -> Unit,
     onApprove: (PendingChange) -> Unit,
     onReject: (PendingChange) -> Unit,
+    onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
+    onRejectAllWithReason: ((String?) -> Unit)? = null,
     onReviewDiffs: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val semanticColors = LocalKodaSemanticColors.current
     var expanded by remember { mutableStateOf(false) }
+    var changeToReject by remember { mutableStateOf<PendingChange?>(null) }
+    var showRejectAllDialog by remember { mutableStateOf(false) }
 
     val bannerShape = RoundedCornerShape(16.dp)
     Surface(
@@ -152,7 +157,7 @@ fun PendingChangesBanner(
                     Surface(
                         modifier = Modifier
                             .size(26.dp)
-                            .expressiveClickable(onClick = onRejectAll),
+                            .expressiveClickable(onClick = { showRejectAllDialog = true }),
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
@@ -183,11 +188,53 @@ fun PendingChangesBanner(
                 ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     for (change in changes) {
-                        PendingChangeItem(change, onApprove, onReject)
+                        PendingChangeItem(
+                            change = change,
+                            onApprove = onApprove,
+                            // Item taps only select the change; the banner shows the reason dialog.
+                            onReject = { changeToReject = it }
+                        )
                     }
                 }
             }
         }
+    }
+
+    val targetChange = changeToReject
+    if (targetChange != null) {
+        RejectReasonDialog(
+            title = "Reject change?",
+            onDismiss = { changeToReject = null },
+            onConfirm = { reason ->
+                changeToReject = null
+                // Re-read the latest list: the change may have been resolved while the dialog was open.
+                val currentChange = changes.find { it.id == targetChange.id }
+                if (currentChange != null && currentChange.status == ChangeStatus.PENDING) {
+                    if (onRejectWithReason != null) {
+                        onRejectWithReason(currentChange, reason)
+                    } else {
+                        // Legacy callback has no reason channel, so the reason is dropped here.
+                        onReject(currentChange)
+                    }
+                }
+            }
+        )
+    }
+
+    if (showRejectAllDialog) {
+        RejectReasonDialog(
+            title = "Reject all changes?",
+            onDismiss = { showRejectAllDialog = false },
+            onConfirm = { reason ->
+                showRejectAllDialog = false
+                if (onRejectAllWithReason != null) {
+                    onRejectAllWithReason(reason)
+                } else {
+                    // Legacy callback has no reason channel, so the reason is dropped here.
+                    onRejectAll()
+                }
+            }
+        )
     }
 }
 

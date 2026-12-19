@@ -13,6 +13,7 @@ import com.koda.dev.core.ai.ToolCall
 import com.koda.dev.core.data.ApiKeyStorage
 import com.koda.dev.core.data.MessageDao
 import com.koda.dev.core.data.MessageEntity
+import com.koda.dev.core.data.PendingChangeEntity
 import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.data.ProjectEntity
 import com.koda.dev.core.data.ProviderConfigDao
@@ -46,6 +47,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -192,6 +194,8 @@ class ChatViewModelTest {
     private lateinit var viewModel: ChatViewModel
     private lateinit var aiProvider: FakeAiProvider
     private lateinit var fileSystem: FakeProjectFileSystem
+    private lateinit var pendingChangeDao: FakePendingChangeDao
+    private lateinit var sessionDao: ChatTestSessionDao
     private lateinit var workManager: AgentWorkManager
     private lateinit var attachmentOutcomes: MutableMap<Uri, AttachmentReadOutcome>
 
@@ -202,10 +206,10 @@ class ChatViewModelTest {
         val aiProvider = FakeAiProvider().also { this.aiProvider = it }
         val fileSystem = FakeProjectFileSystem().also { this.fileSystem = it }
         val toolExecutor = ToolExecutor()
-        val pendingChangeDao = FakePendingChangeDao()
+        val pendingChangeDao = FakePendingChangeDao().also { this.pendingChangeDao = it }
         val pendingChangeManager = PendingChangeManager(pendingChangeDao)
         val messageDao = ChatTestMessageDao()
-        val sessionDao = ChatTestSessionDao()
+        val sessionDao = ChatTestSessionDao().also { this.sessionDao = it }
         val projectDao = ChatTestProjectDao()
         val orchestrator = AgentOrchestrator(aiProvider, toolExecutor, ToolRegistry)
         val workManager = AgentWorkManager(
@@ -721,6 +725,392 @@ class ChatViewModelTest {
                 messageDao.snapshot().none {
                     it.content.contains("should not reach the model")
                 }
+            )
+        }
+
+    // ---- helpers for bulk / conflict / coalesced seeding ----
+
+    private suspend fun seedPending(change: PendingChange) {
+        pendingChangeDao.upsert(
+            PendingChangeEntity(
+                id = change.id,
+                sessionId = change.sessionId,
+                filePath = change.filePath,
+                changeType = change.changeType.name,
+                originalContent = change.originalContent,
+                proposedContent = change.proposedContent,
+                createdAt = change.createdAt,
+                status = change.status.name
+            )
+        )
+    }
+
+    private suspend fun daoStatus(sessionId: String, changeId: String): String? =
+        pendingChangeDao.getAllBySession(sessionId).first().firstOrNull { it.id == changeId }?.status
+
+    private suspend fun readProjectFile(path: String): String? {
+        val uri = fileSystem.resolveRelativeUri(FakeUri("content://test/root"), path) ?: return null
+        return fileSystem.readTextFile(uri)
+    }
+
+    private fun awaitPersistedNotes(reason: String, sessionId: String): List<MessageEntity> {
+        // Notes persist via a real Dispatchers.IO launch; poll like the
+        // single-reject test does.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline &&
+            messageDao.snapshot().none {
+                it.sessionId == sessionId && it.role == "USER" && it.content.contains(reason)
+            }
+        ) {
+            Thread.sleep(5)
+        }
+        return messageDao.snapshot().filter {
+            it.sessionId == sessionId && it.role == "USER" && it.content.contains(reason)
+        }
+    }
+
+    private fun editChange(
+        id: String,
+        sessionId: String,
+        path: String,
+        original: String,
+        proposed: String,
+        createdAt: Long = 1L
+    ) = PendingChange(
+        id = id,
+        sessionId = sessionId,
+        filePath = path,
+        changeType = ChangeType.EDIT,
+        originalContent = original,
+        proposedContent = proposed,
+        createdAt = createdAt
+    )
+
+    @Test
+    fun `rejectAllChanges with reason emits exactly one bulk note and rolls back every file`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId!!
+            val reason = "bulk reason full success"
+
+            val changeA = editChange("b1", sessionId, "A.kt", "fun oldA() {}", "fun newA() {}")
+            val changeB = editChange("b2", sessionId, "B.kt", "fun oldB() {}", "fun newB() {}", 2L)
+            // ToolExecutor already applied the proposals on disk.
+            fileSystem.putFile("A.kt", "fun newA() {}")
+            fileSystem.putFile("B.kt", "fun newB() {}")
+            seedPending(changeA)
+            seedPending(changeB)
+
+            viewModel.rejectAllChanges(reason)
+            advanceUntilIdle()
+
+            assertEquals("REJECTED", daoStatus(sessionId, "b1"))
+            assertEquals("REJECTED", daoStatus(sessionId, "b2"))
+            assertEquals("fun oldA() {}", readProjectFile("A.kt"))
+            assertEquals("fun oldB() {}", readProjectFile("B.kt"))
+
+            val stateNotes = viewModel.state.value.messages.filter {
+                it.role == MessageRole.USER && it.content.contains(reason)
+            }
+            assertEquals(1, stateNotes.size)
+            assertTrue(stateNotes.single().content.contains("A.kt"))
+            assertTrue(stateNotes.single().content.contains("B.kt"))
+
+            awaitPersistedNotes(reason, sessionId)
+            Thread.sleep(300)
+            val persisted = messageDao.snapshot().filter {
+                it.sessionId == sessionId && it.role == "USER" && it.content.contains(reason)
+            }
+            assertEquals(1, persisted.size)
+            assertTrue(persisted.single().content.contains("A.kt"))
+            assertTrue(persisted.single().content.contains("B.kt"))
+            assertEquals(1, viewModel.state.value.messages.count {
+                it.role == MessageRole.USER && it.content.contains(reason)
+            })
+        }
+
+    @Test
+    fun `rejectAllChanges partial failure notes only succeeded file and keeps failed change pending`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId!!
+            val reason = "bulk reason partial"
+
+            val good = editChange("b1", sessionId, "A.kt", "fun oldA() {}", "fun newA() {}")
+            val bad = editChange("b2", sessionId, "B.kt", "fun oldB() {}", "fun newB() {}", 2L)
+            fileSystem.putFile("A.kt", "fun newA() {}")
+            // Tampered after the proposal, so rolling B back must fail.
+            fileSystem.putFile("B.kt", "fun tamperedB() {}")
+            seedPending(good)
+            seedPending(bad)
+
+            viewModel.rejectAllChanges(reason)
+            advanceUntilIdle()
+
+            assertEquals("REJECTED", daoStatus(sessionId, "b1"))
+            assertEquals("PENDING", daoStatus(sessionId, "b2"))
+            assertEquals("fun oldA() {}", readProjectFile("A.kt"))
+            assertEquals("fun tamperedB() {}", readProjectFile("B.kt"))
+
+            assertTrue(
+                "expected surfaced error: ${viewModel.state.value.error}",
+                viewModel.state.value.error?.contains("B.kt") == true
+            )
+
+            awaitPersistedNotes(reason, sessionId)
+            Thread.sleep(300)
+            val persisted = messageDao.snapshot().filter {
+                it.sessionId == sessionId && it.role == "USER" && it.content.contains(reason)
+            }
+            val stateNotes = viewModel.state.value.messages.filter {
+                it.role == MessageRole.USER && it.content.contains(reason)
+            }
+            assertEquals(1, stateNotes.size)
+            assertTrue(stateNotes.single().content.contains("A.kt"))
+            assertTrue(!stateNotes.single().content.contains("B.kt"))
+            assertEquals(1, persisted.size)
+            assertTrue(persisted.single().content.contains("A.kt"))
+            assertTrue(!persisted.single().content.contains("B.kt"))
+        }
+
+    @Test
+    fun `rejectAllChanges total failure emits no note`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId!!
+            val reason = "bulk reason total failure"
+
+            val changeA = editChange("b1", sessionId, "A.kt", "fun oldA() {}", "fun newA() {}")
+            val changeB = editChange("b2", sessionId, "B.kt", "fun oldB() {}", "fun newB() {}", 2L)
+            fileSystem.putFile("A.kt", "fun tamperedA() {}")
+            fileSystem.putFile("B.kt", "fun tamperedB() {}")
+            seedPending(changeA)
+            seedPending(changeB)
+
+            viewModel.rejectAllChanges(reason)
+            advanceUntilIdle()
+
+            assertEquals("PENDING", daoStatus(sessionId, "b1"))
+            assertEquals("PENDING", daoStatus(sessionId, "b2"))
+            assertTrue(viewModel.state.value.error?.contains("Failed to revert") == true)
+            assertTrue(
+                viewModel.state.value.messages.none {
+                    it.role == MessageRole.USER && it.content.contains(reason)
+                }
+            )
+            Thread.sleep(500)
+            assertTrue(
+                messageDao.snapshot().none {
+                    it.role == "USER" && it.content.contains(reason)
+                }
+            )
+        }
+
+    @Test
+    fun `approve conflict is captured in pendingConflict and dismiss clears it`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId!!
+
+            val change = editChange(
+                "c1", sessionId, "Main.kt",
+                original = "alpha\nbeta\ngamma",
+                proposed = "ALPHA\nbeta\ngamma"
+            )
+            // User edited the same line the proposal touches.
+            fileSystem.putFile("Main.kt", "tampered\nbeta\ngamma")
+            seedPending(change)
+
+            viewModel.approveChange(change)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.state.value.error?.contains("Failed to apply change") == true)
+            val conflict = viewModel.state.value.pendingConflict
+            assertTrue("expected pendingConflict, was $conflict", conflict != null)
+            assertEquals("c1", conflict!!.change.id)
+            assertEquals("Main.kt", conflict.change.filePath)
+            assertTrue(conflict.conflictingHunks >= 1)
+            assertTrue(conflict.operation.isNotBlank())
+            assertEquals("PENDING", daoStatus(sessionId, "c1"))
+
+            viewModel.dismissPendingConflict()
+
+            assertNull(viewModel.state.value.pendingConflict)
+            // Dismiss keeps disk as-is and leaves the change PENDING.
+            assertEquals("PENDING", daoStatus(sessionId, "c1"))
+            assertEquals("tampered\nbeta\ngamma", readProjectFile("Main.kt"))
+        }
+
+    @Test
+    fun `reject conflict is captured in pendingConflict`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId!!
+
+            val change = editChange(
+                "c2", sessionId, "Main.kt",
+                original = "alpha\nbeta\ngamma",
+                proposed = "ALPHA\nbeta\ngamma"
+            )
+            // Neither proposed nor original: inverse rollback conflicts.
+            fileSystem.putFile("Main.kt", "tampered\nbeta\ngamma")
+            seedPending(change)
+
+            viewModel.rejectChange(change)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.state.value.error?.contains("Failed to revert change") == true)
+            val conflict = viewModel.state.value.pendingConflict
+            assertTrue("expected pendingConflict, was $conflict", conflict != null)
+            assertEquals("Main.kt", conflict!!.change.filePath)
+            assertEquals("PENDING", daoStatus(sessionId, "c2"))
+
+            viewModel.dismissPendingConflict()
+            assertNull(viewModel.state.value.pendingConflict)
+        }
+
+    @Test
+    fun `forceApprovePendingConflict resolves the conflicted change`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId!!
+
+            val change = editChange(
+                "c3", sessionId, "Main.kt",
+                original = "alpha\nbeta\ngamma",
+                proposed = "ALPHA\nbeta\ngamma"
+            )
+            fileSystem.putFile("Main.kt", "tampered\nbeta\ngamma")
+            seedPending(change)
+
+            viewModel.approveChange(change)
+            advanceUntilIdle()
+            assertTrue(viewModel.state.value.pendingConflict != null)
+
+            viewModel.forceApprovePendingConflict()
+            advanceUntilIdle()
+
+            assertNull(viewModel.state.value.pendingConflict)
+            assertEquals("APPLIED", daoStatus(sessionId, "c3"))
+            assertEquals("ALPHA\nbeta\ngamma", readProjectFile("Main.kt"))
+        }
+
+    @Test
+    fun `approveCoalescedHunks success removes all group ids from pending changes`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId!!
+
+            // Coalesced group: two chained edits to the same file, as the
+            // per-file hunk review produces. Disk holds the final proposal
+            // (ToolExecutor applied both edits immediately).
+            val changeA = editChange(
+                "g1", sessionId, "Main.kt",
+                original = "alpha\nbeta\ngamma\ndelta\nepsilon",
+                proposed = "ALPHA\nbeta\ngamma\ndelta\nepsilon"
+            )
+            val changeB = editChange(
+                "g2", sessionId, "Main.kt",
+                original = "ALPHA\nbeta\ngamma\ndelta\nepsilon",
+                proposed = "ALPHA\nbeta\nGAMMA\ndelta\nepsilon",
+                createdAt = 2L
+            )
+            fileSystem.putFile("Main.kt", "ALPHA\nbeta\nGAMMA\ndelta\nepsilon")
+            seedPending(changeA)
+            seedPending(changeB)
+
+            // Re-open so restoreSession loads the seeded pendings into state.
+            viewModel.openProject(FakeUri("content://test/root"), "Test", "p1")
+            advanceUntilIdle()
+            assertEquals(
+                setOf("g1", "g2"),
+                viewModel.state.value.pendingChanges.map { it.id }.toSet()
+            )
+
+            viewModel.approveCoalescedHunks(viewModel.state.value.pendingChanges.toList(), setOf(0, 1))
+            advanceUntilIdle()
+
+            assertTrue(
+                "expected group removed from pendingChanges: ${viewModel.state.value.pendingChanges}",
+                viewModel.state.value.pendingChanges.none { it.id in setOf("g1", "g2") }
+            )
+            assertNull(viewModel.state.value.pendingConflict)
+        }
+
+    @Test
+    fun `undoLastTurn restores file from live task and prunes pending change`() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            val sessionId = viewModel.state.value.sessionId
+            assertTrue(sessionId != null)
+
+            fileSystem.putFile("Main.kt", "fun old() {}")
+            aiProvider.enqueueResponse(
+                listOf(
+                    ChatStreamEvent.ToolCallComplete(
+                        ToolCall("c-edit", "propose_file_edit", """{"path":"Main.kt","content":"fun new() {}"}""")
+                    ),
+                    ChatStreamEvent.Done
+                )
+            )
+            aiProvider.enqueueResponse(
+                listOf(
+                    ChatStreamEvent.TextDelta("Done"),
+                    ChatStreamEvent.Done
+                )
+            )
+
+            workManager.startTask(
+                sessionId = sessionId!!,
+                projectId = "p1",
+                projectName = "Test",
+                projectUri = FakeUri("content://test/root"),
+                prompt = "Edit Main.kt",
+                model = "test-model"
+            )
+
+            val appearDeadline = System.currentTimeMillis() + 15_000
+            while (viewModel.state.value.pendingChanges.isEmpty() && System.currentTimeMillis() < appearDeadline) {
+                runCurrent()
+                Thread.sleep(5)
+            }
+            assertEquals(1, viewModel.state.value.pendingChanges.size)
+
+            val finishDeadline = System.currentTimeMillis() + 15_000
+            while (viewModel.state.value.isStreaming && System.currentTimeMillis() < finishDeadline) {
+                runCurrent()
+                Thread.sleep(5)
+            }
+            advanceUntilIdle()
+
+            viewModel.undoLastTurn()
+
+            val undoDeadline = System.currentTimeMillis() + 15_000
+            while (System.currentTimeMillis() < undoDeadline) {
+                runCurrent()
+                if (readProjectFile("Main.kt") == "fun old() {}") break
+                Thread.sleep(5)
+            }
+            advanceUntilIdle()
+
+            assertEquals("fun old() {}", readProjectFile("Main.kt"))
+            assertTrue(
+                "undone change still pending: ${viewModel.state.value.pendingChanges}",
+                viewModel.state.value.pendingChanges.isEmpty()
             )
         }
 }

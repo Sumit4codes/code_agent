@@ -67,6 +67,7 @@ fun ToolCallsAccordion(
     pendingChanges: List<PendingChange> = emptyList(),
     onApproveChange: ((PendingChange) -> Unit)? = null,
     onRejectChange: ((PendingChange) -> Unit)? = null,
+    onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
     onOpenFullReview: ((PendingChange?) -> Unit)? = null
 ) {
     if (toolCalls.isEmpty()) return
@@ -258,6 +259,7 @@ fun ToolCallsAccordion(
                         pendingChanges = pendingChanges,
                         onApproveChange = onApproveChange,
                         onRejectChange = onRejectChange,
+                        onRejectWithReason = onRejectWithReason,
                         onOpenFullReview = onOpenFullReview
                     )
                 }

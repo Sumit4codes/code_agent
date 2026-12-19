@@ -282,6 +282,8 @@ fun ChatScreen(
                             onRejectAll = { viewModel.rejectAllChanges() },
                             onApprove = { viewModel.approveChange(it) },
                             onReject = { viewModel.rejectChange(it) },
+                            onRejectWithReason = { change, reason -> viewModel.rejectChange(change, reason) },
+                            onRejectAllWithReason = { reason -> viewModel.rejectAllChanges(reason) },
                             onReviewDiffs = {
                                 selectedDiffChange = state.pendingChanges.firstOrNull()
                                 showDiffBottomSheet = true
@@ -368,6 +370,7 @@ fun ChatScreen(
                                 pendingChanges = state.pendingChanges,
                                 onApproveChange = { viewModel.approveChange(it) },
                                 onRejectChange = { viewModel.rejectChange(it) },
+                                onRejectWithReason = { change, reason -> viewModel.rejectChange(change, reason) },
                                 onOpenFullReview = { change ->
                                     selectedDiffChange = change ?: state.pendingChanges.firstOrNull()
                                     showDiffBottomSheet = true
@@ -938,6 +941,8 @@ fun ChatScreen(
             onReject = { viewModel.rejectChange(it) },
             onApproveAll = { viewModel.approveAllChanges() },
             onRejectAll = { viewModel.rejectAllChanges() },
+            onRejectWithReason = { change, reason -> viewModel.rejectChange(change, reason) },
+            onRejectAllWithReason = { reason -> viewModel.rejectAllChanges(reason) },
             onDismiss = {
                 showDiffBottomSheet = false
                 selectedDiffChange = null
