@@ -801,14 +801,20 @@ class ToolExecutor @Inject constructor(
         // Write directly to workspace filesystem so terminal execution and verification work immediately
         fs.writeTextFile(fileUri, proposedContent)
 
+        // F-07: stage the exact on-disk bytes, not the pre-write resolved content, so any
+        // write-time transformation (e.g. a formatter) is what review shows and hashes.
+        val stagedContent = fs.readTextFile(fileUri) ?: proposedContent
+
         val change = PendingChange(
             id = java.util.UUID.randomUUID().toString(),
             sessionId = "",
             filePath = relPath,
             changeType = ChangeType.EDIT,
             originalContent = originalContent,
-            proposedContent = proposedContent,
-            createdAt = System.currentTimeMillis()
+            proposedContent = stagedContent,
+            createdAt = System.currentTimeMillis(),
+            originalHash = ContentHash.sha256Hex(originalContent),
+            proposedHash = ContentHash.sha256Hex(stagedContent)
         )
 
         return ToolResult(
@@ -845,14 +851,20 @@ class ToolExecutor @Inject constructor(
         // Write content directly to the file in the workspace
         fs.writeTextFile(targetUri, content)
 
+        // F-07: stage the exact on-disk bytes, not the pre-write content, so any
+        // write-time transformation (e.g. a formatter) is what review shows and hashes.
+        val stagedContent = fs.readTextFile(targetUri) ?: content
+
         val change = PendingChange(
             id = java.util.UUID.randomUUID().toString(),
             sessionId = "",
             filePath = relPath,
             changeType = ChangeType.CREATE,
             originalContent = null,
-            proposedContent = content,
-            createdAt = System.currentTimeMillis()
+            proposedContent = stagedContent,
+            createdAt = System.currentTimeMillis(),
+            originalHash = null,
+            proposedHash = ContentHash.sha256Hex(stagedContent)
         )
 
         return ToolResult(
@@ -895,7 +907,9 @@ class ToolExecutor @Inject constructor(
             changeType = ChangeType.DELETE,
             originalContent = originalContent,
             proposedContent = null,
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            originalHash = ContentHash.sha256Hex(originalContent),
+            proposedHash = null
         )
 
         return ToolResult(

@@ -89,7 +89,9 @@ data class PendingChange(
     val originalContent: String? = null,
     val proposedContent: String? = null,
     val createdAt: Long,
-    val status: ChangeStatus = ChangeStatus.PENDING
+    val status: ChangeStatus = ChangeStatus.PENDING,
+    val originalHash: String? = null,
+    val proposedHash: String? = null
 )
 
 @Serializable

@@ -59,7 +59,9 @@ data class PendingChangeEntity(
     val originalContent: String?,
     val proposedContent: String?,
     val createdAt: Long,
-    val status: String
+    val status: String,
+    val originalHash: String? = null,
+    val proposedHash: String? = null
 )
 
 @Entity(tableName = "provider_configs")

@@ -211,6 +211,110 @@ class ToolExecutorTest {
     }
 
     @Test
+    fun `execute propose_file_edit stages content hashes for original and proposed`() = runTest {
+        fs.putFile("file.kt", "val a = 1")
+
+        val result = executor.execute(
+            "propose_file_edit",
+            """{"path":"file.kt","content":"val a = 2"}"""
+        )
+        assertTrue(result.success)
+        val change = result.pendingChange
+        assertNotNull(change)
+        assertEquals(ContentHash.sha256Hex("val a = 1"), change?.originalHash)
+        assertEquals(ContentHash.sha256Hex("val a = 2"), change?.proposedHash)
+        assertTrue(change?.originalHash?.matches(Regex("[0-9a-f]{64}")) == true)
+        assertTrue(change?.proposedHash?.matches(Regex("[0-9a-f]{64}")) == true)
+    }
+
+    @Test
+    fun `execute propose_file_edit stages exact on-disk bytes after write-time formatting`() = runTest {
+        // F-07: a write-time transform (standing in for a formatter) must be reflected in the
+        // staged proposed content and hash, not the pre-write resolved content.
+        fs.putFile("file.kt", "val a = 1")
+        val formattingFs = object : ProjectFileSystem by fs {
+            override suspend fun writeTextFile(uri: android.net.Uri, content: String) {
+                fs.writeTextFile(uri, content + "\n// formatted")
+            }
+        }
+        val formattingExecutor = ToolExecutor()
+        formattingExecutor.bind(formattingFs, rootUri, tempDir)
+
+        val result = formattingExecutor.execute(
+            "propose_file_edit",
+            """{"path":"file.kt","content":"val a = 2"}"""
+        )
+        assertTrue(result.success)
+        val change = result.pendingChange
+        assertNotNull(change)
+
+        val fileUri = fs.resolveRelativeUri(rootUri, "file.kt")!!
+        val onDisk = fs.readTextFile(fileUri)
+        assertEquals("val a = 2\n// formatted", onDisk)
+        assertEquals(onDisk, change?.proposedContent)
+        assertEquals(ContentHash.sha256Hex("val a = 1"), change?.originalHash)
+        assertEquals(ContentHash.sha256Hex(onDisk), change?.proposedHash)
+        assertTrue(change?.proposedHash?.matches(Regex("[0-9a-f]{64}")) == true)
+    }
+
+    @Test
+    fun `execute create_file stages content hash with null original hash`() = runTest {
+        val result = executor.execute(
+            "create_file",
+            """{"path":"new_file.kt","content":"val newVar = true"}"""
+        )
+        assertTrue(result.success)
+        val change = result.pendingChange
+        assertNotNull(change)
+        assertNull(change?.originalHash)
+        assertEquals(ContentHash.sha256Hex("val newVar = true"), change?.proposedHash)
+        assertTrue(change?.proposedHash?.matches(Regex("[0-9a-f]{64}")) == true)
+    }
+
+    @Test
+    fun `execute create_file stages exact on-disk bytes after write-time formatting`() = runTest {
+        // F-07 for CREATE: staged content/hash must match the transformed on-disk bytes.
+        val formattingFs = object : ProjectFileSystem by fs {
+            override suspend fun writeTextFile(uri: android.net.Uri, content: String) {
+                fs.writeTextFile(uri, content + "\n// formatted")
+            }
+        }
+        val formattingExecutor = ToolExecutor()
+        formattingExecutor.bind(formattingFs, rootUri, tempDir)
+
+        val result = formattingExecutor.execute(
+            "create_file",
+            """{"path":"new_file.kt","content":"val newVar = true"}"""
+        )
+        assertTrue(result.success)
+        val change = result.pendingChange
+        assertNotNull(change)
+
+        val fileUri = fs.resolveRelativeUri(rootUri, "new_file.kt")!!
+        val onDisk = fs.readTextFile(fileUri)
+        assertEquals("val newVar = true\n// formatted", onDisk)
+        assertEquals(onDisk, change?.proposedContent)
+        assertNull(change?.originalHash)
+        assertEquals(ContentHash.sha256Hex(onDisk), change?.proposedHash)
+    }
+
+    @Test
+    fun `execute delete_file stages content hash for original with null proposed hash`() = runTest {
+        fs.putFile("delete_me.txt", "bye")
+
+        val result = executor.execute(
+            "delete_file",
+            """{"path":"delete_me.txt"}"""
+        )
+        assertTrue(result.success)
+        val change = result.pendingChange
+        assertNotNull(change)
+        assertEquals(ContentHash.sha256Hex("bye"), change?.originalHash)
+        assertNull(change?.proposedHash)
+        assertTrue(change?.originalHash?.matches(Regex("[0-9a-f]{64}")) == true)
+    }
+
+    @Test
     fun `execute propose_file_edit with old_content replaces target section`() = runTest {
         val original = "fun foo() {\n    val a = 1\n    val b = 2\n}"
         fs.putFile("foo.kt", original)
