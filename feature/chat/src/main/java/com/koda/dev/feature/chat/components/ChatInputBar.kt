@@ -189,6 +189,46 @@ fun ChatInputBar(
                 }
             }
 
+            // Device RAM risk chip: only appears under memory pressure. It sits
+            // ABOVE the capsule (vertical space) instead of inside the controls
+            // strip, so it can never push the model chip or Send/Stop off-screen.
+            AnimatedVisibility(
+                visible = ramFreePercent != null &&
+                    ramRisk != com.koda.dev.core.model.LmkRisk.LOW,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                val chipBg = if (ramRisk == com.koda.dev.core.model.LmkRisk.HIGH) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                }
+                val chipFg = if (ramRisk == com.koda.dev.core.model.LmkRisk.HIGH) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Surface(
+                        modifier = Modifier.expressiveClickable { onRamClick() },
+                        shape = RoundedCornerShape(10.dp),
+                        color = chipBg
+                    ) {
+                        Text(
+                            text = "RAM $ramFreePercent%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chipFg,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
             // Main Floating Composer Capsule
             FloatingSurface(
                 modifier = Modifier.fillMaxWidth(),
@@ -255,8 +295,8 @@ fun ChatInputBar(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         // Left items: "+" Button and Model Chip.
-                        // Weighted so this side shrinks (model name ellipsizes) instead of
-                        // pushing the right-hand RAM/context/send group off the capsule edge.
+                        // Weighted as an overflow guard so this side yields space instead
+                        // of pushing the right-hand context/send group off the capsule edge.
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
@@ -315,39 +355,13 @@ fun ChatInputBar(
                             }
                         }
 
-                        // Right items: Circular Context Meter Gauge & Action Button
+                        // Right items: Circular Context Meter Gauge & Action Button.
+                        // (The RAM chip lives above the capsule now — see below — so it
+                        // never competes for horizontal space in this strip.)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            // Device RAM risk chip: only appears under memory pressure.
-                            if (ramFreePercent != null &&
-                                ramRisk != com.koda.dev.core.model.LmkRisk.LOW
-                            ) {
-                                val chipBg = if (ramRisk == com.koda.dev.core.model.LmkRisk.HIGH) {
-                                    MaterialTheme.colorScheme.errorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.tertiaryContainer
-                                }
-                                val chipFg = if (ramRisk == com.koda.dev.core.model.LmkRisk.HIGH) {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onTertiaryContainer
-                                }
-                                Surface(
-                                    modifier = Modifier.expressiveClickable { onRamClick() },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = chipBg
-                                ) {
-                                    Text(
-                                        text = "RAM $ramFreePercent%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = chipFg,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-
                             ContextWindowButton(
                                 contextUsage = contextUsage,
                                 onCompact = onCompact,
