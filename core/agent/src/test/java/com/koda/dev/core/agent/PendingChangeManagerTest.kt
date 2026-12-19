@@ -27,6 +27,7 @@ class PendingChangeManagerTest {
 
     @Before
     fun setUp() {
+        PendingChangeMetrics.resetForTests()
         dao = FakePendingChangeDao()
         fs = FakeProjectFileSystem("content://test/root")
         manager = PendingChangeManager(dao)
@@ -795,6 +796,510 @@ class PendingChangeManagerTest {
             "deprecated",
             fs.readTextFile(fs.resolveRelativeUri(rootUri, "old.txt")!!)
         )
+    }
+
+    @Test
+    fun `approve edit superseded by later delete succeeds and file stays missing`() = runTest {
+        // File is gone: a later DELETE in the same session already removed it.
+        val edit = PendingChange(
+            id = "sup_edit",
+            sessionId = "s1",
+            filePath = "gone.txt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 1000L
+        )
+        val delete = PendingChange(
+            id = "sup_delete",
+            sessionId = "s1",
+            filePath = "gone.txt",
+            changeType = ChangeType.DELETE,
+            originalContent = "v2",
+            proposedContent = null,
+            createdAt = 2000L
+        )
+        manager.addChange(edit)
+        manager.addChange(delete)
+
+        val result = manager.approve(edit)
+
+        assertTrue(result.isSuccess)
+        assertNull(fs.resolveRelativeUri(rootUri, "gone.txt"))
+        val statuses = dao.getAllBySession("s1").first().associate { it.id to it.status }
+        assertEquals(ChangeStatus.APPLIED.name, statuses["sup_edit"])
+        assertEquals(ChangeStatus.PENDING.name, statuses["sup_delete"])
+    }
+
+    @Test
+    fun `approve create superseded by later delete does not resurrect file then approve delete succeeds`() = runTest {
+        val create = PendingChange(
+            id = "sup_create",
+            sessionId = "s1",
+            filePath = "gone.txt",
+            changeType = ChangeType.CREATE,
+            originalContent = null,
+            proposedContent = "created",
+            createdAt = 1000L
+        )
+        val delete = PendingChange(
+            id = "sup_create_delete",
+            sessionId = "s1",
+            filePath = "gone.txt",
+            changeType = ChangeType.DELETE,
+            originalContent = "created",
+            proposedContent = null,
+            createdAt = 2000L
+        )
+        manager.addChange(create)
+        manager.addChange(delete)
+
+        assertTrue(manager.approve(create).isSuccess)
+        assertNull(fs.resolveRelativeUri(rootUri, "gone.txt"))
+
+        assertTrue(manager.approve(delete).isSuccess)
+        assertNull(fs.resolveRelativeUri(rootUri, "gone.txt"))
+        assertTrue(dao.getAllBySession("s1").first().all { it.status == ChangeStatus.APPLIED.name })
+    }
+
+    @Test
+    fun `approveHunks partial keeps only the selected hunk of a single edit`() = runTest {
+        fs.putFile("Main.kt", "A\nb\nc\nd\nE")
+
+        val change = PendingChange(
+            id = "hunk1",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "a\nb\nc\nd\ne",
+            proposedContent = "A\nb\nc\nd\nE",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        // Hunk 0 is a->A, hunk 1 is e->E; keep only the first.
+        val result = manager.approveHunks(listOf(change), setOf(0))
+
+        assertTrue(result.isSuccess)
+        assertEquals("A\nb\nc\nd\ne", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertEquals(ChangeStatus.APPLIED.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
+    fun `approveHunks keep none rejects the edit back to original`() = runTest {
+        fs.putFile("Main.kt", "A\nb\nc\nd\nE")
+
+        val change = PendingChange(
+            id = "hunk_none",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "a\nb\nc\nd\ne",
+            proposedContent = "A\nb\nc\nd\nE",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        val result = manager.approveHunks(listOf(change), emptySet())
+
+        assertTrue(result.isSuccess)
+        assertEquals("a\nb\nc\nd\ne", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertEquals(ChangeStatus.REJECTED.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
+    fun `approveHunks keep all applies the full proposal`() = runTest {
+        fs.putFile("Main.kt", "A\nb\nc\nd\nE")
+
+        val change = PendingChange(
+            id = "hunk_all",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "a\nb\nc\nd\ne",
+            proposedContent = "A\nb\nc\nd\nE",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        val result = manager.approveHunks(listOf(change), setOf(0, 1))
+
+        assertTrue(result.isSuccess)
+        assertEquals("A\nb\nc\nd\nE", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertEquals(ChangeStatus.APPLIED.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
+    fun `approveHunks partial across chained edits keeps only second edit line`() = runTest {
+        fs.putFile("Main.kt", "A\nb\nc\nd\nE")
+
+        val first = PendingChange(
+            id = "chain_hunk1",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "a\nb\nc\nd\ne",
+            proposedContent = "A\nb\nc\nd\ne",
+            createdAt = 1000L
+        )
+        val second = PendingChange(
+            id = "chain_hunk2",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "A\nb\nc\nd\ne",
+            proposedContent = "A\nb\nc\nd\nE",
+            createdAt = 2000L
+        )
+        manager.addChange(first)
+        manager.addChange(second)
+
+        // Net diff hunks: 0 is a->A (first edit), 1 is e->E (second edit).
+        val result = manager.approveHunks(listOf(first, second), setOf(1))
+
+        assertTrue(result.isSuccess)
+        assertEquals("a\nb\nc\nd\nE", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertTrue(dao.getAllBySession("s1").first().all { it.status == ChangeStatus.APPLIED.name })
+    }
+
+    @Test
+    fun `approveHunks validates inputs`() = runTest {
+        fs.putFile("Main.kt", "A\nb\nc\nd\nE")
+
+        val change = PendingChange(
+            id = "hunk_invalid",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "a\nb\nc\nd\ne",
+            proposedContent = "A\nb\nc\nd\nE",
+            createdAt = 1000L
+        )
+        val other = PendingChange(
+            id = "hunk_other",
+            sessionId = "s1",
+            filePath = "Other.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "x",
+            proposedContent = "X",
+            createdAt = 2000L
+        )
+        manager.addChange(change)
+        manager.addChange(other)
+
+        assertTrue(manager.approveHunks(emptyList(), emptySet()).isFailure)
+        assertTrue(manager.approveHunks(listOf(change, other), setOf(0)).isFailure)
+        assertTrue(manager.approveHunks(listOf(change), setOf(7)).isFailure)
+        assertEquals("A\nb\nc\nd\nE", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertTrue(dao.getAllBySession("s1").first().all { it.status == ChangeStatus.PENDING.name })
+    }
+
+    @Test
+    fun `reject create preserves later disjoint edit appended after creation`() = runTest {
+        // Chain: CREATE "x\ny", then an EDIT appending "z" (disjoint from the
+        // created lines). Rejecting the create inverts proposed->"" on disk:
+        // the created block [x,y] is replaced by a single blank line, and the
+        // appended line survives, so the file content is "\nz".
+        fs.putFile("new.txt", "x\ny\nz")
+
+        val create = PendingChange(
+            id = "create_append",
+            sessionId = "s1",
+            filePath = "new.txt",
+            changeType = ChangeType.CREATE,
+            originalContent = null,
+            proposedContent = "x\ny",
+            createdAt = 1000L
+        )
+        val edit = PendingChange(
+            id = "create_append_edit",
+            sessionId = "s1",
+            filePath = "new.txt",
+            changeType = ChangeType.EDIT,
+            originalContent = "x\ny",
+            proposedContent = "x\ny\nz",
+            createdAt = 2000L
+        )
+        manager.addChange(create)
+        manager.addChange(edit)
+
+        val result = manager.reject(create)
+
+        assertTrue(result.isSuccess)
+        assertEquals("\nz", fs.readTextFile(fs.resolveRelativeUri(rootUri, "new.txt")!!))
+        val entities = dao.getAllBySession("s1").first().associateBy { it.id }
+        assertEquals(ChangeStatus.REJECTED.name, entities["create_append"]?.status)
+        assertEquals(ChangeStatus.PENDING.name, entities["create_append_edit"]?.status)
+        assertEquals("", entities["create_append_edit"]?.originalContent)
+        assertEquals("\nz", entities["create_append_edit"]?.proposedContent)
+    }
+
+    @Test
+    fun `reject create conflicts when later edit overlaps created lines`() = runTest {
+        fs.putFile("new.txt", "x\nY")
+
+        val create = PendingChange(
+            id = "create_overlap",
+            sessionId = "s1",
+            filePath = "new.txt",
+            changeType = ChangeType.CREATE,
+            originalContent = null,
+            proposedContent = "x\ny",
+            createdAt = 1000L
+        )
+        val edit = PendingChange(
+            id = "create_overlap_edit",
+            sessionId = "s1",
+            filePath = "new.txt",
+            changeType = ChangeType.EDIT,
+            originalContent = "x\ny",
+            proposedContent = "x\nY",
+            createdAt = 2000L
+        )
+        manager.addChange(create)
+        manager.addChange(edit)
+
+        val result = manager.reject(create)
+
+        assertFalse(result.isSuccess)
+        val error = result.exceptionOrNull()
+        assertTrue(error is PendingChangeConflictException)
+        assertEquals("reject", (error as PendingChangeConflictException).operation)
+        assertTrue(error.conflictingHunks >= 1)
+        assertTrue(error.message.orEmpty().contains("it changed after the agent created it"))
+        assertEquals("x\nY", fs.readTextFile(fs.resolveRelativeUri(rootUri, "new.txt")!!))
+        assertTrue(dao.getAllBySession("s1").first().all { it.status == ChangeStatus.PENDING.name })
+    }
+
+    @Test
+    fun `forceApprove overwrites divergent disk content`() = runTest {
+        fs.putFile("Main.kt", "divergent user content")
+
+        val change = PendingChange(
+            id = "force_edit",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        val result = manager.forceApprove(change)
+
+        assertTrue(result.isSuccess)
+        assertEquals("v2", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertEquals(ChangeStatus.APPLIED.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
+    fun `forceReject overwrites divergent disk content`() = runTest {
+        fs.putFile("Main.kt", "divergent user content")
+
+        val change = PendingChange(
+            id = "force_reject_edit",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        val result = manager.forceReject(change)
+
+        assertTrue(result.isSuccess)
+        assertEquals("v1", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertEquals(ChangeStatus.REJECTED.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
+    fun `forceApprove create overwrites existing file and forceReject delete recreates file`() = runTest {
+        fs.putFile("created.txt", "user content")
+
+        val create = PendingChange(
+            id = "force_create",
+            sessionId = "s1",
+            filePath = "created.txt",
+            changeType = ChangeType.CREATE,
+            originalContent = null,
+            proposedContent = "agent content",
+            createdAt = 1000L
+        )
+        manager.addChange(create)
+        assertTrue(manager.forceApprove(create).isSuccess)
+        assertEquals("agent content", fs.readTextFile(fs.resolveRelativeUri(rootUri, "created.txt")!!))
+
+        val delete = PendingChange(
+            id = "force_delete",
+            sessionId = "s1",
+            filePath = "restored.txt",
+            changeType = ChangeType.DELETE,
+            originalContent = "restored original",
+            proposedContent = null,
+            createdAt = 2000L
+        )
+        manager.addChange(delete)
+        assertTrue(manager.forceReject(delete).isSuccess)
+        assertEquals("restored original", fs.readTextFile(fs.resolveRelativeUri(rootUri, "restored.txt")!!))
+        assertEquals(ChangeStatus.REJECTED.name, dao.getAllBySession("s1").first().first { it.id == "force_delete" }.status)
+    }
+
+    @Test
+    fun `force operations refuse while later changes exist`() = runTest {
+        fs.putFile("Main.kt", "v3")
+
+        val first = PendingChange(
+            id = "force_chain1",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 1000L
+        )
+        val second = PendingChange(
+            id = "force_chain2",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v2",
+            proposedContent = "v3",
+            createdAt = 2000L
+        )
+        manager.addChange(first)
+        manager.addChange(second)
+
+        assertTrue(manager.forceApprove(first).isFailure)
+        assertTrue(manager.forceReject(first).isFailure)
+        assertEquals("v3", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertTrue(dao.getAllBySession("s1").first().all { it.status == ChangeStatus.PENDING.name })
+    }
+
+    @Test
+    fun `approve conflict is typed and carries disk hash`() = runTest {
+        fs.putFile("Main.kt", "line1\nUSER\nline3")
+
+        val change = PendingChange(
+            id = "typed_conflict",
+            sessionId = "s1",
+            filePath = "Main.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "line1\nline2\nline3",
+            proposedContent = "line1\nCHANGED\nline3",
+            createdAt = 1000L
+        )
+        manager.addChange(change)
+
+        val result = manager.approve(change)
+
+        assertFalse(result.isSuccess)
+        val error = result.exceptionOrNull()
+        assertTrue(error is PendingChangeConflictException)
+        val conflict = error as PendingChangeConflictException
+        assertEquals("Main.kt", conflict.filePath)
+        assertEquals("approve", conflict.operation)
+        assertTrue(conflict.conflictingHunks >= 1)
+        assertTrue(conflict.message.orEmpty().contains("file changed since the proposal"))
+        val expectedHash = ContentHash.sha256Hex("line1\nUSER\nline3")!!.take(8)
+        assertTrue(conflict.message.orEmpty().contains("(disk sha256:$expectedHash)"))
+        assertEquals("line1\nUSER\nline3", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Main.kt")!!))
+        assertEquals(ChangeStatus.PENDING.name, dao.getAllBySession("s1").first().first().status)
+    }
+
+    @Test
+    fun `metrics count one approved and one conflict`() = runTest {
+        fs.putFile("a.txt", "v2")
+
+        val approved = PendingChange(
+            id = "metrics_ok",
+            sessionId = "s1",
+            filePath = "a.txt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 1000L
+        )
+        manager.addChange(approved)
+        assertTrue(manager.approve(approved).isSuccess)
+
+        fs.putFile("b.txt", "line1\nUSER\nline3")
+        val conflict = PendingChange(
+            id = "metrics_conflict",
+            sessionId = "s1",
+            filePath = "b.txt",
+            changeType = ChangeType.EDIT,
+            originalContent = "line1\nline2\nline3",
+            proposedContent = "line1\nCHANGED\nline3",
+            createdAt = 2000L
+        )
+        manager.addChange(conflict)
+        assertTrue(manager.approve(conflict).isFailure)
+
+        val snapshot = PendingChangeMetrics.snapshot()
+        assertEquals(1L, snapshot["approved"])
+        assertEquals(1L, snapshot["conflicts"])
+        assertEquals(0L, snapshot["rejected"])
+        assertEquals(0L, snapshot["superseded"])
+    }
+
+    @Test
+    fun `addChange stores sha256 hashes derived from contents`() = runTest {
+        val edit = PendingChange(
+            id = "hash_edit",
+            sessionId = "s1",
+            filePath = "edit.txt",
+            changeType = ChangeType.EDIT,
+            originalContent = "original",
+            proposedContent = "proposed",
+            createdAt = 1000L,
+            originalHash = "bogus-original",
+            proposedHash = "bogus-proposed"
+        )
+        val create = PendingChange(
+            id = "hash_create",
+            sessionId = "s1",
+            filePath = "create.txt",
+            changeType = ChangeType.CREATE,
+            originalContent = null,
+            proposedContent = "new content",
+            createdAt = 2000L
+        )
+        val delete = PendingChange(
+            id = "hash_delete",
+            sessionId = "s1",
+            filePath = "delete.txt",
+            changeType = ChangeType.DELETE,
+            originalContent = "old content",
+            proposedContent = null,
+            createdAt = 3000L
+        )
+        manager.addChange(edit)
+        manager.addChange(create)
+        manager.addChange(delete)
+
+        val entities = dao.getAllBySession("s1").first().associateBy { it.id }
+        val editEntity = entities["hash_edit"]!!
+        assertEquals(ContentHash.sha256Hex("original"), editEntity.originalHash)
+        assertEquals(ContentHash.sha256Hex("proposed"), editEntity.proposedHash)
+        assertEquals(64, editEntity.originalHash!!.length)
+        assertEquals(64, editEntity.proposedHash!!.length)
+
+        val createEntity = entities["hash_create"]!!
+        assertNull(createEntity.originalHash)
+        assertEquals(ContentHash.sha256Hex("new content"), createEntity.proposedHash)
+        assertEquals(64, createEntity.proposedHash!!.length)
+
+        val deleteEntity = entities["hash_delete"]!!
+        assertEquals(ContentHash.sha256Hex("old content"), deleteEntity.originalHash)
+        assertNull(deleteEntity.proposedHash)
+
+        // Hashes round-trip back to the model.
+        val models = manager.getPendingChanges("s1").first().associateBy { it.id }
+        assertEquals(editEntity.originalHash, models["hash_edit"]?.originalHash)
+        assertEquals(editEntity.proposedHash, models["hash_edit"]?.proposedHash)
     }
 
     @Test

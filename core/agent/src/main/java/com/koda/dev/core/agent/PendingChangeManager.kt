@@ -21,6 +21,29 @@ data class PendingChangeActionResult(
     val result: Result<String>
 )
 
+/**
+ * Typed conflict failure (F-05): the on-disk content diverged from what a
+ * staged change expected, so the operation was refused without writing.
+ * Extends [IllegalStateException] so existing message-based handling keeps
+ * working.
+ */
+class PendingChangeConflictException(
+    val filePath: String,
+    val conflictingHunks: Int,
+    val operation: String,
+    message: String
+) : IllegalStateException(message)
+
+/**
+ * UI-facing description of a [PendingChangeConflictException] failure.
+ */
+data class PendingChangeConflict(
+    val change: PendingChange,
+    val conflictingHunks: Int,
+    val operation: String,
+    val message: String
+)
+
 @Singleton
 class PendingChangeManager @Inject constructor(
     private val pendingChangeDao: PendingChangeDao
@@ -31,6 +54,24 @@ class PendingChangeManager @Inject constructor(
     // Serializes approve/reject so a user tapping actions (or bulk + single
     // approvals racing) can never interleave half-applied chain updates.
     private val operationMutex = Mutex()
+
+    /**
+     * Builds a typed conflict failure and records it in metrics. Every
+     * [PendingChangeConflictException] this manager returns must go through
+     * here so the conflict counter stays accurate.
+     */
+    private fun conflictFailure(
+        filePath: String,
+        conflictingHunks: Int,
+        operation: String,
+        message: String
+    ): PendingChangeConflictException {
+        PendingChangeMetrics.recordConflict()
+        return PendingChangeConflictException(filePath, conflictingHunks, operation, message)
+    }
+
+    private fun diskHashSuffix(content: String): String =
+        ContentHash.sha256Hex(content)?.let { " (disk sha256:${it.take(8)})" } ?: ""
 
     fun bind(fileSystem: ProjectFileSystem, rootUri: Uri) {
         this.fileSystem = fileSystem
@@ -62,18 +103,20 @@ class PendingChangeManager @Inject constructor(
         }
 
         return try {
+            var superseded = false
+            var rebased = false
             when (change.changeType) {
                 ChangeType.EDIT -> {
                     val fileUri = fs.resolveRelativeUri(rootUri, change.filePath)
-                    if (fileUri == null) {
-                        return Result.failure(IllegalArgumentException("File not found: ${change.filePath}"))
-                    }
-                    if (!fs.exists(fileUri)) {
+                    if (fileUri == null || !fs.exists(fileUri)) {
                         // A later DELETE in the same session already removed the file;
-                        // this edit is superseded, not missing.
+                        // this edit is superseded, not missing. (Some file systems
+                        // resolve a missing path to null rather than a dangling URI,
+                        // so both shapes take this branch.)
                         if (!isSupersededByLaterChange(change, currentContent = null)) {
                             return Result.failure(IllegalArgumentException("File not found: ${change.filePath}"))
                         }
+                        superseded = true
                     } else {
                         val current = fs.readTextFile(fileUri)
                             ?: return Result.failure(IllegalStateException("Cannot safely apply edit to ${change.filePath}: current contents are unreadable"))
@@ -86,23 +129,36 @@ class PendingChangeManager @Inject constructor(
                                 // agent edited the same file again, the file holds that later proposal
                                 // rather than this one's. This change is already in effect as part of
                                 // the chain; approving it must not clobber the later content.
-                                if (!isSupersededByLaterChange(change, currentContent = current)) {
+                                if (isSupersededByLaterChange(change, currentContent = current)) {
+                                    superseded = true
+                                } else {
                                     // Not a chained edit: the file diverged some other way (user or
                                     // formatter). Try to rebase this edit's hunks onto the current
                                     // content — preserving the divergence outside the edited lines —
                                     // and only fail when the hunks themselves conflict.
                                     val original = change.originalContent
                                         ?: return Result.failure(IllegalStateException("Cannot safely apply edit to ${change.filePath}: original contents were not recorded"))
-                                    val rebased = LineDiffApply.applyDiff(current, from = original, to = proposed)
-                                    if (!rebased.success) {
-                                        return Result.failure(IllegalStateException("Cannot safely apply edit to ${change.filePath}: file changed since the proposal and the edit no longer applies cleanly (${rebased.conflictHunks} conflicting hunk(s))"))
+                                    val rebaseResult = LineDiffApply.applyDiff(current, from = original, to = proposed)
+                                    if (!rebaseResult.success) {
+                                        return Result.failure(
+                                            conflictFailure(
+                                                filePath = change.filePath,
+                                                conflictingHunks = rebaseResult.conflictHunks.coerceAtLeast(1),
+                                                operation = "approve",
+                                                message = "Cannot safely apply edit to ${change.filePath}: file changed since the proposal and the edit no longer applies cleanly (${rebaseResult.conflictHunks} conflicting hunk(s))${diskHashSuffix(current)}"
+                                            )
+                                        )
                                     }
-                                    fs.writeTextFile(fileUri, rebased.content!!)
+                                    fs.writeTextFile(fileUri, rebaseResult.content!!)
+                                    rebased = true
                                 }
                             }
                         }
                     }
                     pendingChangeDao.updateStatus(change.id, ChangeStatus.APPLIED.name)
+                    if (superseded) PendingChangeMetrics.recordSuperseded()
+                    if (rebased) PendingChangeMetrics.recordRebased()
+                    PendingChangeMetrics.recordApproved()
                     Result.success("Applied edit to ${change.filePath}")
                 }
                 ChangeType.CREATE -> {
@@ -112,13 +168,17 @@ class PendingChangeManager @Inject constructor(
                         val current = fs.readTextFile(existingUri)
                             ?: return Result.failure(IllegalStateException("Cannot safely approve ${change.filePath}: existing contents are unreadable"))
                         // A later edit to the same file supersedes this create (see EDIT above).
-                        if (current != change.proposedContent && !isSupersededByLaterChange(change, currentContent = current)) {
-                            return Result.failure(IllegalStateException("Cannot safely approve ${change.filePath}: a different file exists at that path"))
+                        if (current != change.proposedContent) {
+                            if (!isSupersededByLaterChange(change, currentContent = current)) {
+                                return Result.failure(IllegalStateException("Cannot safely approve ${change.filePath}: a different file exists at that path"))
+                            }
+                            superseded = true
                         }
                         // The agent wrote the proposed file immediately; do not overwrite a path here.
                     } else if (isSupersededByLaterChange(change, currentContent = null)) {
                         // A later DELETE in the same session already removed the created file;
                         // recreating it here would resurrect a file the chain deletes.
+                        superseded = true
                     } else {
                         val parentUri = resolveOrCreateParent(fs, rootUri, change.filePath)
                             ?: return Result.failure(IllegalArgumentException("Cannot resolve or create parent directory for: ${change.filePath}"))
@@ -130,6 +190,8 @@ class PendingChangeManager @Inject constructor(
                         fs.writeTextFile(targetUri, change.proposedContent ?: "")
                     }
                     pendingChangeDao.updateStatus(change.id, ChangeStatus.APPLIED.name)
+                    if (superseded) PendingChangeMetrics.recordSuperseded()
+                    PendingChangeMetrics.recordApproved()
                     Result.success("Created ${change.filePath}")
                 }
                 ChangeType.DELETE -> {
@@ -140,6 +202,7 @@ class PendingChangeManager @Inject constructor(
                         return Result.failure(IOException("Failed to delete ${change.filePath}"))
                     }
                     pendingChangeDao.updateStatus(change.id, ChangeStatus.APPLIED.name)
+                    PendingChangeMetrics.recordApproved()
                     Result.success("Deleted ${change.filePath}")
                 }
             }
@@ -159,6 +222,7 @@ class PendingChangeManager @Inject constructor(
         }
 
         return try {
+            var rebased = false
             val orig = change.originalContent
             when (change.changeType) {
                 ChangeType.CREATE -> {
@@ -166,11 +230,49 @@ class PendingChangeManager @Inject constructor(
                     if (fileUri != null && fs.exists(fileUri)) {
                         val currentContent = fs.readTextFile(fileUri)
                             ?: return Result.failure(IllegalStateException("Cannot safely roll back ${change.filePath}: current contents are unreadable"))
-                        if (currentContent != change.proposedContent) {
-                            return Result.failure(IllegalStateException("Cannot safely roll back ${change.filePath}: it changed after the agent created it"))
-                        }
-                        if (!fs.deleteFile(fileUri)) {
-                            return Result.failure(IOException("Failed to remove created file ${change.filePath}"))
+                        if (currentContent == change.proposedContent) {
+                            if (!fs.deleteFile(fileUri)) {
+                                return Result.failure(IOException("Failed to remove created file ${change.filePath}"))
+                            }
+                        } else {
+                            // The file moved on after creation — a later chained edit
+                            // (still pending or already applied) or an external change.
+                            // Undo only the created content via the inverse diff
+                            // (proposed -> ""), preserving disjoint later work, then
+                            // rebase any later PENDING edits onto the result. All or
+                            // nothing: nothing is written unless every step applies.
+                            val proposed = change.proposedContent
+                                ?: return Result.failure(
+                                    conflictFailure(
+                                        filePath = change.filePath,
+                                        conflictingHunks = 1,
+                                        operation = "reject",
+                                        message = "Cannot safely roll back ${change.filePath}: it changed after the agent created it"
+                                    )
+                                )
+                            val inverse = LineDiffApply.applyDiff(currentContent, from = proposed, to = "")
+                            if (!inverse.success) {
+                                return Result.failure(
+                                    conflictFailure(
+                                        filePath = change.filePath,
+                                        conflictingHunks = inverse.conflictHunks.coerceAtLeast(1),
+                                        operation = "reject",
+                                        message = "Cannot safely roll back ${change.filePath}: it changed after the agent created it (${inverse.conflictHunks} conflicting hunk(s))"
+                                    )
+                                )
+                            }
+                            val rebasedPendings = rebaseLaterPendingEdits(change, from = proposed, to = "")
+                                .getOrElse { return Result.failure(it) }
+                            val inverseContent = inverse.content ?: ""
+                            if (inverseContent.isBlank()) {
+                                if (!fs.deleteFile(fileUri)) {
+                                    return Result.failure(IOException("Failed to remove created file ${change.filePath}"))
+                                }
+                            } else {
+                                fs.writeTextFile(fileUri, inverseContent)
+                            }
+                            rebasedPendings.forEach { pendingChangeDao.upsert(it.toEntity()) }
+                            rebased = true
                         }
                     }
                 }
@@ -197,35 +299,22 @@ class PendingChangeManager @Inject constructor(
                             // nothing is written unless every step applies cleanly.
                             val inverse = LineDiffApply.applyDiff(currentContent, from = proposed, to = original)
                             if (!inverse.success) {
-                                return Result.failure(IllegalStateException("Cannot safely restore ${change.filePath}: it changed after the agent edited it and this edit can no longer be reverted cleanly (${inverse.conflictHunks} conflicting hunk(s))"))
-                            }
-                            // Rebase each later PENDING edit by applying this same inverse
-                            // diff to both of its snapshots: the inverse already preserved
-                            // its disjoint hunks on disk, so its pair must be re-derived the
-                            // same way to stay truthful (newOriginal = inverse(oldOriginal),
-                            // newProposed = inverse(oldProposed), which keeps the chain
-                            // contiguous). Any snapshot the inverse cannot apply to means the
-                            // later edit overlaps this one — abort before writing anything.
-                            val rebasedPendings = mutableListOf<PendingChange>()
-                            for (later in laterChanges(change).filter { it.status == ChangeStatus.PENDING }) {
-                                if (later.changeType != ChangeType.EDIT) {
-                                    return Result.failure(IllegalStateException("Cannot safely restore ${change.filePath}: a later ${later.changeType} change to the same file depends on this edit"))
-                                }
-                                val laterOriginal = later.originalContent
-                                    ?: return Result.failure(IllegalStateException("Cannot safely restore ${change.filePath}: a later change is missing its original contents"))
-                                val laterProposed = later.proposedContent
-                                    ?: return Result.failure(IllegalStateException("Cannot safely restore ${change.filePath}: a later change is missing its proposed contents"))
-                                val newOriginal = LineDiffApply.applyDiff(laterOriginal, from = proposed, to = original)
-                                val newProposed = LineDiffApply.applyDiff(laterProposed, from = proposed, to = original)
-                                if (!newOriginal.success || !newProposed.success) {
-                                    return Result.failure(IllegalStateException("Cannot safely restore ${change.filePath}: a later edit to the same file depends on this one and cannot be rebased onto the reverted content"))
-                                }
-                                rebasedPendings.add(
-                                    later.copy(originalContent = newOriginal.content, proposedContent = newProposed.content)
+                                return Result.failure(
+                                    conflictFailure(
+                                        filePath = change.filePath,
+                                        conflictingHunks = inverse.conflictHunks.coerceAtLeast(1),
+                                        operation = "reject",
+                                        message = "Cannot safely restore ${change.filePath}: it changed after the agent edited it and this edit can no longer be reverted cleanly (${inverse.conflictHunks} conflicting hunk(s))"
+                                    )
                                 )
                             }
+                            // Rebase each later PENDING edit by applying this same inverse
+                            // diff to both of its snapshots (see rebaseLaterPendingEdits).
+                            val rebasedPendings = rebaseLaterPendingEdits(change, from = proposed, to = original)
+                                .getOrElse { return Result.failure(it) }
                             fs.writeTextFile(fileUri, inverse.content!!)
                             rebasedPendings.forEach { pendingChangeDao.upsert(it.toEntity()) }
+                            rebased = true
                         }
                     }
                 }
@@ -248,12 +337,333 @@ class PendingChangeManager @Inject constructor(
                 }
             }
             pendingChangeDao.updateStatus(change.id, ChangeStatus.REJECTED.name)
+            if (rebased) PendingChangeMetrics.recordRebased()
+            PendingChangeMetrics.recordRejected()
             Result.success("Reverted change for ${change.filePath}")
         } catch (e: Exception) {
             // Preserve PENDING so the UI can tell the user that rollback did not complete and retry.
             Result.failure(e)
         }
     }
+
+    /**
+     * Rebases each later PENDING edit by applying the same [from] -> [to] diff
+     * to both of its snapshots: the inverse already preserved its disjoint
+     * hunks on disk, so its pair must be re-derived the same way to stay
+     * truthful (newOriginal = diff(oldOriginal), newProposed = diff(oldProposed),
+     * which keeps the chain contiguous). Any snapshot the diff cannot apply to
+     * means the later edit overlaps this one — abort (typed conflict) before
+     * anything is written.
+     */
+    private suspend fun rebaseLaterPendingEdits(
+        change: PendingChange,
+        from: String,
+        to: String
+    ): Result<List<PendingChange>> {
+        val rebasedPendings = mutableListOf<PendingChange>()
+        for (later in laterChanges(change).filter { it.status == ChangeStatus.PENDING }) {
+            if (later.changeType != ChangeType.EDIT) {
+                return Result.failure(
+                    conflictFailure(
+                        filePath = change.filePath,
+                        conflictingHunks = 1,
+                        operation = "reject",
+                        message = "Cannot safely restore ${change.filePath}: a later ${later.changeType} change to the same file depends on this edit"
+                    )
+                )
+            }
+            val laterOriginal = later.originalContent
+                ?: return Result.failure(
+                    conflictFailure(
+                        filePath = change.filePath,
+                        conflictingHunks = 1,
+                        operation = "reject",
+                        message = "Cannot safely restore ${change.filePath}: a later change is missing its original contents"
+                    )
+                )
+            val laterProposed = later.proposedContent
+                ?: return Result.failure(
+                    conflictFailure(
+                        filePath = change.filePath,
+                        conflictingHunks = 1,
+                        operation = "reject",
+                        message = "Cannot safely restore ${change.filePath}: a later change is missing its proposed contents"
+                    )
+                )
+            val newOriginal = LineDiffApply.applyDiff(laterOriginal, from = from, to = to)
+            val newProposed = LineDiffApply.applyDiff(laterProposed, from = from, to = to)
+            if (!newOriginal.success || !newProposed.success) {
+                val conflicts = newOriginal.conflictHunks + newProposed.conflictHunks
+                return Result.failure(
+                    conflictFailure(
+                        filePath = change.filePath,
+                        conflictingHunks = conflicts.coerceAtLeast(1),
+                        operation = "reject",
+                        message = "Cannot safely restore ${change.filePath}: a later edit to the same file depends on this one and cannot be rebased onto the reverted content"
+                    )
+                )
+            }
+            rebasedPendings.add(
+                later.copy(originalContent = newOriginal.content, proposedContent = newProposed.content)
+            )
+        }
+        return Result.success(rebasedPendings)
+    }
+
+    suspend fun approveHunks(changes: List<PendingChange>, keepHunkIndices: Set<Int>): Result<String> =
+        operationMutex.withLock { approveHunksInternal(changes, keepHunkIndices) }
+
+    private suspend fun approveHunksInternal(
+        changes: List<PendingChange>,
+        keepHunkIndices: Set<Int>
+    ): Result<String> {
+        val fs = fileSystem
+        val rootUri = projectRootUri
+        if (fs == null || rootUri == null) {
+            return Result.failure(IllegalStateException("No project is open"))
+        }
+        if (changes.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Cannot approve hunks: no changes provided"))
+        }
+        val filePath = changes.first().filePath
+        if (changes.any { it.filePath != filePath }) {
+            return Result.failure(IllegalArgumentException("Cannot approve hunks for changes across different files"))
+        }
+
+        return try {
+            val coalesced = PendingChangeCoalescer.coalesce(changes).first()
+            val underlying = coalesced.changes
+            val hunkCount = coalesced.hunks.size
+            if (keepHunkIndices.any { it !in 0 until hunkCount }) {
+                return Result.failure(
+                    IllegalArgumentException(
+                        "Hunk index out of range for $filePath: $keepHunkIndices (valid: 0 until $hunkCount)"
+                    )
+                )
+            }
+
+            if (keepHunkIndices.isEmpty()) {
+                for (change in underlying.asReversed()) {
+                    val result = rejectInternal(change)
+                    if (result.isFailure) return result
+                }
+                return Result.success("Rejected all hunks for $filePath")
+            }
+
+            if (keepHunkIndices == (0 until hunkCount).toSet()) {
+                for (change in underlying) {
+                    val result = approveInternal(change)
+                    if (result.isFailure) return result
+                }
+                return Result.success("Applied edit to $filePath")
+            }
+
+            // Partial: apply only the selected hunks to the coalesced base, then
+            // transform the result onto whatever is currently on disk (the chain
+            // head, unless the file diverged or was deleted since).
+            val baseContent = coalesced.baseContent
+            val head = coalesced.currentProposedContent
+            val baseLines = splitContentLines(baseContent ?: "").toMutableList()
+            val selected = coalesced.hunks.filterIndexed { index, _ -> index in keepHunkIndices }
+            // Hunks are maximal ranges in base coordinates; splice bottom-up so
+            // earlier splices don't shift the ranges of later ones.
+            for (hunk in selected.asReversed()) {
+                val end = hunk.oldStartLine + hunk.oldLines.size
+                baseLines.subList(hunk.oldStartLine, end).clear()
+                baseLines.addAll(hunk.oldStartLine, hunk.newLines)
+            }
+            val eol = if (baseContent?.contains("\r\n") == true || head?.contains("\r\n") == true) "\r\n" else "\n"
+            val desired = baseLines.joinToString(eol)
+
+            val fileUri = fs.resolveRelativeUri(rootUri, filePath)
+            var readSucceeded = false
+            val currentText: String
+            if (fileUri != null && fs.exists(fileUri)) {
+                currentText = fs.readTextFile(fileUri)
+                    ?: return Result.failure(
+                        conflictFailure(
+                            filePath = filePath,
+                            conflictingHunks = 1,
+                            operation = "approveHunks",
+                            message = "Cannot safely apply edit to $filePath: current contents are unreadable"
+                        )
+                    )
+                readSucceeded = true
+            } else {
+                // Deleted chain head (or a not-yet-created file): transform from empty.
+                currentText = ""
+            }
+
+            val transformed = LineDiffApply.applyDiff(currentText, from = head ?: "", to = desired)
+            if (!transformed.success) {
+                val suffix = if (readSucceeded) diskHashSuffix(currentText) else ""
+                return Result.failure(
+                    conflictFailure(
+                        filePath = filePath,
+                        conflictingHunks = transformed.conflictHunks.coerceAtLeast(1),
+                        operation = "approveHunks",
+                        message = "Cannot safely apply edit to $filePath: file changed since the proposal and the selected hunks no longer apply cleanly (${transformed.conflictHunks} conflicting hunk(s))$suffix"
+                    )
+                )
+            }
+            val transformedContent = transformed.content ?: desired
+
+            if (desired.isEmpty() && baseContent == null) {
+                // CREATE chain with nothing kept: the file must not remain.
+                if (fileUri != null && fs.exists(fileUri) && !fs.deleteFile(fileUri)) {
+                    return Result.failure(IOException("Failed to delete $filePath"))
+                }
+            } else {
+                writeFileContent(fs, rootUri, filePath, transformedContent)
+                    .getOrElse { return Result.failure(it) }
+            }
+
+            underlying.forEach { pendingChangeDao.updateStatus(it.id, ChangeStatus.APPLIED.name) }
+            PendingChangeMetrics.recordApproved()
+            PendingChangeMetrics.recordRebased()
+            Result.success("Applied selected hunks to $filePath")
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun forceApprove(change: PendingChange): Result<String> =
+        operationMutex.withLock { forceApproveInternal(change) }
+
+    private suspend fun forceApproveInternal(change: PendingChange): Result<String> {
+        val fs = fileSystem
+        val rootUri = projectRootUri
+        if (fs == null || rootUri == null) {
+            return Result.failure(IllegalStateException("No project is open"))
+        }
+        return try {
+            if (laterChanges(change).isNotEmpty()) {
+                return Result.failure(
+                    conflictFailure(
+                        filePath = change.filePath,
+                        conflictingHunks = 1,
+                        operation = "forceApprove",
+                        message = "Cannot force approve ${change.filePath}: later changes to the same file still exist"
+                    )
+                )
+            }
+            val successMessage: String
+            when (change.changeType) {
+                ChangeType.EDIT -> {
+                    val proposed = change.proposedContent
+                        ?: return Result.failure(IllegalStateException("Cannot safely apply edit to ${change.filePath}: proposed contents were not recorded"))
+                    writeFileContent(fs, rootUri, change.filePath, proposed)
+                        .getOrElse { return Result.failure(it) }
+                    successMessage = "Applied edit to ${change.filePath}"
+                }
+                ChangeType.CREATE -> {
+                    val proposed = change.proposedContent
+                        ?: return Result.failure(IllegalStateException("Cannot safely approve ${change.filePath}: proposed contents were not recorded"))
+                    writeFileContent(fs, rootUri, change.filePath, proposed)
+                        .getOrElse { return Result.failure(it) }
+                    successMessage = "Created ${change.filePath}"
+                }
+                ChangeType.DELETE -> {
+                    val fileUri = fs.resolveRelativeUri(rootUri, change.filePath)
+                    if (fileUri != null && fs.exists(fileUri) && !fs.deleteFile(fileUri)) {
+                        return Result.failure(IOException("Failed to delete ${change.filePath}"))
+                    }
+                    successMessage = "Deleted ${change.filePath}"
+                }
+            }
+            pendingChangeDao.updateStatus(change.id, ChangeStatus.APPLIED.name)
+            PendingChangeMetrics.recordApproved()
+            Result.success(successMessage)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun forceReject(change: PendingChange): Result<String> =
+        operationMutex.withLock { forceRejectInternal(change) }
+
+    private suspend fun forceRejectInternal(change: PendingChange): Result<String> {
+        val fs = fileSystem
+        val rootUri = projectRootUri
+        if (fs == null || rootUri == null) {
+            return Result.failure(IllegalStateException("Cannot roll back ${change.filePath}: no project is open"))
+        }
+        return try {
+            if (laterChanges(change).isNotEmpty()) {
+                return Result.failure(
+                    conflictFailure(
+                        filePath = change.filePath,
+                        conflictingHunks = 1,
+                        operation = "forceReject",
+                        message = "Cannot force reject ${change.filePath}: later changes to the same file still exist"
+                    )
+                )
+            }
+            when (change.changeType) {
+                ChangeType.EDIT -> {
+                    val original = change.originalContent
+                        ?: return Result.failure(IllegalStateException("Cannot restore ${change.filePath}: original contents were not recorded"))
+                    writeFileContent(fs, rootUri, change.filePath, original)
+                        .getOrElse { return Result.failure(it) }
+                }
+                ChangeType.CREATE -> {
+                    val fileUri = fs.resolveRelativeUri(rootUri, change.filePath)
+                    if (fileUri != null && fs.exists(fileUri) && !fs.deleteFile(fileUri)) {
+                        return Result.failure(IOException("Failed to remove created file ${change.filePath}"))
+                    }
+                }
+                ChangeType.DELETE -> {
+                    val original = change.originalContent
+                        ?: return Result.failure(IllegalStateException("Cannot restore deleted ${change.filePath}: original contents were not recorded"))
+                    writeFileContent(fs, rootUri, change.filePath, original)
+                        .getOrElse { return Result.failure(it) }
+                }
+            }
+            pendingChangeDao.updateStatus(change.id, ChangeStatus.REJECTED.name)
+            PendingChangeMetrics.recordRejected()
+            Result.success("Reverted change for ${change.filePath}")
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Writes [content] to [filePath], creating parent directories/file when the
+     * target does not exist yet. Mirrors the approve-CREATE path: file systems
+     * whose resolve returns null for missing paths (the fake in tests) need the
+     * create-file step, while the real file system also accepts a direct write
+     * to a resolved-but-missing URI — the create step covers both. The path is
+     * re-resolved after creation to refuse targets escaping the project root.
+     */
+    private suspend fun writeFileContent(
+        fs: ProjectFileSystem,
+        rootUri: Uri,
+        filePath: String,
+        content: String
+    ): Result<Unit> {
+        val resolved = fs.resolveRelativeUri(rootUri, filePath)
+        if (resolved != null && fs.exists(resolved)) {
+            fs.writeTextFile(resolved, content)
+            return Result.success(Unit)
+        }
+        val parentUri = resolveOrCreateParent(fs, rootUri, filePath)
+            ?: return Result.failure(IllegalArgumentException("Cannot resolve or create parent directory for: $filePath"))
+        val fileName = filePath.substringAfterLast("/")
+        val targetUri = fs.createFile(parentUri, fileName, mimeTypeForFileName(fileName))
+            ?: return Result.failure(IllegalArgumentException("Failed to create file: $filePath"))
+        if (fs.resolveRelativeUri(rootUri, filePath) == null) {
+            return Result.failure(SecurityException("Target path escapes project root: $filePath"))
+        }
+        fs.writeTextFile(targetUri, content)
+        return Result.success(Unit)
+    }
+
+    private fun splitContentLines(content: String): List<String> =
+        if (content.isEmpty()) {
+            emptyList()
+        } else {
+            content.split('\n').map { line -> line.removeSuffix("\r") }
+        }
 
     suspend fun approveAll(sessionId: String): List<PendingChangeActionResult> {
         val entities = pendingChangeDao.getPendingBySession(sessionId).first()
@@ -325,7 +735,10 @@ class PendingChangeManager @Inject constructor(
         originalContent = originalContent,
         proposedContent = proposedContent,
         createdAt = createdAt,
-        status = status.name
+        status = status.name,
+        // Always derived from the actual contents; any model-provided hashes are ignored.
+        originalHash = ContentHash.sha256Hex(originalContent),
+        proposedHash = ContentHash.sha256Hex(proposedContent)
     )
 }
 
@@ -337,5 +750,7 @@ private fun PendingChangeEntity.toModel() = PendingChange(
     originalContent = originalContent,
     proposedContent = proposedContent,
     createdAt = createdAt,
-    status = ChangeStatus.valueOf(status)
+    status = ChangeStatus.valueOf(status),
+    originalHash = originalHash,
+    proposedHash = proposedHash
 )
