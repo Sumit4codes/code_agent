@@ -254,8 +254,11 @@ fun ChatInputBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Left items: "+" Button and Model Chip
+                        // Left items: "+" Button and Model Chip.
+                        // Weighted so this side shrinks (model name ellipsizes) instead of
+                        // pushing the right-hand RAM/context/send group off the capsule edge.
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -280,7 +283,8 @@ fun ChatInputBar(
                             }
 
                             Surface(
-                                modifier = Modifier.expressiveClickable { showProviderSheet = true },
+                                modifier = Modifier.weight(1f, fill = false)
+                                    .expressiveClickable { showProviderSheet = true },
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -298,6 +302,7 @@ fun ChatInputBar(
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Icon(
