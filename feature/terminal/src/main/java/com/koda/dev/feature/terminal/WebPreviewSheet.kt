@@ -70,7 +70,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -135,7 +134,6 @@ fun WebPreviewSheet(
     val activeUrl = browserState.currentUrl
     var urlInput by remember { mutableStateOf(initialUrl.orEmpty().ifBlank { activeUrl }) }
     var appliedInitialUrl by remember { mutableStateOf<String?>(null) }
-    var webViewHost by remember { mutableStateOf<FrameLayout?>(null) }
 
     LaunchedEffect(browserState.currentUrl) {
         if (browserState.currentUrl.isNotBlank()) {
@@ -189,16 +187,6 @@ fun WebPreviewSheet(
             isKeyboardOpen -> keyboardController?.hide()
             browserState.canGoBack -> viewModel.goBack()
             else -> onDismiss()
-        }
-    }
-
-    // Detach shared WebView when sheet closes WITHOUT destroying it so autonomous agent work persists offscreen.
-    DisposableEffect(webViewHost) {
-        val host = webViewHost
-        onDispose {
-            if (host != null) {
-                viewModel.detachWebView(host)
-            }
         }
     }
 
@@ -663,14 +651,15 @@ fun WebPreviewSheet(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             FrameLayout(ctx).also { frame ->
-                                webViewHost = frame
                                 viewModel.attachWebView(frame)
                             }
                         },
                         update = { frame ->
-                            if (webViewHost !== frame) {
-                                webViewHost = frame
-                            }
+                            viewModel.attachWebView(frame)
+                        },
+                        onRelease = { frame ->
+                            // Detach shared WebView when sheet closes WITHOUT destroying it so autonomous agent work persists offscreen.
+                            viewModel.detachWebView(frame)
                         }
                     )
 

@@ -2,6 +2,7 @@ package com.koda.dev.core.terminal.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -65,6 +67,7 @@ class SandboxedWebViewBrowser @Inject constructor(
 
     private val opMutex = Mutex()
     private val nextConsoleId = AtomicLong(1L)
+    private val webViewContextWrapper = MutableContextWrapper(context)
     private var webView: WebView? = null
     private var activeLoadDeferred: CompletableDeferred<Unit>? = null
     private var viewportWidthPx: Int = DEFAULT_VIEWPORT_WIDTH_PX
@@ -113,6 +116,7 @@ class SandboxedWebViewBrowser @Inject constructor(
      */
     @MainThreadOnly
     fun attachToHost(host: ViewGroup): WebView {
+        webViewContextWrapper.baseContext = host.context
         val wv = ensureWebViewMain()
         val existingParent = wv.parent as? ViewGroup
         if (existingParent !== host) {
@@ -125,6 +129,13 @@ class SandboxedWebViewBrowser @Inject constructor(
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
             )
+            // Ensure a WebView originally created/loaded offscreen resumes rendering when
+            // attached to a live Activity window inside Compose AndroidView.
+            wv.visibility = View.VISIBLE
+            wv.onResume()
+            wv.resumeTimers()
+            wv.requestLayout()
+            wv.invalidate()
         }
         return wv
     }
@@ -133,6 +144,7 @@ class SandboxedWebViewBrowser @Inject constructor(
         val wv = webView ?: return
         if (wv.parent === host) {
             host.removeView(wv)
+            webViewContextWrapper.baseContext = context
         }
     }
 
@@ -228,11 +240,19 @@ class SandboxedWebViewBrowser @Inject constructor(
         } else false
     }
 
-    override suspend fun reload(): Boolean = withContext(Dispatchers.Main) {
-        val wv = webView ?: return@withContext false
-        _state.update { it.copy(errorBanner = null) }
-        wv.reload()
-        true
+    override suspend fun reload(): Boolean {
+        val targetUrl = _state.value.currentUrl
+        val reloadedExisting = withContext(Dispatchers.Main) {
+            val wv = webView ?: return@withContext false
+            _state.update { it.copy(errorBanner = null) }
+            wv.reload()
+            true
+        }
+        if (reloadedExisting) return true
+        if (targetUrl.isNotBlank() && targetUrl != "about:blank") {
+            return navigate(targetUrl, fromAgent = false).success
+        }
+        return false
     }
 
     override suspend fun snapshot(includeHtml: Boolean): BrowserSnapshotResult = opMutex.withLock {
@@ -520,7 +540,8 @@ class SandboxedWebViewBrowser @Inject constructor(
 
     private fun ensureWebViewMain(): WebView {
         webView?.let { return it }
-        val wv = WebView(context).apply {
+        val wv = WebView(webViewContextWrapper).apply {
+            setBackgroundColor(Color.WHITE)
             applySandboxSettings(this)
             applyUserAgentSettings(this, _state.value.userAgentMode)
             configureWebViewCompatBridge(this)
@@ -546,7 +567,7 @@ class SandboxedWebViewBrowser @Inject constructor(
                     resultMsg: Message?
                 ): Boolean {
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                    val popupShim = WebView(context)
+                    val popupShim = WebView(webViewContextWrapper)
                     // Hardening parity: the shim must carry the exact same WebSettings as the
                     // main view (see applySandboxSettings). Without this, API 26–29 defaults
                     // (e.g. allowFileAccess = true) would apply to popup content.
@@ -726,6 +747,35 @@ class SandboxedWebViewBrowser @Inject constructor(
                             0
                         )
                     }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    val reason = if (detail?.didCrash() == true) "crashed" else "was killed by the system"
+                    appendConsole(
+                        BrowserConsoleLevel.ERROR,
+                        "Browser renderer process $reason. Reload to recreate the browser view.",
+                        null,
+                        0
+                    )
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            errorBanner = "Browser renderer $reason. Tap Retry or reload to recover."
+                        )
+                    }
+                    activeLoadDeferred?.complete(Unit)
+                    activeLoadDeferred = null
+                    if (webView === view) {
+                        webView = null
+                    }
+                    runCatching {
+                        (view?.parent as? ViewGroup)?.removeView(view)
+                        view?.destroy()
+                    }
+                    return true
                 }
             }
         }
