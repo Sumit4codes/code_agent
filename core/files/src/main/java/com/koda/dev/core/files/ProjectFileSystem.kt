@@ -5,6 +5,7 @@ import android.net.Uri
 interface ProjectFileSystem {
     suspend fun listChildren(uri: Uri): List<FileNode>
     suspend fun readTextFile(uri: Uri): String?
+    suspend fun readBytes(uri: Uri): ByteArray? = null
     suspend fun writeTextFile(uri: Uri, content: String)
     suspend fun createFile(parentUri: Uri, name: String, mimeType: String): Uri?
     suspend fun createDirectory(parentUri: Uri, name: String): Uri?

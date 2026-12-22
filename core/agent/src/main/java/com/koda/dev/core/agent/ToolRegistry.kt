@@ -292,6 +292,20 @@ object ToolRegistry {
             ),
             readOnly = false
         )
+        register(
+            ToolSpec(
+                name = ToolNames.SHOW_IMAGE,
+                description = "Display a raster image file (.png, .jpg, .jpeg, .webp, .gif) from the workspace directly to the user inline in chat.",
+                parameters = ToolParameters(
+                    properties = mapOf(
+                        "path" to PropertyDef("string", "Workspace-relative path to the image file."),
+                        "caption" to PropertyDef("string", "Optional short caption shown beneath the image.")
+                    ),
+                    required = listOf("path")
+                )
+            ),
+            readOnly = true
+        )
     }
 
     init {

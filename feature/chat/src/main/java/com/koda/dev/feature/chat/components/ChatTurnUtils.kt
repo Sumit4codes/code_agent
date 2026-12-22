@@ -11,24 +11,79 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Consolidates consecutive assistant messages in a single turn so that intermediate tool-execution
- * steps are grouped together with the final turn response, preventing multiple redundant assistant
- * bubbles from cluttering the chat history.
+ * Chronological step inside a grouped assistant turn timeline, preserving the exact
+ * interleaving between model reasoning tokens and tool executions.
  */
-fun groupMessagesIntoTurns(rawMessages: List<Message>): List<Message> {
+sealed interface TimelineEntry {
+    val id: String
+
+    data class Thought(
+        override val id: String,
+        val text: String,
+        val timestamp: Long = 0L
+    ) : TimelineEntry
+
+    data class ToolStep(
+        override val id: String,
+        val toolCall: ToolCallData
+    ) : TimelineEntry
+}
+
+/**
+ * A rendered chat item pairing the merged [Message] with its chronological [timelineEntries].
+ */
+data class GroupedMessage(
+    val message: Message,
+    val timelineEntries: List<TimelineEntry> = emptyList()
+)
+
+/**
+ * Consolidates consecutive assistant messages in a single turn so that intermediate tool-execution
+ * steps are grouped together with the final turn response, while preserving the chronological order
+ * of thoughts and tool calls in [GroupedMessage.timelineEntries].
+ */
+fun groupMessagesIntoTurnItems(rawMessages: List<Message>): List<GroupedMessage> {
     val nonToolMessages = rawMessages.filter { it.role != MessageRole.TOOL }
     if (nonToolMessages.isEmpty()) return emptyList()
 
-    val result = mutableListOf<Message>()
+    val result = mutableListOf<GroupedMessage>()
     val currentAssistantBatch = mutableListOf<Message>()
+
+    fun buildEntries(batch: List<Message>): List<TimelineEntry> {
+        val entries = mutableListOf<TimelineEntry>()
+        var lastThoughtText: String? = null
+        for (step in batch) {
+            val cleanThinking = step.thinking?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanThinking != null && cleanThinking != lastThoughtText) {
+                entries.add(
+                    TimelineEntry.Thought(
+                        id = "thought_${step.id}",
+                        text = cleanThinking,
+                        timestamp = step.timestamp
+                    )
+                )
+                lastThoughtText = cleanThinking
+            }
+            for (tc in step.toolCalls) {
+                entries.add(TimelineEntry.ToolStep(id = tc.id, toolCall = tc))
+            }
+        }
+        return entries
+    }
 
     fun flushAssistantBatch() {
         if (currentAssistantBatch.isEmpty()) return
+        val entries = buildEntries(currentAssistantBatch)
         if (currentAssistantBatch.size == 1) {
-            result.add(currentAssistantBatch.first())
+            result.add(GroupedMessage(currentAssistantBatch.first(), entries))
         } else {
             // Combine all tool calls in chronological order
             val allToolCalls = currentAssistantBatch.flatMap { it.toolCalls }
+
+            // Preserve all attachments across the batch (deduplicated by id)
+            val allAttachments = currentAssistantBatch
+                .flatMap { it.attachments }
+                .distinctBy { it.id }
 
             // Join non-blank content in chronological order, deduplicating consecutive identical thoughts
             val nonBlankContents = currentAssistantBatch
@@ -67,13 +122,17 @@ fun groupMessagesIntoTurns(rawMessages: List<Message>): List<Message> {
             val lastMsg = currentAssistantBatch.last()
 
             // Use firstMsg.id for stable compose identity across streaming steps,
-            // while updating toolCalls, content, thinking, and timestamp to reflect the full turn.
+            // while updating toolCalls, attachments, content, thinking, and timestamp to reflect the full turn.
             result.add(
-                firstMsg.copy(
-                    content = combinedContent,
-                    thinking = combinedThinking,
-                    toolCalls = allToolCalls,
-                    timestamp = lastMsg.timestamp
+                GroupedMessage(
+                    message = firstMsg.copy(
+                        content = combinedContent,
+                        thinking = combinedThinking,
+                        attachments = allAttachments,
+                        toolCalls = allToolCalls,
+                        timestamp = lastMsg.timestamp
+                    ),
+                    timelineEntries = entries
                 )
             )
         }
@@ -85,13 +144,21 @@ fun groupMessagesIntoTurns(rawMessages: List<Message>): List<Message> {
             currentAssistantBatch.add(msg)
         } else {
             flushAssistantBatch()
-            result.add(msg)
+            result.add(GroupedMessage(msg))
         }
     }
     flushAssistantBatch()
 
     return result
 }
+
+/**
+ * Consolidates consecutive assistant messages in a single turn so that intermediate tool-execution
+ * steps are grouped together with the final turn response, preventing multiple redundant assistant
+ * bubbles from cluttering the chat history.
+ */
+fun groupMessagesIntoTurns(rawMessages: List<Message>): List<Message> =
+    groupMessagesIntoTurnItems(rawMessages).map { it.message }
 
 /**
  * Formats a unix timestamp into a relative time string (e.g., "Just now", "2m ago", "1h ago").

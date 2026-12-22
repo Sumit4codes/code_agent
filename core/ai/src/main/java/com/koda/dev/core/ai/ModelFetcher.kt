@@ -133,7 +133,12 @@ class DefaultModelFetcher @Inject constructor(
             val id = obj["id"]?.jsonPrimitive?.contentOrNull
                 ?: obj["name"]?.jsonPrimitive?.contentOrNull
                 ?: obj["display_name"]?.jsonPrimitive?.contentOrNull
-            if (!id.isNullOrBlank()) rawList.add(id)
+            if (!id.isNullOrBlank()) {
+                rawList.add(id)
+                ModelCatalogResolver.parseModalitiesFromJson(obj)?.let { mods ->
+                    ModelCatalogResolver.recordReportedModalities(id, mods)
+                }
+            }
         }
 
         // 2. Check "models" array (Ollama, etc.)
@@ -142,7 +147,12 @@ class DefaultModelFetcher @Inject constructor(
                 val obj = el.jsonObject
                 val id = obj["id"]?.jsonPrimitive?.contentOrNull
                     ?: obj["name"]?.jsonPrimitive?.contentOrNull
-                if (!id.isNullOrBlank()) rawList.add(id)
+                if (!id.isNullOrBlank()) {
+                    rawList.add(id)
+                    ModelCatalogResolver.parseModalitiesFromJson(obj)?.let { mods ->
+                        ModelCatalogResolver.recordReportedModalities(id, mods)
+                    }
+                }
             }
         }
 

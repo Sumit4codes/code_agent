@@ -37,6 +37,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.koda.dev.core.data.sync.SyncAccountInfo
 import com.koda.dev.core.model.GitHostPreset
 import com.koda.dev.core.model.WebSearchEngine
+import com.koda.dev.core.ai.stt.MoonshineDownloadState
+import com.koda.dev.core.model.SttEngine
 import com.koda.dev.core.terminal.GitEnvironmentManager
 import com.koda.dev.core.ui.material.expressiveClickable
 
@@ -45,6 +47,7 @@ internal enum class SettingsDetailSheet {
     SKILLS,
     TERMINAL,
     WEB_SEARCH,
+    VOICE_INPUT,
     GIT,
     SYNC,
     ABOUT,
@@ -1758,6 +1761,161 @@ private fun GitProjectsTabContent(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Save Project Author", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VoiceInputPreferencesDialogContent(
+    selectedEngine: SttEngine,
+    downloadState: MoonshineDownloadState,
+    onSelectEngine: (SttEngine) -> Unit,
+    onDownloadMoonshine: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onDeleteMoonshine: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SttEngine.entries.forEach { engine ->
+            val isSelected = selectedEngine == engine
+            val isMoonshine = engine == SttEngine.MOONSHINE_TINY
+            val isMoonshineReady = downloadState is MoonshineDownloadState.Downloaded
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .expressiveClickable {
+                        if (!isMoonshine || isMoonshineReady) {
+                            onSelectEngine(engine)
+                        }
+                    },
+                shape = RoundedCornerShape(14.dp),
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                } else {
+                    Color(0xFF0D1117)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (isSelected) MaterialTheme.colorScheme.primary else Color(0xFF30363D)
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = {
+                                if (!isMoonshine || isMoonshineReady) {
+                                    onSelectEngine(engine)
+                                }
+                            },
+                            enabled = !isMoonshine || isMoonshineReady
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = engine.displayName,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFFF0F6FC)
+                            )
+                            Text(
+                                text = engine.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF8B949E)
+                            )
+                        }
+                    }
+
+                    if (isMoonshine) {
+                        when (downloadState) {
+                            MoonshineDownloadState.NotDownloaded -> {
+                                Button(
+                                    onClick = onDownloadMoonshine,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Download Model (~35 MB)")
+                                }
+                            }
+                            is MoonshineDownloadState.Downloading -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LinearProgressIndicator(
+                                        progress = { downloadState.progress.coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Downloading ${downloadState.currentFile} (${(downloadState.progress * 100).toInt()}%)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF8B949E),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = onCancelDownload) {
+                                            Text("Cancel")
+                                        }
+                                    }
+                                }
+                            }
+                            is MoonshineDownloadState.Downloaded -> {
+                                val sizeMb = downloadState.sizeBytes / (1024.0 * 1024.0)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Downloaded · ${"%.1f".format(sizeMb)} MB (auto-unloads after 60s idle)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF56D364),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = onDeleteMoonshine) {
+                                        Text("Delete", color = Color(0xFFFF7B72))
+                                    }
+                                }
+                            }
+                            is MoonshineDownloadState.Error -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = downloadState.message,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFFF7B72)
+                                    )
+                                    OutlinedButton(
+                                        onClick = onDownloadMoonshine,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Retry Download")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

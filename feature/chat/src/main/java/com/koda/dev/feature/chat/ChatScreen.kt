@@ -100,7 +100,7 @@ import com.koda.dev.feature.chat.components.MessageItem
 import com.koda.dev.feature.chat.components.PendingChangesBanner
 import com.koda.dev.feature.chat.components.SessionHistorySheet
 import com.koda.dev.feature.chat.components.StreamingBubble
-import com.koda.dev.feature.chat.components.groupMessagesIntoTurns
+import com.koda.dev.feature.chat.components.groupMessagesIntoTurnItems
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -117,12 +117,30 @@ fun ChatScreen(
     val pendingQuestion by viewModel.pendingQuestion.collectAsStateWithLifecycle()
     val deviceMetrics by viewModel.deviceMetrics.collectAsStateWithLifecycle()
     val deviceMetricsHistory by viewModel.deviceMetricsHistory.collectAsStateWithLifecycle()
+    val sttState by viewModel.sttState.collectAsStateWithLifecycle()
     var showHealthSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    var inputText by remember { mutableStateOf("") }
+
+    val appendTranscript: (String) -> Unit = { spoken ->
+        val trimmed = spoken.trim()
+        if (trimmed.isNotEmpty()) {
+            inputText = if (inputText.isBlank()) trimmed else "${inputText.trimEnd()} $trimmed"
+        }
+    }
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.startVoiceInput(onFinalText = appendTranscript)
+        }
+    }
 
     val attachFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -152,7 +170,6 @@ fun ChatScreen(
         }
     }
 
-    var inputText by remember { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showDiffBottomSheet by remember { mutableStateOf(false) }
     var showTerminalSheet by remember { mutableStateOf(false) }
@@ -180,7 +197,7 @@ fun ChatScreen(
     }
 
     val displayMessages = remember(state.messages) {
-        groupMessagesIntoTurns(state.messages)
+        groupMessagesIntoTurnItems(state.messages)
     }
 
     // Total item count in LazyColumn
@@ -358,15 +375,17 @@ fun ChatScreen(
                         ) {
                         items(
                             items = displayMessages,
-                            key = { it.id },
-                            contentType = { it.role.name }
-                        ) { message ->
-                            val isLastItem = message.id == displayMessages.lastOrNull()?.id
+                            key = { it.message.id },
+                            contentType = { it.message.role.name }
+                        ) { grouped ->
+                            val message = grouped.message
+                            val isLastItem = message.id == displayMessages.lastOrNull()?.message?.id
                             val isLive = state.isStreaming && isLastItem
 
                             MessageItem(
                                 message = message,
                                 isLive = isLive,
+                                timelineEntries = grouped.timelineEntries,
                                 pendingChanges = state.pendingChanges,
                                 onApproveChange = { viewModel.approveChange(it) },
                                 onRejectChange = { viewModel.rejectChange(it) },
@@ -847,6 +866,20 @@ fun ChatScreen(
                     ramFreePercent = deviceMetrics?.ramFreePercent,
                     ramRisk = deviceMetrics?.lmkRisk ?: LmkRisk.LOW,
                     onRamClick = { showHealthSheet = true },
+                    sttState = sttState,
+                    onStartVoice = {
+                        val hasAudio = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasAudio) {
+                            viewModel.startVoiceInput(onFinalText = appendTranscript)
+                        } else {
+                            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    onStopVoice = { viewModel.stopVoiceInput() },
+                    onCancelVoice = { viewModel.cancelVoiceInput() },
                     onSelectGoal = {
                         val current = inputText.trim()
                         val newText = if (current.startsWith("/goal", ignoreCase = true)) {

@@ -9,6 +9,7 @@ class FakeProjectFileSystem(
     private val rootPath: String = "content://test/root"
 ) : ProjectFileSystem {
     private val files = mutableMapOf<String, String>()
+    private val binaryFiles = mutableMapOf<String, ByteArray>()
     private val directories = mutableSetOf<String>()
 
     init {
@@ -18,6 +19,14 @@ class FakeProjectFileSystem(
     fun putFile(relativePath: String, content: String) {
         val full = normalize("$rootPath/$relativePath")
         files[full] = content
+        binaryFiles.remove(full)
+        ensureParentDirs(full)
+    }
+
+    fun putBinaryFile(relativePath: String, bytes: ByteArray) {
+        val full = normalize("$rootPath/$relativePath")
+        binaryFiles[full] = bytes
+        files[full] = ""
         ensureParentDirs(full)
     }
 
@@ -112,7 +121,12 @@ class FakeProjectFileSystem(
 
     override suspend fun fileSize(uri: Uri): Long? {
         val path = normalize(uri.toString())
-        return files[path]?.length?.toLong()
+        return binaryFiles[path]?.size?.toLong() ?: files[path]?.length?.toLong()
+    }
+
+    override suspend fun readBytes(uri: Uri): ByteArray? {
+        val path = normalize(uri.toString())
+        return binaryFiles[path] ?: files[path]?.toByteArray()
     }
 
     override suspend fun lastModified(uri: Uri): Long? = System.currentTimeMillis()

@@ -4,6 +4,8 @@ import com.koda.dev.core.ai.AiProvider
 import com.koda.dev.core.ai.ChatMessage
 import com.koda.dev.core.ai.ChatStreamEvent
 import com.koda.dev.core.ai.ChatRequest
+import com.koda.dev.core.ai.ModelCatalogResolver
+import com.koda.dev.core.model.ChatAttachment
 import com.koda.dev.core.model.PendingChange
 import com.koda.dev.core.model.ToolNames
 import kotlinx.coroutines.CancellationException
@@ -44,7 +46,8 @@ sealed class AgentEvent {
         val arguments: String,
         val output: String,
         val success: Boolean,
-        val durationMs: Long
+        val durationMs: Long,
+        val attachments: List<ChatAttachment> = emptyList()
     ) : AgentEvent()
     data class MessageAdded(
         val message: ChatMessage,
@@ -57,13 +60,18 @@ sealed class AgentEvent {
         val noticeMessage: ChatMessage,
         val noticeMessageId: String = UUID.randomUUID().toString()
     ) : AgentEvent()
+    data class WaitingForTasks(
+        val taskIds: List<String>,
+        val summary: String
+    ) : AgentEvent()
 }
 
 @Singleton
 class AgentOrchestrator @Inject constructor(
     private val aiProvider: AiProvider,
     private val toolExecutor: ToolExecutor,
-    private val toolRegistry: ToolRegistry
+    private val toolRegistry: ToolRegistry,
+    private val imageStore: AgentImageStore = NoOpAgentImageStore()
 ) {
     private val mutex = Mutex()
 
@@ -71,6 +79,8 @@ class AgentOrchestrator @Inject constructor(
         const val MAX_CONTEXT_TOKENS = 100_000
         const val AUTO_COMPACT_THRESHOLD = 0.80f
         const val MIN_AUTO_COMPACT_CHARS = 500
+        const val MAX_BACKGROUND_WAIT_CYCLES = 8
+        const val BACKGROUND_TASK_WAIT_TIMEOUT_MS = 30L * 60L * 1000L // 30 minutes
     }
 
     suspend fun run(
@@ -99,7 +109,8 @@ class AgentOrchestrator @Inject constructor(
             append("""
                 ONLINE RESEARCH & SANDBOXED BROWSER:
                 - Use `web_search(query)` and `fetch_web_page(url)` for fast static documentation lookups.
-                - Use `browser_navigate`, `browser_snapshot`, `browser_act`, `browser_screenshot`, and `browser_reset` to open and interact with JavaScript web apps, localhost dev servers, or public HTTPS websites in Koda Dev's sandboxed in-app browser (shared live with Web Preview).
+                - Use `browser_navigate`, `browser_snapshot`, `browser_act`, `browser_screenshot`, and `browser_reset` to open and interact with JavaScript web apps, localhost dev servers, or public HTTPS websites in Koda Dev's sandboxed in-app browser (shared live with Web Preview). `browser_screenshot` captures are automatically displayed inline to the user.
+                - Use `show_image(path, caption?)` to display any raster image file (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) from the workspace inline in the chat stream.
                 - On dynamic SPAs (YouTube, ChatGPT, Notion): `browser_snapshot` pierces open Shadow DOM & same-origin iframes and includes `@(x,y)` coordinates (0..1000). Use `browser_act(action="type", ref=..., text=..., submit=true)` or `press_key(key="Enter")` to submit searches/prompts cleanly, fall back to `tap_at(x=..., y=...)` if a custom widget ignores synthetic `click`, and use `wait(wait_ms=2000)` when waiting for streaming or hydration.
                 - Never try to bypass login walls, Google OAuth WebView blocks, or Cloudflare/CAPTCHA verification (`[ACTION REQUIRED]` in snapshot): stop and ask the user to open Web Preview (`Watch`) to complete authentication or verification manually.
                 - When running a local dev server (`python3 -m http.server`, `npm run dev`, Vite, Flask, etc.), start it with `execute_command(..., is_background=true)` and share direct clickable `http://127.0.0.1:<port>/...` or `http://localhost:<port>/...` links so the user can open it in Web Preview.
@@ -119,7 +130,7 @@ class AgentOrchestrator @Inject constructor(
                 2. ANSWER, THEN KILL: If a task prompts on stdin (license acceptance, `(y/N)`, confirmation), first call `manage_task(action="send_input", task_id="...", input="y")` once — installers like sdkmanager/apt only need a `y`. If it stays silent after that, or you see a [STALL WARNING]/infinite loop, call `manage_task(action="kill", task_id="...")` immediately.
                 3. Maximum 5 background tasks can run at once. Clean up tasks with `kill` when finished or no longer needed.
                 4. NEVER PIPE BUILDS/TESTS TO TAIL OR HEAD: Do NOT pipe long-running, test, or build commands to `tail` or `head` (e.g. `bash build.sh 2>&1 | tail -60` or `./gradlew ... | tail -n 50`). In Unix, `tail` buffers and blocks ALL output until the process exits (EOF), which prevents real-time streaming to the user chat UI and triggers false stall warnings. The task runner and circular buffer already automatically capture and truncate output. Run commands directly (e.g. `bash build.sh` or `./test.sh`).
-                5. NO BUSY-WAIT POLLING: Do NOT poll `manage_task(action="status")` repeatedly in a loop while waiting for a background task to finish. Active background tasks are already monitored live in the user interface. When a long task (build, test, daemon) is running: check status once to confirm it started cleanly, then provide a concise update to the user and END YOUR TURN (do not execute any more tools). The user can steer you or let you know when to proceed. Never loop calling manage_task(status).
+                5. NO BUSY-WAIT POLLING: Do NOT poll `manage_task(action="status")` repeatedly in a loop while waiting for a finite background task (e.g., `git pull`, builds, installs, or tests). After confirming it started cleanly, provide a concise status note and END YOUR TURN without calling more tools — Koda Dev automatically waits for finite tasks to finish and wakes you up with their exit code and output so you can verify the result and deliver your final answer. Explicit daemons started with `is_background=true` (or dev servers with detected URLs) do not block completion.
             """.trimIndent())
             append("\n\n")
             append("""
@@ -178,16 +189,33 @@ class AgentOrchestrator @Inject constructor(
         } else {
             history
         }
+        val supportsVision = ModelCatalogResolver.resolveModalities(model).supportsVisionInput
         val slicedHistory = ContextHygiene.sliceAfterCompaction(sanitizedHistory)
-        val prunedHistory = pruneStatusHistory(slicedHistory)
+        val prunedHistory = pruneStatusHistory(slicedHistory).map { msg ->
+            if (!supportsVision && msg.images.isNotEmpty()) msg.copy(images = emptyList()) else msg
+        }
         messages.addAll(prunedHistory)
-        messages.add(ChatMessage(role = ChatMessage.Role.USER, content = userMessage, images = userImages))
+        val effectiveUserContent = if (userImages.isNotEmpty() && !supportsVision) {
+            val suffix = "\n\n[Note: ${userImages.size} image(s) attached by the user, but model '$model' does not support vision input so image bytes were omitted.]"
+            userMessage + suffix
+        } else {
+            userMessage
+        }
+        messages.add(
+            ChatMessage(
+                role = ChatMessage.Role.USER,
+                content = effectiveUserContent,
+                images = if (supportsVision) userImages else emptyList()
+            )
+        )
 
         var iteration = 0
         var lastAssistantContent = ""
         var consecutiveRunningStatusChecks = 0
         var lastRunningStatusTaskId: String? = null
         var autoCompactionAttempts = 0
+        var backgroundWaitCycles = 0
+        val notifiedStallTaskIds = mutableSetOf<String>()
         val repetitionGuard = RepetitionGuard()
 
         while (currentCoroutineContext().isActive) {
@@ -276,7 +304,7 @@ class AgentOrchestrator @Inject constructor(
             }
 
             val request = ChatRequest(
-                messages = hygieneMessages,
+                messages = hygieneMessages.toList(),
                 model = model,
                 temperature = temperature,
                 maxTokens = maxTokens,
@@ -400,6 +428,70 @@ class AgentOrchestrator @Inject constructor(
                     }
                     continue // Continue loop to address the user's live guidance
                 }
+
+                // Wait reactively for any finite (non-daemon, non-server) background tasks
+                // owned by this session before finishing the turn or firing completion notifications.
+                val pendingFiniteTasks = if (
+                    !lastAssistantContent.startsWith("Error: ") &&
+                    backgroundWaitCycles < MAX_BACKGROUND_WAIT_CYCLES
+                ) {
+                    toolExecutor.activeFiniteOwnedTasks()
+                } else {
+                    emptyList()
+                }
+
+                if (pendingFiniteTasks.isNotEmpty()) {
+                    backgroundWaitCycles++
+                    val watchedIds = pendingFiniteTasks.map { it.taskId }.toSet()
+                    val waitSummary = if (pendingFiniteTasks.size == 1) {
+                        val t = pendingFiniteTasks.first()
+                        "Waiting for ${t.taskId} (${t.command.take(40)}) to finish..."
+                    } else {
+                        "Waiting for ${pendingFiniteTasks.size} background tasks to finish..."
+                    }
+                    onEvent?.invoke(
+                        AgentEvent.WaitingForTasks(
+                            taskIds = pendingFiniteTasks.map { it.taskId },
+                            summary = waitSummary
+                        )
+                    )
+
+                    val wakeup = toolExecutor.awaitOwnedTaskUpdate(
+                        watchedTaskIds = watchedIds,
+                        stalledAlreadyNotified = notifiedStallTaskIds,
+                        timeoutMs = BACKGROUND_TASK_WAIT_TIMEOUT_MS,
+                        shouldAbort = { steeringInbox?.hasPending == true }
+                    )
+
+                    when (wakeup) {
+                        is ToolExecutor.OwnedTaskWakeup.Steered -> {
+                            val steered = steeringInbox?.drain() ?: emptyList()
+                            for (steer in steered) {
+                                val steerMsg = ChatMessage(
+                                    role = ChatMessage.Role.USER,
+                                    content = "<user_steering_guidance>\n${steer.text}\n</user_steering_guidance>"
+                                )
+                                messages.add(steerMsg)
+                                newMessages.add(steerMsg)
+                                onEvent?.invoke(AgentEvent.MessageAdded(steerMsg, messageId = steer.id))
+                            }
+                            continue
+                        }
+                        is ToolExecutor.OwnedTaskWakeup.TaskUpdate -> {
+                            wakeup.stalled.forEach { notifiedStallTaskIds.add(it.taskId) }
+                            val report = formatBackgroundTaskWakeup(wakeup)
+                            messages.add(ChatMessage(role = ChatMessage.Role.USER, content = report))
+                            continue
+                        }
+                        is ToolExecutor.OwnedTaskWakeup.TimedOut -> {
+                            backgroundWaitCycles = MAX_BACKGROUND_WAIT_CYCLES
+                            val ids = wakeup.stillRunningIds.joinToString(", ")
+                            val report = "<background_task_update>\nTimed out waiting for background task(s): $ids after ${BACKGROUND_TASK_WAIT_TIMEOUT_MS / 60_000L} minutes. Summarize the current status and inform the user.\n</background_task_update>"
+                            messages.add(ChatMessage(role = ChatMessage.Role.USER, content = report))
+                            continue
+                        }
+                    }
+                }
                 break
             }
 
@@ -504,6 +596,22 @@ class AgentOrchestrator @Inject constructor(
                     repetitionGuard.recordSuccess(cleanName, tc.arguments)
                 }
 
+                val persistedAttachments = if (result.attachedImages.isNotEmpty()) {
+                    val caption = if (cleanName == ToolNames.SHOW_IMAGE) {
+                        extractJsonStringArg(tc.arguments, "caption")
+                    } else null
+                    result.attachedImages.mapNotNull { img ->
+                        imageStore.saveBase64Image(
+                            base64Data = img.base64Data,
+                            mimeType = img.mimeType,
+                            name = img.name,
+                            caption = caption
+                        )
+                    }
+                } else {
+                    emptyList()
+                }
+
                 onEvent?.invoke(
                     AgentEvent.ToolCallComplete(
                         toolCallId = tc.id,
@@ -511,7 +619,8 @@ class AgentOrchestrator @Inject constructor(
                         arguments = tc.arguments,
                         output = toolOutput,
                         success = result.success,
-                        durationMs = duration
+                        durationMs = duration,
+                        attachments = persistedAttachments
                     )
                 )
 
@@ -528,16 +637,21 @@ class AgentOrchestrator @Inject constructor(
                     pruneSupersededStatusChecks(messages, manageTaskId)
                 }
 
+                val finalToolOutput = if (result.attachedImages.isNotEmpty() && cleanName != ToolNames.SHOW_IMAGE && !supportsVision) {
+                    "$toolOutput\n\n[Note: Screenshot was saved and displayed inline to the user, but model '$model' does not support vision input so image bytes were omitted. Use browser_snapshot for text inspection.]"
+                } else {
+                    toolOutput
+                }
                 val toolMsg = ChatMessage(
                     role = ChatMessage.Role.TOOL,
-                    content = toolOutput,
+                    content = finalToolOutput,
                     toolCallId = tc.id
                 )
                 messages.add(toolMsg)
                 newMessages.add(toolMsg)
                 onEvent?.invoke(AgentEvent.MessageAdded(toolMsg))
 
-                if (result.attachedImages.isNotEmpty()) {
+                if (result.attachedImages.isNotEmpty() && cleanName != ToolNames.SHOW_IMAGE && supportsVision) {
                     val obsMsg = ChatMessage(
                         role = ChatMessage.Role.USER,
                         content = "${ContextHygiene.SCREENSHOT_OBSERVATION_PREFIX} captured from $cleanName]",
@@ -649,4 +763,45 @@ internal fun canAutoCompact(messages: List<ChatMessage>): Boolean {
     if (endIndex - startIndex < 2) return false
     val candidateChars = messages.subList(startIndex, endIndex).sumOf { it.content.length }
     return candidateChars >= AgentOrchestrator.MIN_AUTO_COMPACT_CHARS
+}
+
+internal fun extractJsonStringArg(argumentsJson: String, key: String): String? {
+    return runCatching {
+        val obj = kotlinx.serialization.json.Json.parseToJsonElement(argumentsJson)
+            as? kotlinx.serialization.json.JsonObject ?: return null
+        val prim = obj[key] as? kotlinx.serialization.json.JsonPrimitive ?: return null
+        if (!prim.isString) return null
+        prim.content.trim().takeIf { it.isNotEmpty() }
+    }.getOrNull()
+}
+
+internal fun formatBackgroundTaskWakeup(update: ToolExecutor.OwnedTaskWakeup.TaskUpdate): String {
+    return buildString {
+        appendLine("<background_task_update>")
+        for (task in update.completed) {
+            val status = if (task.exitCode == 0) "SUCCEEDED (exit code 0)" else "EXITED (exit code ${task.exitCode ?: "unknown"})"
+            appendLine("Task '${task.taskId}' ($status) after ${task.runtimeSeconds}s: `${task.command}`")
+            val tail = task.recentOutput.trim()
+            if (tail.isNotEmpty()) {
+                appendLine("Recent output:")
+                appendLine(tail.takeLast(2000))
+            }
+            appendLine()
+        }
+        for (task in update.stalled) {
+            appendLine("Task '${task.taskId}' appears STALLED (no output for ${task.silenceSeconds}s): `${task.command}`")
+            val tail = task.recentOutput.trim()
+            if (tail.isNotEmpty()) {
+                appendLine("Recent output:")
+                appendLine(tail.takeLast(1200))
+            }
+            appendLine("Check if it is waiting on stdin (`manage_task(action='send_input', ...)`) or stuck (`manage_task(action='kill', ...)`).")
+            appendLine()
+        }
+        if (update.stillRunningIds.isNotEmpty()) {
+            appendLine("Still running: ${update.stillRunningIds.joinToString(", ")}")
+        }
+        appendLine("Inspect the result above and continue or give your final verified response to the user.")
+        append("</background_task_update>")
+    }
 }

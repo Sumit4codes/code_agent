@@ -56,6 +56,19 @@ class FileProjectFileSystem(
         }
     }
 
+    override suspend fun readBytes(uri: Uri): ByteArray? = withContext(dispatchers.io) {
+        try {
+            val file = uriToFile(uri)
+            if (file.exists() && file.isFile) {
+                file.readBytes()
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     override suspend fun writeTextFile(uri: Uri, content: String) = withContext(dispatchers.io) {
         val file = uriToFile(uri)
         file.parentFile?.mkdirs()

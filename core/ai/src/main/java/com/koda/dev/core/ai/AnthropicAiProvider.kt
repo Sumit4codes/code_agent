@@ -75,13 +75,24 @@ class AnthropicAiProvider(
                         obj["max_tokens"]
                     ).mapNotNull { it?.jsonPrimitive?.intOrNull }.firstOrNull()
 
+                    val reportedModalities = ModelCatalogResolver.parseModalitiesFromJson(obj)
+                    if (reportedModalities != null) {
+                        ModelCatalogResolver.recordReportedModalities(id, reportedModalities)
+                    }
+                    val resolvedModalities = ModelCatalogResolver.resolveModalities(
+                        modelId = id,
+                        providerReported = reportedModalities
+                    )
+
                     ModelInfo(
                         id = id,
                         name = displayName,
                         contextWindow = ModelCatalogResolver.resolveContextLimit(
                             modelId = id,
                             providerReportedWindow = ctx
-                        )
+                        ),
+                        inputModalities = resolvedModalities.input,
+                        outputModalities = resolvedModalities.output
                     )
                 } ?: emptyList()
             }

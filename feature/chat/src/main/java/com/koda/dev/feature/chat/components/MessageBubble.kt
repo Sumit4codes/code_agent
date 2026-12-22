@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +71,7 @@ fun MessageItem(
     message: Message,
     modifier: Modifier = Modifier,
     isLive: Boolean = false,
+    timelineEntries: List<TimelineEntry> = emptyList(),
     pendingChanges: List<PendingChange> = emptyList(),
     onApproveChange: ((PendingChange) -> Unit)? = null,
     onRejectChange: ((PendingChange) -> Unit)? = null,
@@ -82,6 +84,7 @@ fun MessageItem(
             message = message,
             modifier = modifier,
             isLive = isLive,
+            timelineEntries = timelineEntries,
             pendingChanges = pendingChanges,
             onApproveChange = onApproveChange,
             onRejectChange = onRejectChange,
@@ -308,6 +311,7 @@ fun AssistantMessageBubble(
     message: Message,
     modifier: Modifier = Modifier,
     isLive: Boolean = false,
+    timelineEntries: List<TimelineEntry> = emptyList(),
     pendingChanges: List<PendingChange> = emptyList(),
     onApproveChange: ((PendingChange) -> Unit)? = null,
     onRejectChange: ((PendingChange) -> Unit)? = null,
@@ -338,23 +342,27 @@ fun AssistantMessageBubble(
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 0. Collapsible Model Thought Process (when model supports/emitted reasoning)
-        if (!message.thinking.isNullOrBlank()) {
-            ThinkingProcessCard(
-                thinkingText = message.thinking.orEmpty(),
-                isLive = false,
-                autoCollapse = true,
-                blockKey = "thinking_${message.id}"
-            )
-        }
-
-        // 1. Collapsible Activity Timeline ("Worked for 1m ⌄")
-        if (message.toolCalls.isNotEmpty()) {
+        // 1. Collapsible Activity Timeline with interleaved reasoning ("Worked for 1m ⌄")
+        val hasTimelineEntries = timelineEntries.isNotEmpty()
+        val hasToolCalls = message.toolCalls.isNotEmpty()
+        if (hasToolCalls) {
             AgentTimelineView(
                 toolCalls = message.toolCalls,
                 isLive = isLive,
-                messageId = message.id
+                messageId = message.id,
+                timelineEntries = timelineEntries
             )
+        } else if (!message.thinking.isNullOrBlank() || hasTimelineEntries) {
+            val standaloneThinking = message.thinking?.takeIf { it.isNotBlank() }
+                ?: timelineEntries.filterIsInstance<TimelineEntry.Thought>().joinToString("\n\n") { it.text }
+            if (standaloneThinking.isNotBlank()) {
+                ThinkingProcessCard(
+                    thinkingText = standaloneThinking,
+                    isLive = false,
+                    autoCollapse = true,
+                    blockKey = "thinking_${message.id}"
+                )
+            }
         }
 
         // 2. Diff Review Pill ("1 file changed +103 -22  ›   [ Review ]")
@@ -368,6 +376,14 @@ fun AssistantMessageBubble(
         // 3. Assistant Output Markdown Text
         if (message.content.isNotBlank()) {
             MarkdownText(content = message.content)
+        }
+
+        // 3b. Inline images produced by browser_screenshot or show_image
+        val imageAttachments = remember(message.attachments) {
+            message.attachments.filter { it.type == AttachmentType.IMAGE }
+        }
+        if (imageAttachments.isNotEmpty()) {
+            AssistantImageGallery(images = imageAttachments)
         }
 
         // 4. Clean Turn Footer: Relative timestamp + Copy action
@@ -411,6 +427,142 @@ fun AssistantMessageBubble(
                         contentDescription = "Copy message",
                         modifier = Modifier.size(14.dp),
                         tint = if (copied) semanticColors.diffAdded else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantImageGallery(images: List<ChatAttachment>) {
+    var previewAttachment by remember { mutableStateOf<ChatAttachment?>(null) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        images.forEach { attachment ->
+            AssistantImageCard(
+                attachment = attachment,
+                onClick = { previewAttachment = attachment }
+            )
+        }
+    }
+
+    previewAttachment?.let { selected ->
+        ImagePreviewDialog(
+            attachment = selected,
+            onDismiss = { previewAttachment = null }
+        )
+    }
+}
+
+@Composable
+private fun AssistantImageCard(
+    attachment: ChatAttachment,
+    onClick: () -> Unit
+) {
+    val fileExists = remember(attachment.localFilePath) {
+        !attachment.localFilePath.isNullOrBlank() && File(attachment.localFilePath!!).exists()
+    }
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, attachment.localFilePath) {
+        val path = attachment.localFilePath
+        value = if (!path.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    com.koda.dev.feature.chat.decodeSampledBitmap(File(path), maxDimensionPx = 1024)
+                }.getOrNull()
+            }
+        } else null
+    }
+
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .expressiveClickable(enabled = fileExists, onClick = onClick),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (bitmap != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = bitmap!!.asImageBitmap(),
+                        contentDescription = attachment.textContent ?: attachment.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 320.dp)
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Image,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (fileExists) "Loading ${attachment.name}..." else "Image unavailable: ${attachment.name}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (bitmap != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
+                        val caption = attachment.textContent
+                        Text(
+                            text = if (!caption.isNullOrBlank()) caption else attachment.name,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!caption.isNullOrBlank()) {
+                            Text(
+                                text = attachment.name,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Text(
+                        text = formatAttachmentBytes(attachment.sizeBytes),
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

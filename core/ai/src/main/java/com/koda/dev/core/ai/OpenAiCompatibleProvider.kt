@@ -87,11 +87,21 @@ class OpenAiCompatibleProvider(
                         modelId = id,
                         providerReportedWindow = ctx
                     )
+                    val reportedModalities = ModelCatalogResolver.parseModalitiesFromJson(obj)
+                    if (reportedModalities != null) {
+                        ModelCatalogResolver.recordReportedModalities(id, reportedModalities)
+                    }
+                    val resolvedModalities = ModelCatalogResolver.resolveModalities(
+                        modelId = id,
+                        providerReported = reportedModalities
+                    )
 
                     ModelInfo(
                         id = id,
                         name = id,
-                        contextWindow = resolvedContext
+                        contextWindow = resolvedContext,
+                        inputModalities = resolvedModalities.input,
+                        outputModalities = resolvedModalities.output
                     )
                 } ?: emptyList()
             }

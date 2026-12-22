@@ -68,9 +68,13 @@ fun AgentTimelineView(
     isLive: Boolean,
     messageId: String,
     modifier: Modifier = Modifier,
+    timelineEntries: List<TimelineEntry> = emptyList(),
     projectName: String = "code_agent"
 ) {
-    if (toolCalls.isEmpty()) return
+    val hasInterleavedThoughts = remember(timelineEntries) {
+        timelineEntries.any { it is TimelineEntry.Thought }
+    }
+    if (toolCalls.isEmpty() && !hasInterleavedThoughts) return
 
     // Auto-collapse on completion, auto-expand while actively executing
     var isExpanded by rememberSaveable(messageId) { mutableStateOf(isLive) }
@@ -87,13 +91,22 @@ fun AgentTimelineView(
         deduped.map { toHumanAction(it, "~/code_agent") }
     }
 
+    val thoughtCount = remember(timelineEntries) {
+        timelineEntries.count { it is TimelineEntry.Thought }
+    }
+
     val totalDurationMs = remember(toolCalls) {
         toolCalls.mapNotNull { it.durationMs }.sum().takeIf { it > 0L }
             ?: (toolCalls.size * 2500L) // graceful fallback
     }
 
-    val workedLabel = remember(totalDurationMs, isLive) {
-        if (isLive) "Working..." else formatWorkedDuration(totalDurationMs)
+    val workedLabel = remember(totalDurationMs, isLive, toolCalls.size, thoughtCount) {
+        when {
+            isLive -> "Working..."
+            toolCalls.isEmpty() && thoughtCount == 1 -> "Thought"
+            toolCalls.isEmpty() -> "Thought ($thoughtCount steps)"
+            else -> formatWorkedDuration(totalDurationMs)
+        }
     }
 
     val isRunning = isLive && toolCalls.any { it.result == null }
@@ -159,113 +172,104 @@ fun AgentTimelineView(
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, top = 4.dp, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Group actions by category if there are several
-                val grouped = remember(actions) {
-                    actions.groupBy { it.category }
+            if (hasInterleavedThoughts) {
+                val interleavedItems = remember(timelineEntries, projectName) {
+                    buildInterleavedDisplayEntries(timelineEntries, "~/code_agent")
                 }
-
-                for ((category, categoryActions) in grouped) {
-                    var categoryExpanded by remember(messageId, category) { mutableStateOf(true) }
-
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        // Category Header (e.g. "Ran commands ⌄")
-                        if (grouped.size > 1 || categoryActions.size > 2) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable { categoryExpanded = !categoryExpanded }
-                                    .padding(vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = category,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium
-                                    ),
-                                    color = Color(0xFF8B949E)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, top = 4.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    for (item in interleavedItems) {
+                        when (item) {
+                            is InterleavedDisplayItem.Thought -> {
+                                ThinkingProcessCard(
+                                    thinkingText = item.text,
+                                    isLive = false,
+                                    autoCollapse = true,
+                                    blockKey = "${messageId}_${item.id}",
+                                    label = "Thought"
                                 )
-                                Icon(
-                                    imageVector = if (categoryExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = Color(0xFF6E7681)
+                            }
+                            is InterleavedDisplayItem.Action -> {
+                                ActionStepItem(
+                                    action = item.action,
+                                    isExpanded = expandedActions[item.action.id] ?: false,
+                                    onToggle = {
+                                        expandedActions[item.action.id] = !(expandedActions[item.action.id] ?: false)
+                                    },
+                                    projectName = projectName
                                 )
                             }
                         }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, top = 4.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // Group actions by category if there are several
+                    val grouped = remember(actions) {
+                        actions.groupBy { it.category }
+                    }
 
-                        // Child Action Items
-                        AnimatedVisibility(
-                            visible = categoryExpanded,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = if (grouped.size > 1 || categoryActions.size > 2) 10.dp else 0.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                    for ((category, categoryActions) in grouped) {
+                        var categoryExpanded by remember(messageId, category) { mutableStateOf(true) }
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Category Header (e.g. "Ran commands ⌄")
+                            if (grouped.size > 1 || categoryActions.size > 2) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable { categoryExpanded = !categoryExpanded }
+                                        .padding(vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = category,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = Color(0xFF8B949E)
+                                    )
+                                    Icon(
+                                        imageVector = if (categoryExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = Color(0xFF6E7681)
+                                    )
+                                }
+                            }
+
+                            // Child Action Items
+                            AnimatedVisibility(
+                                visible = categoryExpanded,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically()
                             ) {
-                                for (action in categoryActions) {
-                                    val isActionExpanded = expandedActions[action.id] ?: false
-
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        // Step Row: "Ran check git status ⌄"
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .clickable {
-                                                    expandedActions[action.id] = !isActionExpanded
-                                                }
-                                                .padding(vertical = 2.dp)
-                                        ) {
-                                            Text(
-                                                text = action.title,
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontSize = 12.sp,
-                                                    fontWeight = if (isActionExpanded) FontWeight.Medium else FontWeight.Normal
-                                                ),
-                                                color = if (action.isError) Color(0xFFF85149) else Color(0xFF8B949E),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (action.isTerminal && !action.commandLine.isNullOrBlank() && !action.title.contains(action.commandLine.take(15))) {
-                                                Text(
-                                                    text = "(${action.commandLine.take(30)}${if (action.commandLine.length > 30) "..." else ""})",
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        fontFamily = FontFamily.Monospace,
-                                                        fontSize = 11.sp
-                                                    ),
-                                                    color = Color(0xFF6E7681),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Icon(
-                                                imageVector = if (isActionExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(13.dp),
-                                                tint = Color(0xFF6E7681)
-                                            )
-                                        }
-
-                                        // Detailed Output / Terminal Box when step is expanded
-                                        AnimatedVisibility(
-                                            visible = isActionExpanded,
-                                            enter = fadeIn() + expandVertically(),
-                                            exit = fadeOut() + shrinkVertically()
-                                        ) {
-                                            TerminalOutputCard(action = action, projectName = projectName)
-                                        }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = if (grouped.size > 1 || categoryActions.size > 2) 10.dp else 0.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    for (action in categoryActions) {
+                                        ActionStepItem(
+                                            action = action,
+                                            isExpanded = expandedActions[action.id] ?: false,
+                                            onToggle = {
+                                                expandedActions[action.id] = !(expandedActions[action.id] ?: false)
+                                            },
+                                            projectName = projectName
+                                        )
                                     }
                                 }
                             }
@@ -273,6 +277,100 @@ fun AgentTimelineView(
                     }
                 }
             }
+        }
+    }
+}
+
+private sealed interface InterleavedDisplayItem {
+    data class Thought(val id: String, val text: String) : InterleavedDisplayItem
+    data class Action(val action: HumanAction) : InterleavedDisplayItem
+}
+
+private fun buildInterleavedDisplayEntries(
+    timelineEntries: List<TimelineEntry>,
+    projectPath: String
+): List<InterleavedDisplayItem> {
+    val result = mutableListOf<InterleavedDisplayItem>()
+    val pendingToolCalls = mutableListOf<ToolCallData>()
+
+    fun flushTools() {
+        if (pendingToolCalls.isEmpty()) return
+        val deduped = deduplicateToolCallsForDisplay(pendingToolCalls)
+        for (tc in deduped) {
+            result.add(InterleavedDisplayItem.Action(toHumanAction(tc, projectPath)))
+        }
+        pendingToolCalls.clear()
+    }
+
+    for (entry in timelineEntries) {
+        when (entry) {
+            is TimelineEntry.Thought -> {
+                flushTools()
+                result.add(InterleavedDisplayItem.Thought(entry.id, entry.text))
+            }
+            is TimelineEntry.ToolStep -> {
+                pendingToolCalls.add(entry.toolCall)
+            }
+        }
+    }
+    flushTools()
+    return result
+}
+
+@Composable
+private fun ActionStepItem(
+    action: HumanAction,
+    isExpanded: Boolean,
+    onToggle: () -> Unit,
+    projectName: String
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Step Row: "Ran check git status ⌄"
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onToggle)
+                .padding(vertical = 2.dp)
+        ) {
+            Text(
+                text = action.title,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 12.sp,
+                    fontWeight = if (isExpanded) FontWeight.Medium else FontWeight.Normal
+                ),
+                color = if (action.isError) Color(0xFFF85149) else Color(0xFF8B949E),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (action.isTerminal && !action.commandLine.isNullOrBlank() && !action.title.contains(action.commandLine.take(15))) {
+                Text(
+                    text = "(${action.commandLine.take(30)}${if (action.commandLine.length > 30) "..." else ""})",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    ),
+                    color = Color(0xFF6E7681),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = Color(0xFF6E7681)
+            )
+        }
+
+        // Detailed Output / Terminal Box when step is expanded
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            TerminalOutputCard(action = action, projectName = projectName)
         }
     }
 }

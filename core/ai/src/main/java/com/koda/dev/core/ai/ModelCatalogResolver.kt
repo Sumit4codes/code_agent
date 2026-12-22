@@ -1,16 +1,53 @@
 package com.koda.dev.core.ai
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.util.concurrent.ConcurrentHashMap
+
+data class ModelModalities(
+    val input: Set<Modality>,
+    val output: Set<Modality>
+) {
+    val supportsVisionInput: Boolean get() = Modality.IMAGE in input
+    val supportsAudioInput: Boolean get() = Modality.AUDIO in input
+    val supportsAudioOutput: Boolean get() = Modality.AUDIO in output
+    val supportsImageOutput: Boolean get() = Modality.IMAGE in output
+}
+
 /**
- * Resolves context window token limits for AI models using a 4-tier resolution hierarchy:
- * 1. User manual override (from settings)
- * 2. Provider API metadata (reported in /models response)
+ * Resolves context window token limits and input/output modalities for AI models using a
+ * multi-tier resolution hierarchy:
+ * 1. User manual override (from settings, for context window)
+ * 2. Provider API metadata (reported in /models response, live or cached)
  * 3. Static known catalog table
  * 4. Architectural model family pattern heuristics
- * 5. Safe fallback default (128,000 tokens)
+ * 5. Safe fallback default (128,000 tokens / TEXT -> TEXT)
  */
 object ModelCatalogResolver {
 
     const val DEFAULT_CONTEXT_WINDOW = 128_000
+    val DEFAULT_MODALITIES = ModelModalities(
+        input = setOf(Modality.TEXT),
+        output = setOf(Modality.TEXT)
+    )
+
+    private val reportedModalitiesCache = ConcurrentHashMap<String, ModelModalities>()
+
+    private val TEXT_ONLY = ModelModalities(setOf(Modality.TEXT), setOf(Modality.TEXT))
+    private val TEXT_AND_IMAGE_IN = ModelModalities(setOf(Modality.TEXT, Modality.IMAGE), setOf(Modality.TEXT))
+    private val GEMINI_MULTIMODAL = ModelModalities(
+        setOf(Modality.TEXT, Modality.IMAGE, Modality.AUDIO, Modality.VIDEO),
+        setOf(Modality.TEXT)
+    )
+    private val AUDIO_IN_TEXT_OUT = ModelModalities(setOf(Modality.AUDIO), setOf(Modality.TEXT))
+    private val TEXT_IN_AUDIO_OUT = ModelModalities(setOf(Modality.TEXT), setOf(Modality.AUDIO))
+    private val TEXT_IN_IMAGE_OUT = ModelModalities(setOf(Modality.TEXT), setOf(Modality.IMAGE))
+    private val TEXT_AUDIO_DUPLEX = ModelModalities(
+        setOf(Modality.TEXT, Modality.AUDIO),
+        setOf(Modality.TEXT, Modality.AUDIO)
+    )
 
     /**
      * Known static limits for common models (especially when the provider /models endpoint
@@ -134,5 +171,174 @@ object ModelCatalogResolver {
             cleanId.contains("qwen") || cleanId.contains("phi") || cleanId.contains("mistral") -> 32_768
             else -> DEFAULT_CONTEXT_WINDOW
         }
+    }
+
+    private val STATIC_MODALITIES: Map<String, ModelModalities> = mapOf(
+        // Gemini family
+        "gemini-2.5-pro" to GEMINI_MULTIMODAL,
+        "gemini-2.5-flash" to GEMINI_MULTIMODAL,
+        "gemini-2.0-pro" to GEMINI_MULTIMODAL,
+        "gemini-2.0-flash" to GEMINI_MULTIMODAL,
+        "gemini-1.5-pro" to GEMINI_MULTIMODAL,
+        "gemini-1.5-flash" to GEMINI_MULTIMODAL,
+
+        // Anthropic family
+        "claude-3-7-sonnet" to TEXT_AND_IMAGE_IN,
+        "claude-3-5-sonnet" to TEXT_AND_IMAGE_IN,
+        "claude-3-5-haiku" to TEXT_AND_IMAGE_IN,
+        "claude-3-opus" to TEXT_AND_IMAGE_IN,
+        "claude-3-sonnet" to TEXT_AND_IMAGE_IN,
+        "claude-3-haiku" to TEXT_AND_IMAGE_IN,
+
+        // OpenAI family
+        "gpt-4o-audio-preview" to TEXT_AUDIO_DUPLEX,
+        "gpt-4o-mini-audio-preview" to TEXT_AUDIO_DUPLEX,
+        "gpt-4o" to TEXT_AND_IMAGE_IN,
+        "gpt-4o-mini" to TEXT_AND_IMAGE_IN,
+        "gpt-4-turbo" to TEXT_AND_IMAGE_IN,
+        "gpt-4.1" to TEXT_AND_IMAGE_IN,
+        "gpt-4.5" to TEXT_AND_IMAGE_IN,
+        "o1-mini" to TEXT_ONLY,
+        "o1-preview" to TEXT_ONLY,
+        "o1" to TEXT_AND_IMAGE_IN,
+        "o3-mini" to TEXT_ONLY,
+        "o3" to TEXT_AND_IMAGE_IN,
+        "o4-mini" to TEXT_AND_IMAGE_IN,
+
+        // NVIDIA NIM / Nemotron family
+        "nvidia/nemotron-3.5-super-vl-120b-a12b" to TEXT_AND_IMAGE_IN,
+        "nvidia/nemotron-3.5-super-vl:free" to TEXT_AND_IMAGE_IN,
+        "nvidia/nemotron-3.5-lightning:free" to TEXT_ONLY,
+        "nvidia/llama-3.1-nemotron-70b-instruct" to TEXT_ONLY,
+        "meta/llama-3.3-70b-instruct" to TEXT_ONLY,
+        "meta/llama-3.1-70b-instruct" to TEXT_ONLY,
+        "meta/llama-3.1-8b-instruct" to TEXT_ONLY,
+        "meta/llama-3.1-405b-instruct" to TEXT_ONLY,
+
+        // Known text-only coding/reasoning models
+        "cohere/north-mini-code:free" to TEXT_ONLY,
+        "deepseek-r1" to TEXT_ONLY,
+        "deepseek-chat" to TEXT_ONLY,
+        "deepseek-reasoner" to TEXT_ONLY,
+        "deepseek-v3" to TEXT_ONLY,
+        "qwen-2.5-coder" to TEXT_ONLY,
+        "qwen2.5-coder" to TEXT_ONLY,
+        "codestral-latest" to TEXT_ONLY
+    )
+
+    fun recordReportedModalities(modelId: String, modalities: ModelModalities) {
+        val cleanId = modelId.trim().lowercase()
+        if (cleanId.isNotEmpty() && modalities.input.isNotEmpty()) {
+            reportedModalitiesCache[cleanId] = modalities
+        }
+    }
+
+    internal fun clearReportedModalitiesCache() {
+        reportedModalitiesCache.clear()
+    }
+
+    /**
+     * Parses input/output modalities from an OpenRouter/Kilo/OpenAI-compatible `/models` entry.
+     * Supports:
+     * - `architecture.input_modalities` / `architecture.output_modalities` arrays
+     * - top-level `input_modalities` / `output_modalities` arrays
+     * - `architecture.modality` shorthand string (e.g. `"text+image->text"`)
+     */
+    fun parseModalitiesFromJson(obj: JsonObject): ModelModalities? {
+        val arch = obj["architecture"] as? JsonObject
+
+        val inputArray = (arch?.get("input_modalities") as? JsonArray)
+            ?: (obj["input_modalities"] as? JsonArray)
+        val outputArray = (arch?.get("output_modalities") as? JsonArray)
+            ?: (obj["output_modalities"] as? JsonArray)
+
+        if (inputArray != null || outputArray != null) {
+            val inputs = inputArray?.let(::parseModalityArray).orEmpty().ifEmpty { setOf(Modality.TEXT) }
+            val outputs = outputArray?.let(::parseModalityArray).orEmpty().ifEmpty { setOf(Modality.TEXT) }
+            return ModelModalities(input = inputs, output = outputs)
+        }
+
+        val modalityStr = arch?.get("modality")?.jsonPrimitive?.contentOrNull?.trim()
+            ?: obj["modality"]?.jsonPrimitive?.contentOrNull?.trim()
+        if (!modalityStr.isNullOrBlank() && modalityStr.contains("->")) {
+            val (inPart, outPart) = modalityStr.split("->", limit = 2)
+            val inputs = parseModalityTokenList(inPart).ifEmpty { setOf(Modality.TEXT) }
+            val outputs = parseModalityTokenList(outPart).ifEmpty { setOf(Modality.TEXT) }
+            return ModelModalities(input = inputs, output = outputs)
+        }
+
+        return null
+    }
+
+    /**
+     * Resolves input/output modalities using the priority chain:
+     * 1. Explicit provider-reported metadata
+     * 2. Cached provider-reported metadata from prior `/models` calls
+     * 3. Static catalog table (exact match, then longest key match)
+     * 4. Model family pattern heuristics
+     * 5. Conservative fallback: TEXT -> TEXT
+     */
+    fun resolveModalities(
+        modelId: String,
+        providerReported: ModelModalities? = null
+    ): ModelModalities {
+        if (providerReported != null && providerReported.input.isNotEmpty()) {
+            return providerReported
+        }
+
+        val cleanId = modelId.trim().lowercase()
+        if (cleanId.isBlank()) return DEFAULT_MODALITIES
+
+        reportedModalitiesCache[cleanId]?.let { return it }
+
+        STATIC_MODALITIES[cleanId]?.let { return it }
+        var bestMatch: ModelModalities? = null
+        var bestLen = -1
+        for ((key, mods) in STATIC_MODALITIES) {
+            if (key.length > bestLen && (cleanId.endsWith(key) || cleanId.contains(key))) {
+                bestMatch = mods
+                bestLen = key.length
+            }
+        }
+        if (bestMatch != null) return bestMatch
+
+        return when {
+            cleanId.contains("whisper") -> AUDIO_IN_TEXT_OUT
+            cleanId.contains("tts") -> TEXT_IN_AUDIO_OUT
+            cleanId.contains("dall-e") || cleanId.contains("gpt-image") ||
+                cleanId.contains("imagen") || cleanId.contains("flux") -> TEXT_IN_IMAGE_OUT
+            cleanId.contains("audio-preview") || cleanId.contains("realtime") -> TEXT_AUDIO_DUPLEX
+            cleanId.contains("gemini") && !cleanId.contains("embedding") -> GEMINI_MULTIMODAL
+            cleanId.contains("claude-3") || cleanId.contains("claude-4") ||
+                cleanId.contains("claude-sonnet") || cleanId.contains("claude-opus") ||
+                cleanId.contains("claude-haiku") -> TEXT_AND_IMAGE_IN
+            cleanId.contains("gpt-4o") || cleanId.contains("gpt-4.1") ||
+                cleanId.contains("gpt-4.5") || cleanId.contains("gpt-4-turbo") ||
+                cleanId.contains("gpt-5") || cleanId.contains("o4-") -> TEXT_AND_IMAGE_IN
+            cleanId.contains("-vl") || cleanId.contains("_vl") ||
+                cleanId.contains("vision") || cleanId.contains("llava") ||
+                cleanId.contains("pixtral") || cleanId.contains("internvl") ||
+                cleanId.contains("minicpm-v") || cleanId.contains("gemma-3") -> TEXT_AND_IMAGE_IN
+            else -> DEFAULT_MODALITIES
+        }
+    }
+
+    private fun parseModalityArray(array: JsonArray): Set<Modality> =
+        array.mapNotNull { el ->
+            el.jsonPrimitive.contentOrNull?.let(::tokenToModality)
+        }.toSet()
+
+    private fun parseModalityTokenList(raw: String): Set<Modality> =
+        raw.split('+', ',', ' ')
+            .mapNotNull { tokenToModality(it) }
+            .toSet()
+
+    private fun tokenToModality(raw: String): Modality? = when (raw.trim().lowercase()) {
+        "text" -> Modality.TEXT
+        "image", "vision" -> Modality.IMAGE
+        "audio", "speech" -> Modality.AUDIO
+        "video" -> Modality.VIDEO
+        "file", "pdf", "document" -> Modality.FILE
+        else -> null
     }
 }

@@ -364,4 +364,106 @@ class ChatTurnUtilsTest {
         )
         assertEquals("Browser tap @(350,600)", tap.title)
     }
+
+    @Test
+    fun groupMessagesIntoTurnsPreservesAndDeduplicatesAttachments() {
+        val img1 = com.koda.dev.core.model.ChatAttachment(
+            id = "att-1",
+            name = "google-logo.png",
+            mimeType = "image/png",
+            sizeBytes = 13504L,
+            type = com.koda.dev.core.model.AttachmentType.IMAGE,
+            localFilePath = "/data/user/0/com.koda.dev/files/attachments/att-1.png"
+        )
+        val img2 = com.koda.dev.core.model.ChatAttachment(
+            id = "att-2",
+            name = "narendramodi.jpg",
+            mimeType = "image/jpeg",
+            sizeBytes = 32796L,
+            type = com.koda.dev.core.model.AttachmentType.IMAGE,
+            textContent = "Portrait",
+            localFilePath = "/data/user/0/com.koda.dev/files/attachments/att-2.jpg"
+        )
+        val raw = listOf(
+            Message(id = "u1", sessionId = "s1", role = MessageRole.USER, content = "Show images", timestamp = 1L),
+            Message(
+                id = "a1",
+                sessionId = "s1",
+                role = MessageRole.ASSISTANT,
+                content = "Downloading...",
+                toolCalls = listOf(ToolCallData("t1", "execute_command", "{}")),
+                attachments = emptyList(),
+                timestamp = 2L
+            ),
+            Message(
+                id = "a2",
+                sessionId = "s1",
+                role = MessageRole.ASSISTANT,
+                content = "Showing logo.",
+                toolCalls = listOf(ToolCallData("t2", "show_image", "{}")),
+                attachments = listOf(img1),
+                timestamp = 3L
+            ),
+            Message(
+                id = "a3",
+                sessionId = "s1",
+                role = MessageRole.ASSISTANT,
+                content = "Showing portrait.",
+                toolCalls = listOf(ToolCallData("t3", "show_image", "{}")),
+                attachments = listOf(img1, img2),
+                timestamp = 4L
+            )
+        )
+
+        val grouped = groupMessagesIntoTurns(raw)
+        assertEquals(2, grouped.size)
+        assertEquals(listOf(img1, img2), grouped[1].attachments)
+    }
+
+    @Test
+    fun groupMessagesIntoTurnItemsPreservesInterleavedThoughtsAndToolCalls() {
+        val raw = listOf(
+            Message(id = "u1", sessionId = "s1", role = MessageRole.USER, content = "Debug image", timestamp = 1L),
+            Message(
+                id = "a1",
+                sessionId = "s1",
+                role = MessageRole.ASSISTANT,
+                content = "",
+                thinking = "First thought",
+                toolCalls = listOf(ToolCallData("tc1", "execute_command", """{"command":"ls"}""")),
+                timestamp = 2L
+            ),
+            Message(
+                id = "a2",
+                sessionId = "s1",
+                role = MessageRole.ASSISTANT,
+                content = "",
+                thinking = "First thought", // duplicate of previous — should be skipped
+                toolCalls = listOf(ToolCallData("tc2", "read_file", """{"path":"a.kt"}""")),
+                timestamp = 3L
+            ),
+            Message(
+                id = "a3",
+                sessionId = "s1",
+                role = MessageRole.ASSISTANT,
+                content = "Done!",
+                thinking = "Second thought",
+                toolCalls = listOf(ToolCallData("tc3", "show_image", """{"path":"a.png"}""")),
+                timestamp = 4L
+            )
+        )
+
+        val items = com.koda.dev.feature.chat.components.groupMessagesIntoTurnItems(raw)
+        assertEquals(2, items.size)
+        assertTrue(items[0].timelineEntries.isEmpty())
+
+        val entries = items[1].timelineEntries
+        assertEquals(5, entries.size)
+        assertTrue(entries[0] is com.koda.dev.feature.chat.components.TimelineEntry.Thought)
+        assertEquals("First thought", (entries[0] as com.koda.dev.feature.chat.components.TimelineEntry.Thought).text)
+        assertEquals("tc1", (entries[1] as com.koda.dev.feature.chat.components.TimelineEntry.ToolStep).toolCall.id)
+        assertEquals("tc2", (entries[2] as com.koda.dev.feature.chat.components.TimelineEntry.ToolStep).toolCall.id)
+        assertEquals("Second thought", (entries[3] as com.koda.dev.feature.chat.components.TimelineEntry.Thought).text)
+        assertEquals("tc3", (entries[4] as com.koda.dev.feature.chat.components.TimelineEntry.ToolStep).toolCall.id)
+    }
 }

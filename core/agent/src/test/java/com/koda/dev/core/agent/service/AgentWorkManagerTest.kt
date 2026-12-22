@@ -63,6 +63,13 @@ private class TestMessageDao : MessageDao {
     override suspend fun deleteBySession(sessionId: String) {
         messages.removeAll { it.sessionId == sessionId }
     }
+
+    override suspend fun updateAttachmentsJson(messageId: String, attachmentsJson: String?) {
+        val idx = messages.indexOfFirst { it.id == messageId }
+        if (idx >= 0) {
+            messages[idx] = messages[idx].copy(attachmentsJson = attachmentsJson)
+        }
+    }
 }
 
 private class TestSessionDao : SessionDao {

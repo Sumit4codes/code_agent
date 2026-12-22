@@ -24,6 +24,12 @@ import com.koda.dev.core.terminal.DeviceMetricsCollector
 import com.koda.dev.core.agent.service.AgentWorkManager
 import com.koda.dev.core.ai.AiProvider
 import com.koda.dev.core.ai.ChatMessage
+import com.koda.dev.core.ai.stt.AndroidSpeechTranscriber
+import com.koda.dev.core.ai.stt.MoonshineTranscriber
+import com.koda.dev.core.ai.stt.SpeechTranscriber
+import com.koda.dev.core.ai.stt.SttState
+import com.koda.dev.core.data.SttPreferencesRepository
+import com.koda.dev.core.model.SttEngine
 import com.koda.dev.core.ai.ModelCatalogResolver
 import com.koda.dev.core.data.MessageDao
 import com.koda.dev.core.data.MessageEntity
@@ -121,8 +127,16 @@ class ChatViewModel @Inject constructor(
     private val skillInstaller: GitHubSkillInstaller? = null,
     private val skillDiscovery: WorkspaceSkillDiscovery? = null,
     private val pendingQuestionStore: PendingQuestionStore = PendingQuestionStore(),
-    private val deviceMetricsCollector: DeviceMetricsCollector? = null
+    private val deviceMetricsCollector: DeviceMetricsCollector? = null,
+    private val sttPreferencesRepository: SttPreferencesRepository? = null,
+    private val androidSpeechTranscriber: AndroidSpeechTranscriber? = null,
+    private val moonshineTranscriber: MoonshineTranscriber? = null
 ) : ViewModel() {
+
+    private val _sttState = MutableStateFlow<SttState>(SttState.Idle)
+    val sttState: StateFlow<SttState> = _sttState.asStateFlow()
+    private var activeTranscriber: SpeechTranscriber? = null
+    private var sttStateCollectJob: Job? = null
 
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
@@ -150,8 +164,52 @@ class ChatViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        stopVoiceInput()
+        androidSpeechTranscriber?.release()
+        moonshineTranscriber?.release()
         deviceMetricsCollector?.release()
         super.onCleared()
+    }
+
+    fun startVoiceInput(onFinalText: (String) -> Unit) {
+        val engine = sttPreferencesRepository?.getEngine() ?: SttEngine.SYSTEM
+        val chosen: SpeechTranscriber? = when (engine) {
+            SttEngine.SYSTEM -> androidSpeechTranscriber
+            SttEngine.MOONSHINE_TINY -> moonshineTranscriber
+        }
+        if (chosen == null) {
+            _sttState.value = SttState.Error("Voice input is unavailable.")
+            return
+        }
+        if (activeTranscriber !== chosen) {
+            activeTranscriber?.cancel()
+            activeTranscriber = chosen
+            sttStateCollectJob?.cancel()
+            sttStateCollectJob = viewModelScope.launch {
+                chosen.state.collect { st ->
+                    _sttState.value = st
+                }
+            }
+        }
+        chosen.start(
+            onPartial = { /* reflected via sttState.partialText */ },
+            onFinal = { text -> onFinalText(text) },
+            onError = { msg -> _state.update { it.copy(error = msg) } }
+        )
+    }
+
+    fun stopVoiceInput() {
+        activeTranscriber?.stop()
+    }
+
+    fun cancelVoiceInput() {
+        activeTranscriber?.cancel()
+    }
+
+    fun clearSttError() {
+        if (_sttState.value is SttState.Error) {
+            _sttState.value = SttState.Idle
+        }
     }
 
     private var chatHistory: List<ChatMessage> = emptyList()
@@ -403,15 +461,34 @@ class ChatViewModel @Inject constructor(
                         toolOutputBuffer.clear()
                         _state.update { s ->
                             val cur = s.activeTool
-                            if (cur != null && cur.id == event.toolCallId) {
-                                s.copy(
-                                    activeTool = cur.copy(
-                                        status = if (event.success) ToolExecutionStatus.SUCCESS else ToolExecutionStatus.ERROR,
-                                        output = event.output,
-                                        durationMs = event.durationMs
-                                    )
+                            val updatedActive = if (cur != null && cur.id == event.toolCallId) {
+                                cur.copy(
+                                    status = if (event.success) ToolExecutionStatus.SUCCESS else ToolExecutionStatus.ERROR,
+                                    output = event.output,
+                                    durationMs = event.durationMs
                                 )
-                            } else s
+                            } else cur
+
+                            val updatedMessages = if (event.attachments.isNotEmpty()) {
+                                s.messages.map { existing ->
+                                    if (existing.role == MessageRole.ASSISTANT &&
+                                        existing.toolCalls.any { it.id == event.toolCallId }
+                                    ) {
+                                        val existingIds = existing.attachments.mapTo(mutableSetOf()) { it.id }
+                                        val merged = existing.attachments + event.attachments.filter { it.id !in existingIds }
+                                        existing.copy(attachments = merged)
+                                    } else {
+                                        existing
+                                    }
+                                }
+                            } else {
+                                s.messages
+                            }
+
+                            s.copy(
+                                activeTool = updatedActive,
+                                messages = updatedMessages
+                            )
                         }
                     }
                     is AgentEvent.PendingChangeCreated -> {
@@ -430,6 +507,20 @@ class ChatViewModel @Inject constructor(
                     }
                     is AgentEvent.ContextEstimated -> {
                         _state.update { it.copy(contextUsage = event.usage) }
+                    }
+                    is AgentEvent.WaitingForTasks -> {
+                        flushThinkingBuffer()
+                        flushStreamBuffer()
+                        thinkingBuffer.clear()
+                        streamBuffer.clear()
+                        toolOutputBuffer.clear()
+                        _state.update { state ->
+                            state.copy(
+                                streamingThinking = "",
+                                streamingText = "",
+                                activeTool = null
+                            )
+                        }
                     }
                     is AgentEvent.ContextCompacted -> {
                         flushThinkingBuffer()

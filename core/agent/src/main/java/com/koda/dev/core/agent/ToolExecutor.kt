@@ -21,7 +21,9 @@ import com.koda.dev.core.terminal.browser.BrowserUserAgentMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -112,6 +114,104 @@ class ToolExecutor @Inject constructor(
         terminalExecutor.unbind()
     }
 
+    /**
+     * Returns active finite (non-daemon, non-dev-server) tasks launched during this session.
+     * Daemons started with `is_background=true` or tasks exposing a detected local server URL
+     * are excluded so they do not block turn completion or notifications.
+     */
+    fun activeFiniteOwnedTasks(): List<com.koda.dev.core.terminal.TaskSummary> {
+        if (ownedTaskIds.isEmpty()) return emptyList()
+        return taskManager.list().filter { summary ->
+            summary.taskId in ownedTaskIds &&
+                summary.isAlive &&
+                !summary.isDaemon &&
+                summary.detectedUrls.isEmpty()
+        }
+    }
+
+    fun getOwnedTaskStatus(taskId: String): com.koda.dev.core.terminal.TaskStatusInfo? {
+        if (taskId !in ownedTaskIds) return null
+        return taskManager.getStatus(taskId)
+    }
+
+    sealed class OwnedTaskWakeup {
+        data class TaskUpdate(
+            val completed: List<com.koda.dev.core.terminal.TaskStatusInfo>,
+            val stalled: List<com.koda.dev.core.terminal.TaskStatusInfo>,
+            val stillRunningIds: List<String>
+        ) : OwnedTaskWakeup()
+
+        data object Steered : OwnedTaskWakeup()
+
+        data class TimedOut(val stillRunningIds: List<String>) : OwnedTaskWakeup()
+    }
+
+    /**
+     * Reactively suspends on [taskManager]'s `activeTasksFlow` until at least one watched owned
+     * task completes/exits, stalls (not yet in [stalledAlreadyNotified]), user steering arrives,
+     * or [timeoutMs] elapses. Zero busy-wait polling.
+     */
+    suspend fun awaitOwnedTaskUpdate(
+        watchedTaskIds: Set<String>,
+        stalledAlreadyNotified: Set<String>,
+        timeoutMs: Long,
+        shouldAbort: () -> Boolean = { false }
+    ): OwnedTaskWakeup {
+        if (watchedTaskIds.isEmpty()) {
+            return OwnedTaskWakeup.TaskUpdate(emptyList(), emptyList(), emptyList())
+        }
+        val triggered = withTimeoutOrNull(timeoutMs) {
+            taskManager.activeTasksFlow.first { snapshot ->
+                if (shouldAbort()) return@first true
+                val byId = snapshot.associateBy { it.taskId }
+                watchedTaskIds.any { id ->
+                    val summary = byId[id]
+                    summary == null || !summary.isAlive || (summary.isStalled && id !in stalledAlreadyNotified)
+                }
+            }
+        }
+        if (triggered == null) {
+            val stillAlive = watchedTaskIds.filter { id ->
+                taskManager.getStatus(id)?.isAlive == true
+            }
+            return OwnedTaskWakeup.TimedOut(stillAlive)
+        }
+        if (shouldAbort()) {
+            return OwnedTaskWakeup.Steered
+        }
+        val completed = mutableListOf<com.koda.dev.core.terminal.TaskStatusInfo>()
+        val stalled = mutableListOf<com.koda.dev.core.terminal.TaskStatusInfo>()
+        val stillRunning = mutableListOf<String>()
+        for (id in watchedTaskIds) {
+            val info = taskManager.getStatus(id)
+            when {
+                info == null -> completed.add(
+                    com.koda.dev.core.terminal.TaskStatusInfo(
+                        taskId = id,
+                        command = "(unknown)",
+                        isAlive = false,
+                        exitCode = null,
+                        runtimeSeconds = 0L,
+                        silenceSeconds = 0L,
+                        isStalled = false,
+                        recentOutput = "(task no longer tracked)"
+                    )
+                )
+                !info.isAlive -> completed.add(info)
+                info.isStalled && id !in stalledAlreadyNotified -> {
+                    stalled.add(info)
+                    stillRunning.add(id)
+                }
+                else -> stillRunning.add(id)
+            }
+        }
+        return OwnedTaskWakeup.TaskUpdate(
+            completed = completed,
+            stalled = stalled,
+            stillRunningIds = stillRunning
+        )
+    }
+
     private fun normalizeAgentPath(rawPath: String): String? {
         val trimmed = rawPath.trim()
         if (trimmed.isEmpty() || trimmed == ".") return "."
@@ -195,6 +295,7 @@ class ToolExecutor @Inject constructor(
                 ToolNames.CREATE_FILE -> executeCreateFile(fs, args)
                 ToolNames.DELETE_FILE -> executeDeleteFile(fs, args)
                 ToolNames.EXECUTE_COMMAND -> executeCommand(args, onOutput, yieldEarlyIf)
+                ToolNames.SHOW_IMAGE -> executeShowImage(fs, args)
                 else -> ToolResult(false, "Unknown tool: $name")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1303,6 +1404,69 @@ class ToolExecutor @Inject constructor(
         )
     }
 
+    private suspend fun executeShowImage(fs: ProjectFileSystem, args: JsonObject): ToolResult {
+        val rawPath = argString(args, "path")?.trim()
+        if (rawPath.isNullOrBlank()) {
+            return ToolResult(false, "Missing 'path' parameter for show_image")
+        }
+        val relPath = normalizeAgentPath(rawPath)
+        if (relPath == null || relPath == ".") {
+            return ToolResult(false, "Invalid or unsafe image path: $rawPath")
+        }
+        val ext = relPath.substringAfterLast('.', "").lowercase()
+        val mimeType = SHOW_IMAGE_MIME_TYPES[ext]
+            ?: return ToolResult(
+                false,
+                "Unsupported image format '.$ext'. Supported: ${SHOW_IMAGE_MIME_TYPES.keys.joinToString(", ") { ".$it" }}."
+            )
+        val rootUri = projectRootUri
+            ?: return ToolResult(false, "No project is open. Please open a project first.")
+        val targetUri = fs.resolveRelativeUri(rootUri, relPath)
+            ?: return ToolResult(false, "Image not found: $relPath")
+        if (!fs.exists(targetUri)) {
+            return ToolResult(false, "Image not found: $relPath")
+        }
+        if (fs.isSymbolicLink(targetUri)) {
+            return ToolResult(false, "Refusing to read symbolic link: $relPath")
+        }
+        val sizeBytes = fs.fileSize(targetUri) ?: 0L
+        if (sizeBytes > FileAgentImageStore.MAX_IMAGE_BYTES) {
+            return ToolResult(
+                false,
+                "Image is too large (${sizeBytes / (1024 * 1024)} MB). Maximum supported size is ${FileAgentImageStore.MAX_IMAGE_BYTES / (1024 * 1024)} MB."
+            )
+        }
+        val bytes = fs.readBytes(targetUri)
+            ?: return ToolResult(false, "Failed to read image bytes from: $relPath")
+        if (bytes.isEmpty()) {
+            return ToolResult(false, "Image file is empty: $relPath")
+        }
+        if (bytes.size > FileAgentImageStore.MAX_IMAGE_BYTES) {
+            return ToolResult(
+                false,
+                "Image is too large (${bytes.size / (1024 * 1024)} MB). Maximum supported size is ${FileAgentImageStore.MAX_IMAGE_BYTES / (1024 * 1024)} MB."
+            )
+        }
+        val caption = argString(args, "caption")?.trim()?.takeIf { it.isNotEmpty() }
+        val fileName = relPath.substringAfterLast('/')
+        val base64 = java.util.Base64.getEncoder().encodeToString(bytes)
+        val summary = buildString {
+            append("Displayed image '$fileName' (${bytes.size / 1024} KB)")
+            if (caption != null) append(" — $caption")
+        }
+        return ToolResult(
+            success = true,
+            output = summary,
+            attachedImages = listOf(
+                ImageAttachment(
+                    mimeType = mimeType,
+                    base64Data = base64,
+                    name = fileName
+                )
+            )
+        )
+    }
+
     private suspend fun executeReadSkill(args: JsonObject): ToolResult {
         val rawName = argString(args, "name")?.trim()
         if (rawName.isNullOrBlank()) {
@@ -1402,5 +1566,12 @@ class ToolExecutor @Inject constructor(
         const val MAX_SEARCH_QUERY_LENGTH = 256
         const val MAX_SEARCH_LINE_LENGTH = 1_024
         const val MAX_SEARCH_LIST_CALLS = 2_000
+        val SHOW_IMAGE_MIME_TYPES = mapOf(
+            "png" to "image/png",
+            "jpg" to "image/jpeg",
+            "jpeg" to "image/jpeg",
+            "webp" to "image/webp",
+            "gif" to "image/gif"
+        )
     }
 }

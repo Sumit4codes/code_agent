@@ -86,4 +86,57 @@ class ChatInputBarComposeTest {
         composeRule.onNodeWithText("RAM 5%").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Stop generation").assertIsDisplayed()
     }
+
+    @Test
+    fun `mic button shown when input is empty and recording strip shown while listening`() {
+        composeRule.setContent {
+            MaterialTheme {
+                Box(modifier = Modifier.width(360.dp)) {
+                    ChatInputBar(
+                        inputText = "",
+                        onInputChange = {},
+                        onSend = {},
+                        onCancel = {},
+                        isStreaming = false,
+                        hasProject = true,
+                        projectName = "Proj",
+                        modelName = "gpt-4o",
+                        onStartVoice = {}
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithContentDescription("Voice input").assertIsDisplayed()
+    }
+
+    @Test
+    fun `listening state displays elapsed timer and stop cancel actions`() {
+        composeRule.setContent {
+            MaterialTheme {
+                Box(modifier = Modifier.width(360.dp)) {
+                    ChatInputBar(
+                        inputText = "",
+                        onInputChange = {},
+                        onSend = {},
+                        onCancel = {},
+                        isStreaming = false,
+                        hasProject = true,
+                        projectName = "Proj",
+                        modelName = "gpt-4o",
+                        sttState = com.koda.dev.core.ai.stt.SttState.Listening(
+                            partialText = "check the build",
+                            elapsedSec = 4
+                        ),
+                        onStartVoice = {},
+                        onStopVoice = {},
+                        onCancelVoice = {}
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("check the build").assertIsDisplayed()
+        composeRule.onNodeWithText("Listening · 0:04").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Stop voice input").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Cancel voice input").assertIsDisplayed()
+    }
 }

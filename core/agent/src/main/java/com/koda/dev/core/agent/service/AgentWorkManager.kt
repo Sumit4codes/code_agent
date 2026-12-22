@@ -327,6 +327,8 @@ class AgentWorkManager @Inject constructor(
             val userImagesForTurn = loadImagesForTurn(task.attachments)
 
             var stepCounter = 0
+            var lastAssistantMessageId: String? = null
+            val lastAssistantAttachments = mutableListOf<com.koda.dev.core.model.ChatAttachment>()
             val insertJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
             val thinkingBuffer = StringBuilder()
 
@@ -370,6 +372,24 @@ class AgentWorkManager @Inject constructor(
                             _activeTaskState.update { current ->
                                 current?.copy(currentAction = "Completed step $stepCounter")
                             }
+                            val targetMsgId = lastAssistantMessageId
+                            if (event.attachments.isNotEmpty() && targetMsgId != null) {
+                                val existingIds = lastAssistantAttachments.mapTo(mutableSetOf()) { it.id }
+                                for (att in event.attachments) {
+                                    if (existingIds.add(att.id)) {
+                                        lastAssistantAttachments.add(att)
+                                    }
+                                }
+                                val json = serializeAttachments(lastAssistantAttachments.toList())
+                                val job = coroutineScope.launch(ioDispatcher) {
+                                    try {
+                                        messageDao.updateAttachmentsJson(targetMsgId, json)
+                                    } catch (e: Exception) {
+                                        Log.w("AgentWorkManager", "Failed to update message attachmentsJson", e)
+                                    }
+                                }
+                                insertJobs.add(job)
+                            }
                         }
                         is AgentEvent.PendingChangeCreated -> {
                             val boundChange = event.change.copy(sessionId = task.sessionId)
@@ -399,6 +419,10 @@ class AgentWorkManager @Inject constructor(
                                 current?.copy(streamingThinking = "", streamingDelta = "")
                             }
                             val msg = event.message
+                            if (msg.role == ChatMessage.Role.ASSISTANT) {
+                                lastAssistantMessageId = event.messageId
+                                lastAssistantAttachments.clear()
+                            }
                             val entity = MessageEntity(
                                 id = event.messageId,
                                 sessionId = task.sessionId,
@@ -422,6 +446,11 @@ class AgentWorkManager @Inject constructor(
                                 }
                             }
                             insertJobs.add(job)
+                        }
+                        is AgentEvent.WaitingForTasks -> {
+                            _activeTaskState.update { current ->
+                                current?.copy(currentAction = event.summary)
+                            }
                         }
                         is AgentEvent.ContextCompacted -> {
                             thinkingBuffer.clear()

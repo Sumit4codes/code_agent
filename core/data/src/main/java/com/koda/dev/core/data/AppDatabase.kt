@@ -75,6 +75,9 @@ interface MessageDao {
 
     @androidx.room.Query("DELETE FROM messages WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: String)
+
+    @androidx.room.Query("UPDATE messages SET attachmentsJson = :attachmentsJson WHERE id = :messageId")
+    suspend fun updateAttachmentsJson(messageId: String, attachmentsJson: String?)
 }
 
 @androidx.room.Dao

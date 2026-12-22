@@ -76,8 +76,24 @@ sealed class ChatStreamEvent {
 }
 
 @Serializable
+enum class Modality {
+    TEXT,
+    IMAGE,
+    AUDIO,
+    VIDEO,
+    FILE
+}
+
+@Serializable
 data class ModelInfo(
     val id: String,
     val name: String,
-    val contextWindow: Int? = null
-)
+    val contextWindow: Int? = null,
+    val inputModalities: Set<Modality> = setOf(Modality.TEXT),
+    val outputModalities: Set<Modality> = setOf(Modality.TEXT)
+) {
+    val supportsVisionInput: Boolean get() = Modality.IMAGE in inputModalities
+    val supportsAudioInput: Boolean get() = Modality.AUDIO in inputModalities
+    val supportsAudioOutput: Boolean get() = Modality.AUDIO in outputModalities
+    val supportsImageOutput: Boolean get() = Modality.IMAGE in outputModalities
+}

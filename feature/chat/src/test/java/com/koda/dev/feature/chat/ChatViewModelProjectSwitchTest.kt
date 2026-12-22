@@ -62,6 +62,7 @@ private class SwitchTestMessageDao : MessageDao {
     override suspend fun insert(message: MessageEntity) = Unit
     override suspend fun insertAll(messages: List<MessageEntity>) = Unit
     override suspend fun deleteBySession(sessionId: String) = Unit
+    override suspend fun updateAttachmentsJson(messageId: String, attachmentsJson: String?) = Unit
 }
 
 private class SwitchTestSessionDao : SessionDao {

@@ -89,6 +89,15 @@ private class ChatTestMessageDao : MessageDao {
     override suspend fun deleteBySession(sessionId: String) {
         synchronized(lock) { messages.removeAll { it.sessionId == sessionId } }
     }
+
+    override suspend fun updateAttachmentsJson(messageId: String, attachmentsJson: String?) {
+        synchronized(lock) {
+            val idx = messages.indexOfFirst { it.id == messageId }
+            if (idx >= 0) {
+                messages[idx] = messages[idx].copy(attachmentsJson = attachmentsJson)
+            }
+        }
+    }
 }
 
 private class ChatTestSessionDao : SessionDao {

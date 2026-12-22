@@ -43,6 +43,7 @@ object ToolNames {
     const val BROWSER_ACT = "browser_act"
     const val BROWSER_SCREENSHOT = "browser_screenshot"
     const val BROWSER_RESET = "browser_reset"
+    const val SHOW_IMAGE = "show_image"
 
     val ALL = listOf(
         LIST_FILES,
@@ -63,7 +64,8 @@ object ToolNames {
         BROWSER_SNAPSHOT,
         BROWSER_ACT,
         BROWSER_SCREENSHOT,
-        BROWSER_RESET
+        BROWSER_RESET,
+        SHOW_IMAGE
     )
 
     fun normalize(rawName: String?): String {
