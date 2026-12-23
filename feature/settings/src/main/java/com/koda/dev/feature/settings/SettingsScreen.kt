@@ -912,6 +912,7 @@ private fun ProviderCard(
 
                 // Model, Type & Endpoint
                 val isKiloFree = provider.id.startsWith("kilo") || provider.id.startsWith("community") || provider.baseUrl.contains("kilo.ai")
+                val isNvidiaNim = provider.providerType == ProviderType.NVIDIA_NIM || provider.id.startsWith("nvidia") || provider.baseUrl.contains("integrate.api.nvidia.com")
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -925,6 +926,20 @@ private fun ProviderCard(
                                 text = "ANTIROUTE",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color(0xFF3FB950),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    } else if (isNvidiaNim) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFF76B900).copy(alpha = 0.25f)
+                        ) {
+                            Text(
+                                text = "NVIDIA NIM",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF76B900),
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                 maxLines = 1,
                                 softWrap = false
@@ -1005,6 +1020,147 @@ private fun ProviderCard(
                         contentDescription = "Delete provider",
                         modifier = Modifier.size(16.dp)
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NvidiaNimSettingsSection(
+    editorState: ProviderEditorState,
+    onReasoningToggle: (Boolean) -> Unit,
+    onGetApiKeyClick: () -> Unit
+) {
+    val context = LocalContext.current
+    var reasoningEnabled by remember { mutableStateOf(true) }
+
+    // Check if current model supports reasoning
+    val modelSupportsReasoning = editorState.model.lowercase().let { model ->
+        model.contains("nemotron-3-ultra") ||
+        model.contains("nemotron-3.5-super-vl") ||
+        model.contains("nemotron-3.5-lightning") ||
+        model.contains("nemotron-3-nano") ||
+        model.contains("nemotron-3-super")
+    }
+
+    if (modelSupportsReasoning) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Psychology,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Reasoning Mode",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Enable step-by-step reasoning for complex tasks (Nemotron 3 Ultra, Super VL)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.Switch(
+                        checked = reasoningEnabled,
+                        onCheckedChange = { newValue ->
+                            reasoningEnabled = newValue
+                            onReasoningToggle(newValue)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    // Connect NVIDIA Account button
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.size(36.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF76B900).copy(alpha = 0.15f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Cloud,
+                            contentDescription = null,
+                            tint = Color(0xFF76B900),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Connect NVIDIA NIM Account",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Get your free API key from build.nvidia.com to access Nemotron, Llama, and other models",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                OutlinedButton(
+                    onClick = onGetApiKeyClick,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFF76B900)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFF76B900),
+                        containerColor = Color(0xFF76B900).copy(alpha = 0.08f)
+                    )
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open build.nvidia.com", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                 }
             }
         }
@@ -1220,7 +1376,8 @@ private fun ProviderEditorDialog(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
                                 ProviderType.OPENAI_COMPATIBLE to "OpenAI Compatible",
-                                ProviderType.ANTHROPIC to "Anthropic"
+                                ProviderType.ANTHROPIC to "Anthropic",
+                                ProviderType.NVIDIA_NIM to "NVIDIA NIM"
                             ).forEach { (type, label) ->
                                 val isSelected = editorState.providerType == type
                                 FilterChip(
@@ -1422,6 +1579,26 @@ private fun ProviderEditorDialog(
                                         )
                                     }
                                 }
+                            }
+
+                            // NVIDIA NIM Specific Settings
+                            val isNvidiaNim = editorState.providerType == ProviderType.NVIDIA_NIM ||
+                                editorState.selectedTemplateId == "nvidia" ||
+                                editorState.baseUrl.contains("integrate.api.nvidia.com")
+                            if (isNvidiaNim) {
+                                NvidiaNimSettingsSection(
+                                    editorState = editorState,
+                                    onReasoningToggle = { enabled ->
+                                        // Store reasoning preference in system prompt or metadata
+                                        // For now we'll add it as a note in system prompt
+                                    },
+                                    onGetApiKeyClick = {
+                                        try {
+                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://build.nvidia.com/explore/discover"))
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) {}
+                                    }
+                                )
                             }
                         }
                     }

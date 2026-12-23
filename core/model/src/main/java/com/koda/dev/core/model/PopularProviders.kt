@@ -1,5 +1,6 @@
 package com.koda.dev.core.model
 
+import com.koda.dev.core.model.ProviderType
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -158,19 +159,25 @@ object PopularProviders {
     val NVIDIA = PopularProvider(
         id = "nvidia",
         name = "NVIDIA NIM",
-        providerType = ProviderType.OPENAI_COMPATIBLE,
+        providerType = ProviderType.NVIDIA_NIM,
         defaultBaseUrl = "https://integrate.api.nvidia.com/v1",
-        defaultModel = "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        defaultModel = "nvidia/nemotron-3-ultra-550b-a55b",
         fallbackModels = listOf(
+            "nvidia/nemotron-3-ultra-550b-a55b",
             "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "nvidia/nemotron-3.5-bolt-e4b",
             "meta/llama-3.3-70b-instruct",
-            "nvidia/llama-3.1-nemotron-70b-instruct",
+            "meta/llama-3.1-70b-instruct",
+            "meta/llama-3.1-8b-instruct",
             "deepseek-ai/deepseek-r1",
-            "mistralai/mistral-large-2-instruct"
+            "mistralai/mistral-large-2-instruct",
+            "google/gemma-3-12b-it",
+            "qwen/qwen-2.5-coder-32b-instruct"
         ),
         apiKeyPlaceholder = "nvapi-...",
-        apiKeyHelpUrl = "https://build.nvidia.com",
-        description = "NVIDIA NIM serverless inference on build.nvidia.com"
+        apiKeyHelpUrl = "https://build.nvidia.com/explore/discover",
+        description = "NVIDIA NIM serverless inference: Nemotron 3 Ultra (1M ctx), Nemotron 3.5 Super VL, Nemotron 3.5 Lightning. Get API key at build.nvidia.com"
     )
 
     val CUSTOM = PopularProvider(

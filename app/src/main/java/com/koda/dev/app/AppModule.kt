@@ -6,6 +6,7 @@ import com.koda.dev.core.ai.ChatRequest
 import com.koda.dev.core.ai.ChatStreamEvent
 import com.koda.dev.core.ai.FakeAiProvider
 import com.koda.dev.core.ai.ModelInfo
+import com.koda.dev.core.ai.NvidiaNimProvider
 import com.koda.dev.core.ai.OpenAiCompatibleProvider
 import com.koda.dev.core.data.SettingsRepository
 import com.koda.dev.core.model.ProviderConfig
@@ -58,6 +59,12 @@ internal fun createAiProvider(
         sseFactory = sseFactory
     )
     ProviderType.ANTHROPIC -> AnthropicAiProvider(
+        baseUrl = config.baseUrl,
+        apiKey = apiKey,
+        client = client,
+        sseFactory = sseFactory
+    )
+    ProviderType.NVIDIA_NIM -> NvidiaNimProvider(
         baseUrl = config.baseUrl,
         apiKey = apiKey,
         client = client,

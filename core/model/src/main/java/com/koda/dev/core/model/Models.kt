@@ -119,7 +119,7 @@ data class ProviderConfig(
 
 @Serializable
 enum class ProviderType {
-    OPENAI_COMPATIBLE, ANTHROPIC, ANTIROUTE
+    OPENAI_COMPATIBLE, ANTHROPIC, ANTIROUTE, NVIDIA_NIM
 }
 
 @Serializable

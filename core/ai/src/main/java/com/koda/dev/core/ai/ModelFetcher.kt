@@ -44,19 +44,30 @@ class DefaultModelFetcher @Inject constructor(
             apiKey.equals("koda-community-free", ignoreCase = true) ||
             cleanUrl.contains("kilo.ai", ignoreCase = true)
 
-        if (providerType == ProviderType.ANTHROPIC) {
-            if (!isKeyless) {
-                reqBuilder.header("x-api-key", apiKey.trim())
-                reqBuilder.header("anthropic-version", "2023-06-01")
+        when (providerType) {
+            ProviderType.ANTHROPIC -> {
+                if (!isKeyless) {
+                    reqBuilder.header("x-api-key", apiKey.trim())
+                    reqBuilder.header("anthropic-version", "2023-06-01")
+                }
             }
-        } else {
-            if (!isKeyless) {
-                reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
-            }
-            if (cleanUrl.contains("openrouter", ignoreCase = true) || cleanUrl.contains("kilo.ai", ignoreCase = true)) {
+            ProviderType.NVIDIA_NIM -> {
+                if (!isKeyless) {
+                    reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
+                }
                 reqBuilder.header("HTTP-Referer", "https://github.com/Sumit4codes/code_agent")
                 reqBuilder.header("X-Title", "Koda Dev")
                 reqBuilder.header("User-Agent", "KodaDev/1.0 (Android)")
+            }
+            else -> {
+                if (!isKeyless) {
+                    reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
+                }
+                if (cleanUrl.contains("openrouter", ignoreCase = true) || cleanUrl.contains("kilo.ai", ignoreCase = true)) {
+                    reqBuilder.header("HTTP-Referer", "https://github.com/Sumit4codes/code_agent")
+                    reqBuilder.header("X-Title", "Koda Dev")
+                    reqBuilder.header("User-Agent", "KodaDev/1.0 (Android)")
+                }
             }
         }
 
@@ -94,22 +105,30 @@ class DefaultModelFetcher @Inject constructor(
     }
 
     private fun resolveModelsUrl(baseUrl: String, providerType: ProviderType): String {
-        return if (providerType == ProviderType.ANTHROPIC) {
-            if (baseUrl.endsWith("/models")) baseUrl
-            else if (baseUrl.endsWith("/v1")) "$baseUrl/models"
-            else "$baseUrl/v1/models"
-        } else {
-            if (baseUrl.endsWith("/models")) baseUrl
-            else if (
-                baseUrl.endsWith("/v1") ||
-                baseUrl.endsWith("/openai") ||
-                baseUrl.endsWith("/v1beta/openai") ||
-                baseUrl.endsWith("/gateway") ||
-                baseUrl.contains("/v1/") ||
-                baseUrl.contains("/openai/") ||
-                baseUrl.contains("/gateway/")
-            ) "$baseUrl/models"
-            else "$baseUrl/v1/models"
+        return when (providerType) {
+            ProviderType.ANTHROPIC -> {
+                if (baseUrl.endsWith("/models")) baseUrl
+                else if (baseUrl.endsWith("/v1")) "$baseUrl/models"
+                else "$baseUrl/v1/models"
+            }
+            ProviderType.NVIDIA_NIM -> {
+                if (baseUrl.endsWith("/models")) baseUrl
+                else if (baseUrl.endsWith("/v1") || baseUrl.contains("/v1/")) "$baseUrl/models"
+                else "$baseUrl/v1/models"
+            }
+            else -> {
+                if (baseUrl.endsWith("/models")) baseUrl
+                else if (
+                    baseUrl.endsWith("/v1") ||
+                    baseUrl.endsWith("/openai") ||
+                    baseUrl.endsWith("/v1beta/openai") ||
+                    baseUrl.endsWith("/gateway") ||
+                    baseUrl.contains("/v1/") ||
+                    baseUrl.contains("/openai/") ||
+                    baseUrl.contains("/gateway/")
+                ) "$baseUrl/models"
+                else "$baseUrl/v1/models"
+            }
         }
     }
 
@@ -123,7 +142,7 @@ class DefaultModelFetcher @Inject constructor(
         val isKilo = baseUrl.contains("kilo.ai", ignoreCase = true)
         val rawList = mutableListOf<String>()
 
-        // 1. Check "data" array (OpenAI, OpenRouter, Anthropic, DeepSeek, Groq, Gemini, Kilo)
+        // 1. Check "data" array (OpenAI, OpenRouter, Anthropic, DeepSeek, Groq, Gemini, Kilo, NVIDIA NIM)
         root["data"]?.jsonArray?.forEach { el ->
             val obj = el.jsonObject
             val isFree = obj["isFree"]?.jsonPrimitive?.booleanOrNull
@@ -182,6 +201,7 @@ class DefaultModelFetcher @Inject constructor(
         val lower = model.lowercase()
         return when {
             lower.contains("kilo-auto/free") -> 110
+            lower.contains("nemotron-3-ultra") -> 108
             lower.contains("nemotron-3.5-super-vl") -> 105
             lower.contains("claude-3-7") -> 100
             lower.contains("claude-3-5-sonnet") -> 95
