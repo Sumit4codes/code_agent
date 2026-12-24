@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash: the prompt ">_" turns into the Koda "k" in 700 ms. Animates on Android 12+. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="288dp"
+            android:height="288dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <!-- Starts turned 180 degrees and shifted, so it reads as ">" -->
+            <group
+                android:name="chevron"
+                android:pivotX="61"
+                android:pivotY="62"
+                android:rotation="180"
+                android:translateX="-15"
+                android:translateY="-8">
+                <path android:fillColor="#2F81F7" android:pathData="M62,45H75L60,62L75,79H62L47,62Z" />
+            </group>
+            <!-- Starts as the "_" cursor, ends as the stem of the k -->
+            <path
+                android:name="cursor"
+                android:fillColor="#F0F6FC"
+                android:pathData="M57,63H77V71H57Z" />
+        </vector>
+    </aapt:attr>
+
+    <target android:name="chevron">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:propertyName="rotation"
+                    android:valueType="floatType"
+                    android:valueFrom="180"
+                    android:valueTo="0"
+                    android:startOffset="120"
+                    android:duration="330"
+                    android:interpolator="@android:interpolator/fast_out_slow_in" />
+                <objectAnimator
+                    android:propertyName="translateX"
+                    android:valueType="floatType"
+                    android:valueFrom="-15"
+                    android:valueTo="0"
+                    android:startOffset="120"
+                    android:duration="330"
+                    android:interpolator="@android:interpolator/fast_out_slow_in" />
+                <objectAnimator
+                    android:propertyName="translateY"
+                    android:valueType="floatType"
+                    android:valueFrom="-8"
+                    android:valueTo="0"
+                    android:startOffset="120"
+                    android:duration="330"
+                    android:interpolator="@android:interpolator/fast_out_slow_in" />
+            </set>
+        </aapt:attr>
+    </target>
+
+    <target android:name="cursor">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                <objectAnimator
+                    android:propertyName="fillAlpha"
+                    android:valueType="floatType"
+                    android:valueFrom="1"
+                    android:valueTo="0"
+                    android:startOffset="120"
+                    android:duration="1" />
+                <objectAnimator
+                    android:propertyName="fillAlpha"
+                    android:valueType="floatType"
+                    android:valueFrom="0"
+                    android:valueTo="1"
+                    android:startOffset="279"
+                    android:duration="1" />
+                </set>
+                <set android:ordering="sequentially">
+                <objectAnimator
+                    android:propertyName="pathData"
+                    android:valueType="pathType"
+                    android:valueFrom="M57,63H77V71H57Z"
+                    android:valueTo="M33.5,71H43.5V79H33.5Z"
+                    android:startOffset="121"
+                    android:duration="1" />
+                <objectAnimator
+                    android:propertyName="pathData"
+                    android:valueType="pathType"
+                    android:valueFrom="M33.5,71H43.5V79H33.5Z"
+                    android:valueTo="M33.5,29H43.5V79H33.5Z"
+                    android:startOffset="328"
+                    android:duration="250"
+                    android:interpolator="@android:interpolator/fast_out_slow_in" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

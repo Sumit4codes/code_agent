@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.KodaDev" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="koda_window_background">#0D1117</color>
+
+    <style name="Theme.KodaDev" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/koda_window_background</item>
+    </style>
+
+    <!-- Launch only. MainActivity switches back to Theme.KodaDev. -->
+    <style name="Theme.KodaDev.Launch" parent="Theme.KodaDev">
+        <item name="android:windowBackground">@drawable/splash_window</item>
+    </style>
 </resources>
