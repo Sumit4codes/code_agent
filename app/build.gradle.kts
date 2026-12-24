@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -23,10 +25,18 @@ android {
         create("release") {
             val keystoreFile = rootProject.file("release.keystore")
             if (keystoreFile.exists()) {
+                // Secrets come from env vars or the gitignored root keystore.properties — never hardcode.
+                val keystoreProps = Properties()
+                val propsFile = rootProject.file("keystore.properties")
+                if (propsFile.exists()) {
+                    propsFile.inputStream().use { keystoreProps.load(it) }
+                }
+                fun secret(envName: String, propName: String): String? =
+                    System.getenv(envName) ?: keystoreProps.getProperty(propName)?.takeIf { it.isNotBlank() }
                 storeFile = keystoreFile
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "kodadev123"
-                keyAlias = System.getenv("KEY_ALIAS") ?: "kodadev"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: "kodadev123"
+                storePassword = secret("KEYSTORE_PASSWORD", "storePassword")
+                keyAlias = secret("KEY_ALIAS", "keyAlias") ?: "kodadev"
+                keyPassword = secret("KEY_PASSWORD", "keyPassword")
             }
         }
     }

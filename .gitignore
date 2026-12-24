@@ -17,3 +17,33 @@ build/
 *.keystore
 .kotlin/
 screen.png
+
+# Secrets / local config (never commit)
+.env
+.env.*
+!.env.example
+keystore.properties
+google-services.json
+firebase.json
+# Logs & crash dumps
+*.log
+*.hprof
+hs_err*.log
+replay*.log
+# Backups & editor junk
+*.bak
+*~
+*.orig
+*.rej
+Thumbs.db
+desktop.ini
+# Test / coverage output
+*.exec
+coverage/
+# IDE misc project files
+.classpath
+.project
+.settings/
+# Local agent skills — removed from repo, keep out
+skills/
+.agents/

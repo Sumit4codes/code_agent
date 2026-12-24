@@ -24,7 +24,7 @@ Koda Dev: Android-native AI coding agent + Linux terminal, Kotlin/Compose multi-
 ## Build & release notes
 
 - `./build.sh --help` / `./test.sh --help` list every flag; `-k/--check` runs `scripts/check-env.sh`
-- Release signing reads `release.keystore` at repo root (exists, so release is signed); passwords/alias default in `app/build.gradle.kts` and can be overridden with `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`. If the keystore is absent, release builds unsigned.
+- Release signing reads `release.keystore` at repo root (exists, so release is signed); passwords come from env vars (`KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`) or the gitignored root `keystore.properties` (`storePassword` / `keyAlias` / `keyPassword`) — never hardcoded. If the keystore is absent, release builds unsigned.
 - `isMinifyEnabled = false` for release; `versionCode`/`versionName` live in `app/build.gradle.kts` (`defaultConfig`)
 - CI (`.github/workflows/build.yml`) runs on `ubuntu-latest` with JDK 21 Temurin: installs `platforms;android-37.2` via sdkmanager (license auto-accept + cmdline-tools refresh — bare sdkmanager fails non-interactively), then `./gradlew testDebugUnitTest assembleDebug` on push/PR to `main`
 - Architecture and design rationale: `README.md` (module table) and `DECISIONS.md` (D1–D29 decision log)
