@@ -3,14 +3,10 @@ package com.koda.dev.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.koda.dev.core.ai.ModelFetcher
-import com.koda.dev.core.ai.stt.MoonshineDownloadState
-import com.koda.dev.core.ai.stt.MoonshineModelManager
 import com.koda.dev.core.data.DefaultGitConfigPreferencesRepository
 import com.koda.dev.core.data.GitConfigPreferencesRepository
 import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.data.SettingsRepository
-import com.koda.dev.core.data.SttPreferencesRepository
-import com.koda.dev.core.model.SttEngine
 import com.koda.dev.core.data.skills.GitHubSkillInstaller
 import com.koda.dev.core.data.skills.SkillManagerDelegate
 import com.koda.dev.core.data.skills.WorkspaceSkillDiscovery
@@ -141,9 +137,7 @@ data class SettingsUiState(
     val searxngUrl: String = "",
     val searchApiKey: String = "",
     val git: GitSettingsUiState = GitSettingsUiState(),
-    val globalSkills: SkillManagerUiState = SkillManagerUiState(scope = SkillScope.GLOBAL),
-    val sttEngine: SttEngine = SttEngine.SYSTEM,
-    val moonshineDownloadState: MoonshineDownloadState = MoonshineDownloadState.NotDownloaded
+    val globalSkills: SkillManagerUiState = SkillManagerUiState(scope = SkillScope.GLOBAL)
 )
 
 @HiltViewModel
@@ -156,9 +150,7 @@ class SettingsViewModel @Inject constructor(
     private val gitEnvironmentManager: GitEnvironmentManager? = null,
     private val projectDao: ProjectDao? = null,
     private val skillInstaller: GitHubSkillInstaller? = null,
-    private val skillDiscovery: WorkspaceSkillDiscovery? = null,
-    private val sttPreferencesRepository: SttPreferencesRepository? = null,
-    private val moonshineModelManager: MoonshineModelManager? = null
+    private val skillDiscovery: WorkspaceSkillDiscovery? = null
 ) : ViewModel() {
 
     var ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
@@ -215,8 +207,7 @@ class SettingsViewModel @Inject constructor(
                 globalConfig = gitConfigRepository?.getGlobalConfig() ?: GitGlobalConfig(),
                 credentials = gitConfigRepository?.getCredentialsMeta() ?: emptyList(),
                 sshKeyInfo = gitConfigRepository?.getSshKeyInfo()
-            ),
-            sttEngine = sttPreferencesRepository?.getEngine() ?: SttEngine.SYSTEM
+            )
         )
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -245,27 +236,6 @@ class SettingsViewModel @Inject constructor(
         observeWebSearchPreferences()
         observeGitState()
         observeGlobalSkills()
-        observeSttState()
-    }
-
-    private fun observeSttState() {
-        sttPreferencesRepository?.let { repo ->
-            viewModelScope.launch {
-                repo.engineFlow.collect { engine ->
-                    _state.update { it.copy(sttEngine = engine) }
-                }
-            }
-        }
-        moonshineModelManager?.let { mgr ->
-            viewModelScope.launch(ioDispatcher) {
-                mgr.refreshStatus()
-            }
-            viewModelScope.launch {
-                mgr.downloadState.collect { dlState ->
-                    _state.update { it.copy(moonshineDownloadState = dlState) }
-                }
-            }
-        }
     }
 
     private fun observeGlobalSkills() {
@@ -1588,35 +1558,5 @@ class SettingsViewModel @Inject constructor(
 
     fun readGlobalSkillPreview(skill: InstalledSkill): String? {
         return skillDiscovery?.resolveSkillFile(null, skill.slug)?.content
-    }
-
-    fun selectSttEngine(engine: SttEngine) {
-        sttPreferencesRepository?.setEngine(engine)
-        _state.update { it.copy(sttEngine = engine) }
-    }
-
-    fun refreshMoonshineStatus() {
-        val mgr = moonshineModelManager ?: return
-        viewModelScope.launch(ioDispatcher) {
-            mgr.refreshStatus()
-        }
-    }
-
-    fun downloadMoonshineModel() {
-        moonshineModelManager?.startDownload()
-    }
-
-    fun cancelMoonshineDownload() {
-        moonshineModelManager?.cancelDownload()
-    }
-
-    fun deleteMoonshineModel() {
-        val mgr = moonshineModelManager ?: return
-        viewModelScope.launch(ioDispatcher) {
-            mgr.deleteModel()
-            if (_state.value.sttEngine == SttEngine.MOONSHINE_TINY) {
-                selectSttEngine(SttEngine.SYSTEM)
-            }
-        }
     }
 }

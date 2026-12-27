@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.StateFlow
  */
 sealed interface SttState {
     data object Idle : SttState
-    data object LoadingModel : SttState
     data class Listening(
         val partialText: String = "",
         val rmsDb: Float = 0f,
@@ -17,20 +16,7 @@ sealed interface SttState {
 }
 
 /**
- * On-demand download status for the optional offline Moonshine Tiny Streaming model.
- */
-sealed interface MoonshineDownloadState {
-    data object NotDownloaded : MoonshineDownloadState
-    data class Downloading(
-        val progress: Float,
-        val currentFile: String = ""
-    ) : MoonshineDownloadState
-    data class Downloaded(val sizeBytes: Long) : MoonshineDownloadState
-    data class Error(val message: String) : MoonshineDownloadState
-}
-
-/**
- * Common interface for pluggable speech-to-text backends (`SYSTEM` and `MOONSHINE_TINY`).
+ * Common interface for speech-to-text transcription.
  */
 interface SpeechTranscriber {
     val state: StateFlow<SttState>

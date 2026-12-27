@@ -25,11 +25,7 @@ import com.koda.dev.core.agent.service.AgentWorkManager
 import com.koda.dev.core.ai.AiProvider
 import com.koda.dev.core.ai.ChatMessage
 import com.koda.dev.core.ai.stt.AndroidSpeechTranscriber
-import com.koda.dev.core.ai.stt.MoonshineTranscriber
-import com.koda.dev.core.ai.stt.SpeechTranscriber
 import com.koda.dev.core.ai.stt.SttState
-import com.koda.dev.core.data.SttPreferencesRepository
-import com.koda.dev.core.model.SttEngine
 import com.koda.dev.core.ai.ModelCatalogResolver
 import com.koda.dev.core.data.MessageDao
 import com.koda.dev.core.data.MessageEntity
@@ -128,14 +124,11 @@ class ChatViewModel @Inject constructor(
     private val skillDiscovery: WorkspaceSkillDiscovery? = null,
     private val pendingQuestionStore: PendingQuestionStore = PendingQuestionStore(),
     private val deviceMetricsCollector: DeviceMetricsCollector? = null,
-    private val sttPreferencesRepository: SttPreferencesRepository? = null,
-    private val androidSpeechTranscriber: AndroidSpeechTranscriber? = null,
-    private val moonshineTranscriber: MoonshineTranscriber? = null
+    private val androidSpeechTranscriber: AndroidSpeechTranscriber? = null
 ) : ViewModel() {
 
     private val _sttState = MutableStateFlow<SttState>(SttState.Idle)
     val sttState: StateFlow<SttState> = _sttState.asStateFlow()
-    private var activeTranscriber: SpeechTranscriber? = null
     private var sttStateCollectJob: Job? = null
 
     private val _state = MutableStateFlow(ChatState())
@@ -166,32 +159,24 @@ class ChatViewModel @Inject constructor(
     override fun onCleared() {
         stopVoiceInput()
         androidSpeechTranscriber?.release()
-        moonshineTranscriber?.release()
         deviceMetricsCollector?.release()
         super.onCleared()
     }
 
     fun startVoiceInput(onFinalText: (String) -> Unit) {
-        val engine = sttPreferencesRepository?.getEngine() ?: SttEngine.SYSTEM
-        val chosen: SpeechTranscriber? = when (engine) {
-            SttEngine.SYSTEM -> androidSpeechTranscriber
-            SttEngine.MOONSHINE_TINY -> moonshineTranscriber
-        }
-        if (chosen == null) {
+        val transcriber = androidSpeechTranscriber
+        if (transcriber == null) {
             _sttState.value = SttState.Error("Voice input is unavailable.")
             return
         }
-        if (activeTranscriber !== chosen) {
-            activeTranscriber?.cancel()
-            activeTranscriber = chosen
-            sttStateCollectJob?.cancel()
+        if (sttStateCollectJob == null) {
             sttStateCollectJob = viewModelScope.launch {
-                chosen.state.collect { st ->
+                transcriber.state.collect { st ->
                     _sttState.value = st
                 }
             }
         }
-        chosen.start(
+        transcriber.start(
             onPartial = { /* reflected via sttState.partialText */ },
             onFinal = { text -> onFinalText(text) },
             onError = { msg -> _state.update { it.copy(error = msg) } }
@@ -199,11 +184,11 @@ class ChatViewModel @Inject constructor(
     }
 
     fun stopVoiceInput() {
-        activeTranscriber?.stop()
+        androidSpeechTranscriber?.stop()
     }
 
     fun cancelVoiceInput() {
-        activeTranscriber?.cancel()
+        androidSpeechTranscriber?.cancel()
     }
 
     fun clearSttError() {

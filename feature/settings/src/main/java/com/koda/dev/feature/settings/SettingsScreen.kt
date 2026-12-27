@@ -250,14 +250,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                     SettingsPreferenceRow(
-                        icon = Icons.Default.Mic,
-                        iconTint = TerminalEmerald,
-                        title = "Voice Input",
-                        value = state.sttEngine.displayName,
-                        onClick = { activeSheet = SettingsDetailSheet.VOICE_INPUT }
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    SettingsPreferenceRow(
                         icon = Icons.Default.AccountTree,
                         iconTint = if (state.git.globalConfig.userName.isNotBlank() || state.git.sshKeyInfo != null) {
                             TerminalEmerald
@@ -373,27 +365,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     onSearxngUrlChange = { viewModel.updateSearxngUrl(it) },
                     apiKey = state.searchApiKey,
                     onSaveApiKey = { engine, key -> viewModel.saveSearchApiKey(engine, key) }
-                )
-            }
-        }
-        SettingsDetailSheet.VOICE_INPUT -> {
-            SettingsDetailDialog(
-                icon = Icons.Default.Mic,
-                iconTint = TerminalEmerald,
-                title = "Voice Input (Speech-to-Text)",
-                subtitle = "On-device Google default or offline Moonshine",
-                onDismiss = { activeSheet = null }
-            ) {
-                LaunchedEffect(Unit) {
-                    viewModel.refreshMoonshineStatus()
-                }
-                VoiceInputPreferencesDialogContent(
-                    selectedEngine = state.sttEngine,
-                    downloadState = state.moonshineDownloadState,
-                    onSelectEngine = { viewModel.selectSttEngine(it) },
-                    onDownloadMoonshine = { viewModel.downloadMoonshineModel() },
-                    onCancelDownload = { viewModel.cancelMoonshineDownload() },
-                    onDeleteMoonshine = { viewModel.deleteMoonshineModel() }
                 )
             }
         }

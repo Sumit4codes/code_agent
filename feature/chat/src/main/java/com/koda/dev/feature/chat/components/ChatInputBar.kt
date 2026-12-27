@@ -260,7 +260,6 @@ fun ChatInputBar(
                             if (inputText.isEmpty()) {
                                 Text(
                                     text = when {
-                                        sttState is SttState.LoadingModel -> "Loading Moonshine model..."
                                         sttState is SttState.Listening -> "Listening..."
                                         isStreaming -> "Steer agent or guide run..."
                                         hasProject -> "Ask anything..."
@@ -293,7 +292,7 @@ fun ChatInputBar(
                     Spacer(modifier = Modifier.size(6.dp))
 
                     // Bottom Capsule Controls Strip (swaps to compact recording strip while dictating)
-                    if (sttState is SttState.Listening || sttState is SttState.LoadingModel) {
+                    if (sttState is SttState.Listening) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -305,32 +304,19 @@ fun ChatInputBar(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (sttState is SttState.LoadingModel) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = "Loading offline model...",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
-                                    val sec = (sttState as SttState.Listening).elapsedSec
-                                    val formatted = "%d:%02d".format(sec / 60, sec % 60)
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.error)
-                                    )
-                                    Text(
-                                        text = "Listening · $formatted",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                val sec = sttState.elapsedSec
+                                val formatted = "%d:%02d".format(sec / 60, sec % 60)
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error)
+                                )
+                                Text(
+                                    text = "Listening · $formatted",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             }
 
                             Row(
@@ -351,21 +337,19 @@ fun ChatInputBar(
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                if (sttState is SttState.Listening) {
-                                    FilledIconButton(
-                                        onClick = { onStopVoice?.invoke() },
-                                        modifier = Modifier.size(40.dp),
-                                        colors = IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Stop voice input",
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                                FilledIconButton(
+                                    onClick = { onStopVoice?.invoke() },
+                                    modifier = Modifier.size(40.dp),
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Stop voice input",
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }

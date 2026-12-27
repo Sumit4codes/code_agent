@@ -61,7 +61,7 @@ class AndroidSpeechTranscriber @Inject constructor(
 
             val created = runCatching { createPreferredRecognizer() }.getOrNull()
             if (created == null) {
-                val msg = "No speech recognition service available on this device. Switch to Moonshine Tiny Streaming in Settings -> Voice Input."
+                val msg = "No speech recognition service available on this device."
                 _state.value = SttState.Error(msg)
                 onError(msg)
                 return@post

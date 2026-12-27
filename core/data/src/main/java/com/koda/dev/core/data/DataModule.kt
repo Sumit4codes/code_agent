@@ -127,12 +127,6 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun provideSttPreferencesRepository(
-        impl: DefaultSttPreferencesRepository
-    ): SttPreferencesRepository = impl
-
-    @Provides
-    @Singleton
     fun provideCloudSyncManager(
         settingsRepository: SettingsRepository,
         gitHubGistSyncClient: com.koda.dev.core.data.sync.GitHubGistSyncClient,
