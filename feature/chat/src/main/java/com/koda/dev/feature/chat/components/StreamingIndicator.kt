@@ -82,7 +82,7 @@ fun StreamingBubble(
     modelName: String = "",
     modifier: Modifier = Modifier
 ) {
-    val codeBg = Color(0xFF21262D)
+    val codeBg = Color(0xFF1A1A1A)
     val annotatedContent = remember(streamingText, codeBg) {
         buildStreamingAnnotatedString(streamingText, codeBg)
     }

@@ -439,7 +439,7 @@ private fun InstalledSkillsTab(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = Color(0xFF238636),
                             uncheckedThumbColor = Color(0xFF8B949E),
-                            uncheckedTrackColor = Color(0xFF21262D)
+                            uncheckedTrackColor = Color(0xFF1A1A1A)
                         )
                     )
                 }
@@ -514,8 +514,8 @@ private fun DiscoverSkillsTab(
     // 1. Direct GitHub URL / owner/repo paste
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF0D1117).copy(alpha = 0.55f),
-        border = BorderStroke(0.75.dp, Color(0xFF30363D))
+        color = Color(0xFF000000).copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, Color(0xFF262626))
     ) {
         Column(
             modifier = Modifier
@@ -559,7 +559,7 @@ private fun DiscoverSkillsTab(
     if (state.discoveredCandidates.isNotEmpty() && resolvedSource != null) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF0D1117).copy(alpha = 0.72f),
+            color = Color(0xFF000000).copy(alpha = 0.72f),
             border = BorderStroke(0.75.dp, Color(0xFF388BFD).copy(alpha = 0.5f))
         ) {
             Column(
@@ -592,7 +592,7 @@ private fun DiscoverSkillsTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF161B22).copy(alpha = 0.8f))
+                            .background(Color(0xFF0A0A0A).copy(alpha = 0.8f))
                             .clickable { onToggleCandidateSelection(cand.slug) }
                             .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -672,8 +672,8 @@ private fun DiscoverSkillsTab(
     // 2. Live GitHub Repository Search
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF0D1117).copy(alpha = 0.55f),
-        border = BorderStroke(0.75.dp, Color(0xFF30363D))
+        color = Color(0xFF000000).copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, Color(0xFF262626))
     ) {
         Column(
             modifier = Modifier
@@ -715,8 +715,8 @@ private fun DiscoverSkillsTab(
             state.searchResults.forEach { repo ->
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF161B22).copy(alpha = 0.85f),
-                    border = BorderStroke(0.75.dp, Color(0xFF30363D)),
+                    color = Color(0xFF0A0A0A).copy(alpha = 0.85f),
+                    border = BorderStroke(0.75.dp, Color(0xFF262626)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(enabled = !isBusy) { onSelectSearchResultRepo(repo) }
@@ -774,8 +774,8 @@ private fun DiscoverSkillsTab(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF0D1117).copy(alpha = 0.55f),
-        border = BorderStroke(0.75.dp, Color(0xFF30363D))
+        color = Color(0xFF000000).copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, Color(0xFF262626))
     ) {
         Column(
             modifier = Modifier
@@ -802,7 +802,7 @@ private fun DiscoverSkillsTab(
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFF1F6FEB).copy(alpha = 0.28f),
                             selectedLabelColor = Color(0xFF79C0FF),
-                            containerColor = Color(0xFF161B22),
+                            containerColor = Color(0xFF0A0A0A),
                             labelColor = Color(0xFFC9D1D9)
                         )
                     )
@@ -812,8 +812,8 @@ private fun DiscoverSkillsTab(
             filteredCurated.forEach { entry ->
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF161B22).copy(alpha = 0.8f),
-                    border = BorderStroke(0.75.dp, Color(0xFF30363D))
+                    color = Color(0xFF0A0A0A).copy(alpha = 0.8f),
+                    border = BorderStroke(0.75.dp, Color(0xFF262626))
                 ) {
                     Row(
                         modifier = Modifier

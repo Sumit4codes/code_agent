@@ -420,7 +420,7 @@ fun WebPreviewSheet(
                                 }
 
                                 HorizontalDivider(
-                                    color = Color(0xFF30363D),
+                                    color = Color(0xFF262626),
                                     modifier = Modifier.padding(vertical = 4.dp)
                                 )
 
@@ -590,8 +590,8 @@ fun WebPreviewSheet(
                             .weight(1f)
                             .height(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF0D1117))
-                            .border(0.75.dp, Color(0xFF30363D), RoundedCornerShape(10.dp))
+                            .background(Color(0xFF000000))
+                            .border(0.75.dp, Color(0xFF262626), RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -631,10 +631,10 @@ fun WebPreviewSheet(
                             .fillMaxWidth()
                             .height(2.dp),
                         color = Color(0xFF58A6FF),
-                        trackColor = Color(0xFF161B22)
+                        trackColor = Color(0xFF0A0A0A)
                     )
                 } else {
-                    HorizontalDivider(color = Color(0xFF30363D), thickness = 0.5.dp)
+                    HorizontalDivider(color = Color(0xFF262626), thickness = 0.5.dp)
                 }
 
                 // Shared Sandboxed WebView Viewport
@@ -688,7 +688,7 @@ fun WebPreviewSheet(
 
                     browserState.errorBanner?.let { err ->
                         Surface(
-                            color = Color(0xE6161B22),
+                            color = Color(0xE60A0A0A),
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, Color(0xFFF85149).copy(alpha = 0.5f)),
                             modifier = Modifier
@@ -746,13 +746,13 @@ fun WebPreviewSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp, max = 220.dp)
-                            .background(Color(0xFF0D1117))
-                            .border(0.5.dp, Color(0xFF30363D))
+                            .background(Color(0xFF000000))
+                            .border(0.5.dp, Color(0xFF262626))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF161B22))
+                                .background(Color(0xFF0A0A0A))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween

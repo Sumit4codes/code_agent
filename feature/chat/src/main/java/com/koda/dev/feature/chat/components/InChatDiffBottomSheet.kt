@@ -252,7 +252,7 @@ fun InChatDiffBottomSheet(
                 }
             }
 
-            HorizontalDivider(color = Color(0xFF30363D))
+            HorizontalDivider(color = Color(0xFF262626))
 
             // Multi-File Horizontal Carousel
             if (pendingChanges.size > 1) {

@@ -163,22 +163,8 @@ fun groupMessagesIntoTurns(rawMessages: List<Message>): List<Message> =
 /**
  * Formats a unix timestamp into a relative time string (e.g., "Just now", "2m ago", "1h ago").
  */
-fun formatRelativeTime(timestamp: Long, now: Long = System.currentTimeMillis()): String {
-    if (timestamp <= 0L) return ""
-    val diff = maxOf(0L, now - timestamp)
-    val seconds = diff / 1000L
-    val minutes = seconds / 60L
-    val hours = minutes / 60L
-    val days = hours / 24L
-
-    return when {
-        minutes < 1L -> "Just now"
-        minutes < 60L -> "${minutes}m ago"
-        hours < 24L -> "${hours}h ago"
-        days < 7L -> "${days}d ago"
-        else -> "${days / 7L}w ago"
-    }
-}
+fun formatRelativeTime(timestamp: Long, now: Long = System.currentTimeMillis()): String =
+    com.koda.dev.core.common.formatRelativeTime(timestamp, now)
 
 /**
  * Formats elapsed execution duration in milliseconds into a friendly string (e.g. "Worked for 1m", "Worked for 8s").

@@ -114,10 +114,10 @@ fun MarkdownText(
     // Warm golden amber inline code with subtle dark badge (#202328) matching user reference
     val colors = markdownColor(
         text = Color(0xFFE6EDF3),
-        codeBackground = Color(0xFF161B22),
+        codeBackground = Color(0xFF0A0A0A),
         inlineCodeBackground = Color(0xFF202328),
-        dividerColor = Color(0xFF30363D),
-        tableBackground = Color(0xFF161B22)
+        dividerColor = Color(0xFF262626),
+        tableBackground = Color(0xFF0A0A0A)
     )
 
     Markdown(

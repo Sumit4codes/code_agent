@@ -6,43 +6,45 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -50,12 +52,18 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.koda.dev.core.common.compactStoragePath
+import com.koda.dev.core.common.formatRelativeTime
+import com.koda.dev.core.common.middleEllipsizedPath
 import com.koda.dev.core.model.Project
 import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
 import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
-import kotlinx.coroutines.CoroutineScope
+import com.koda.dev.core.ui.theme.KodaDevTheme
+import com.koda.dev.core.ui.theme.TerminalWarning
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 fun hasFullStoragePermission(context: Context): Boolean {
@@ -95,13 +103,10 @@ fun ProjectsScreen(
     val context = LocalContext.current
     val projects by viewModel.projects.collectAsStateWithLifecycle()
 
-    var hasPermission by remember { mutableStateOf(hasFullStoragePermission(context)) }
-    var showFolderDialog by remember { mutableStateOf(false) }
-    var projectToDelete by remember { mutableStateOf<Project?>(null) }
-    val coroutineScope = rememberCoroutineScope()
-
-    // Dynamic height of floating top bar
-    var topBarHeightPx by remember { mutableFloatStateOf(0f) }
+    var hasPermission by rememberSaveable { mutableStateOf(hasFullStoragePermission(context)) }
+    var showFolderDialog by rememberSaveable { mutableStateOf(false) }
+    var projectToDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    val projectToDelete = projects.firstOrNull { it.id == projectToDeleteId }
 
 
     LifecycleResumeEffect(Unit) {
@@ -109,120 +114,24 @@ fun ProjectsScreen(
         onPauseOrDispose { }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        val layoutDirection = LocalLayoutDirection.current
-        val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
-        val navBarsBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val floatingNavClearance = LocalFloatingNavBarClearance.current
-        val defaultTopInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding() + 76.dp
-
-        // Scrolling Project Content Stream
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 14.dp + safeInsets.calculateStartPadding(layoutDirection),
-                end = 14.dp + safeInsets.calculateEndPadding(layoutDirection),
-                top = if (topBarHeightPx > 0f) with(LocalDensity.current) { topBarHeightPx.toDp() } + 8.dp else defaultTopInset,
-                bottom = (if (floatingNavClearance > 0.dp) floatingNavClearance else 82.dp) + 6.dp + navBarsBottomInset
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Permission Alert Banner if full device storage access is missing
-            if (!hasPermission) {
-                item(key = "permission_banner") {
-                    StorageAccessBanner(
-                        onRequestPermission = { requestFullStoragePermission(context) }
-                    )
-                }
-            }
-
-            // Empty State
-            if (projects.isEmpty()) {
-                item(key = "empty_state") {
-                    EmptyProjectsState(
-                        onOpenFolderClick = {
-                            if (!hasPermission) {
-                                requestFullStoragePermission(context)
-                            } else {
-                                showFolderDialog = true
-                            }
-                        }
-                    )
-                }
-            } else {
-                // Section Header with Storage Status Badge
-                item(key = "workspace_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(
-                                text = "RECENT PROJECTS",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.2.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${projects.size} ${if (projects.size == 1) "directory" else "directories"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        // Only surface actionable warning badge when full storage permission is missing
-                        if (!hasPermission) {
-                            AssistChip(
-                                onClick = { requestFullStoragePermission(context) },
-                                label = {
-                                    Text(
-                                        text = "Grant Storage",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
-                                    )
-                                },
-                                leadingIcon = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFFD29922))
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Project List Items
-                items(projects, key = { it.id }, contentType = { "project" }) { project ->
-                    ProjectCard(
-                        project = project,
-                        onBrowse = {
-                            viewModel.markProjectOpened(project)
-                            onProjectSelected?.invoke(project)
-                        },
-                        onChat = {
-                            viewModel.markProjectOpened(project)
-                            onChatWithProject?.invoke(project) ?: onProjectSelected?.invoke(project)
-                        },
-                        onDelete = { projectToDelete = project }
-                    )
-                }
-            }
+    val layoutDirection = LocalLayoutDirection.current
+    val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
+    val navBarsBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val floatingNavClearance = LocalFloatingNavBarClearance.current
+    val openFolderAction: () -> Unit = {
+        if (!hasPermission) {
+            requestFullStoragePermission(context)
+        } else {
+            showFolderDialog = true
         }
+    }
 
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
         // Floating Material 3 Top Bar
-        val topBarShape = RoundedCornerShape(28.dp)
+        val topBarShape = MaterialTheme.shapes.extraLarge
         FloatingSurface(
             shape = topBarShape,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -230,10 +139,6 @@ fun ProjectsScreen(
             shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .onSizeChanged { size ->
-                    topBarHeightPx = size.height.toFloat()
-                }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
@@ -263,47 +168,117 @@ fun ProjectsScreen(
                             }
                         }
 
-                        Column {
-                            Text(
-                                text = "Koda Dev",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "Local AI Workspace",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
+                        Text(
+                            text = "Koda Dev",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
                     }
                 },
                 actions = {
-                    FilledTonalIconButton(
-                        onClick = {
-                            if (!hasPermission) {
-                                requestFullStoragePermission(context)
-                            } else {
-                                showFolderDialog = true
-                            }
-                        },
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(40.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Open or create project folder",
-                            modifier = Modifier.size(20.dp)
-                        )
+                    if (projects.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.padding(end = 10.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "${projects.size} ${if (projects.size == 1) "project" else "projects"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
             )
+        }
+        },
+        floatingActionButton = {
+            if (projects.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = openFolderAction,
+                    shape = MaterialTheme.shapes.medium,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        .padding(
+                            bottom = (if (floatingNavClearance > 0.dp) floatingNavClearance else 82.dp) + navBarsBottomInset
+                        ),
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "Open folder",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                )
+            }
+        }
+    ) { scaffoldPadding ->
+        Box(modifier = Modifier.fillMaxSize()) {
+        // Scrolling Project Content Stream
+        LazyColumn(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxHeight()
+                .widthIn(max = 840.dp),
+            contentPadding = PaddingValues(
+                start = 14.dp + safeInsets.calculateStartPadding(layoutDirection),
+                end = 14.dp + safeInsets.calculateEndPadding(layoutDirection),
+                top = scaffoldPadding.calculateTopPadding() + 8.dp,
+                bottom = scaffoldPadding.calculateBottomPadding() +
+                    (if (floatingNavClearance > 0.dp) floatingNavClearance else 82.dp) +
+                    (if (projects.isNotEmpty()) 80.dp else 12.dp) +
+                    navBarsBottomInset
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Permission Alert Banner (suppressed when empty — the empty state CTA handles it)
+            if (!hasPermission && projects.isNotEmpty()) {
+                item(key = "permission_banner") {
+                    StorageAccessBanner(
+                        onRequestPermission = { requestFullStoragePermission(context) }
+                    )
+                }
+            }
+
+            // Empty State
+            if (projects.isEmpty()) {
+                item(key = "empty_state") {
+                    EmptyProjectsState(
+                        hasPermission = hasPermission,
+                        onOpenFolderClick = openFolderAction
+                    )
+                }
+            } else {
+                // Project List Items
+                items(projects, key = { it.id }, contentType = { "project" }) { project ->
+                    ProjectCard(
+                        project = project,
+                        onBrowse = {
+                            viewModel.markProjectOpened(project)
+                            onProjectSelected?.invoke(project)
+                        },
+                        onChat = {
+                            viewModel.markProjectOpened(project)
+                            onChatWithProject?.invoke(project) ?: onProjectSelected?.invoke(project)
+                        },
+                        onDelete = { projectToDeleteId = project.id }
+                    )
+                }
+            }
+        }
+
         }
     }
 
@@ -313,28 +288,41 @@ fun ProjectsScreen(
             onFolderSelected = { selectedDir ->
                 showFolderDialog = false
                 viewModel.addProject(selectedDir.absolutePath, selectedDir.name)
-            },
-            onProjectCreated = { project ->
-                showFolderDialog = false
-                coroutineScope.launch {
-                    onChatWithProject?.invoke(project)
-                }
-            },
-            viewModel = viewModel,
-            coroutineScope = coroutineScope
+            }
         )
     }
 
     projectToDelete?.let { project ->
         DeleteProjectConfirmationDialog(
             project = project,
-            onDismiss = { projectToDelete = null },
+            onDismiss = { projectToDeleteId = null },
             onConfirm = {
                 viewModel.removeProject(project)
-                projectToDelete = null
+                projectToDeleteId = null
             }
         )
     }
+}
+
+/** Formats a project's URI/path into a compact display path, abbreviating primary external storage and omitting redundant trailing folder name when it matches [projectName]. */
+internal fun compactProjectPath(
+    treeUri: String,
+    projectName: String = "",
+    maxChars: Int = 34
+): String {
+    val rawPath = treeUri.removePrefix("file://").trimEnd('/').ifEmpty { "/" }
+    val displayPath = if (projectName.isNotBlank() && rawPath != "/") {
+        val lastSlash = rawPath.lastIndexOf('/')
+        val baseName = if (lastSlash >= 0) rawPath.substring(lastSlash + 1) else rawPath
+        if (baseName == projectName && lastSlash > 0) {
+            rawPath.substring(0, lastSlash)
+        } else {
+            rawPath
+        }
+    } else {
+        rawPath
+    }
+    return middleEllipsizedPath(compactStoragePath(displayPath), maxChars)
 }
 
 /**
@@ -347,14 +335,14 @@ private fun DeleteProjectConfirmationDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    val dialogShape = RoundedCornerShape(28.dp)
+    val dialogShape = MaterialTheme.shapes.extraLarge
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.90f),
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.92f),
             shape = dialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
@@ -364,12 +352,12 @@ private fun DeleteProjectConfirmationDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
@@ -379,52 +367,29 @@ private fun DeleteProjectConfirmationDialog(
                         Surface(
                             modifier = Modifier.size(40.dp),
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.errorContainer
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.20f)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
 
-                        Column {
-                            Text(
-                                text = "Delete Project?",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Remove from workspaces",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = "Delete Project?",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
 
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
                         Text(
                             text = "Are you sure you want to remove \"${project.name}\" from Koda Dev?",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
@@ -442,7 +407,7 @@ private fun DeleteProjectConfirmationDialog(
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = project.treeUri.removePrefix("file://"),
+                                text = middleEllipsizedPath(project.treeUri.removePrefix("file://")),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -454,8 +419,7 @@ private fun DeleteProjectConfirmationDialog(
                             text = "Your files on disk will not be deleted.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    )
                 }
 
                 Row(
@@ -466,8 +430,8 @@ private fun DeleteProjectConfirmationDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp),
-                        shape = RoundedCornerShape(14.dp)
+                            .height(48.dp),
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Text("Cancel")
                     }
@@ -476,8 +440,8 @@ private fun DeleteProjectConfirmationDialog(
                         onClick = onConfirm,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp),
-                        shape = RoundedCornerShape(14.dp),
+                            .height(48.dp),
+                        shape = MaterialTheme.shapes.small,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError
@@ -492,8 +456,8 @@ private fun DeleteProjectConfirmationDialog(
 }
 
 /**
- * Material 3 Expressive Project Card with tonal elevation, clean hairline border,
- * ripple + spring press feedback, and fast chat/browse/delete actions.
+ * Material 3 Expressive Project Card with elevated tonal surface, leading AI Chat indicator,
+ * compact path/recency context, direct file browser action, and muted remove button.
  */
 @Composable
 private fun ProjectCard(
@@ -502,41 +466,45 @@ private fun ProjectCard(
     onChat: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = MaterialTheme.shapes.medium
+    val displayPath = remember(project.treeUri, project.name) {
+        compactProjectPath(project.treeUri, project.name)
+    }
+    val relativeTime = remember(project.lastOpened) { formatRelativeTime(project.lastOpened) }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .expressiveClickable(onClick = onChat),
+    Card(
+        onClick = onChat,
+        modifier = Modifier.fillMaxWidth(),
         shape = cardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(42.dp),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Chat,
-                        contentDescription = "Chat with ${project.name}",
-                        modifier = Modifier.size(20.dp),
+                        contentDescription = "Open AI chat for ${project.name}",
+                        modifier = Modifier.size(19.dp),
                         tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }
 
             Column(
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = project.name,
@@ -545,58 +513,58 @@ private fun ProjectCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(2.dp))
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Text(
-                        text = project.treeUri.removePrefix("file://"),
+                        text = displayPath,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (relativeTime.isNotEmpty()) {
+                        Text(
+                            text = "· $relativeTime",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilledTonalIconButton(
                     onClick = onBrowse,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = "Browse files",
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Default.FolderOpen,
+                        contentDescription = "Browse files in ${project.name}",
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
-                FilledTonalIconButton(
+                IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(40.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete project",
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete project ${project.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -613,9 +581,9 @@ private fun StorageAccessBanner(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
+        shape = MaterialTheme.shapes.large,
+        color = TerminalWarning.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, TerminalWarning.copy(alpha = 0.45f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -625,7 +593,7 @@ private fun StorageAccessBanner(
                 Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = null,
-                    tint = Color(0xFFF0883E),
+                    tint = TerminalWarning,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
@@ -644,10 +612,10 @@ private fun StorageAccessBanner(
             Button(
                 onClick = onRequestPermission,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFF0883E),
-                    contentColor = Color(0xFF0D1117)
+                    containerColor = TerminalWarning,
+                    contentColor = Color.Black
                 ),
-                shape = RoundedCornerShape(12.dp)
+                shape = MaterialTheme.shapes.small
             ) {
                 Text(
                     "Grant All Files Access",
@@ -663,15 +631,16 @@ private fun StorageAccessBanner(
  */
 @Composable
 private fun EmptyProjectsState(
+    hasPermission: Boolean = true,
     onOpenFolderClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 40.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
     ) {
         Column(
             modifier = Modifier.padding(32.dp),
@@ -700,18 +669,21 @@ private fun EmptyProjectsState(
             )
 
             Text(
-                text = "Tap Open Folder below or + to select a project directory on your device.",
+                text = if (hasPermission) {
+                    "Open a folder on your device to chat with AI, edit files, and run terminal commands."
+                } else {
+                    "Grant All Files Access so Koda Dev can read and edit your local project folders."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp)
+                textAlign = TextAlign.Center
             )
 
             Spacer(Modifier.height(4.dp))
 
-            FilledTonalButton(
+            Button(
                 onClick = onOpenFolderClick,
-                shape = RoundedCornerShape(14.dp)
+                shape = MaterialTheme.shapes.small
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
@@ -719,7 +691,7 @@ private fun EmptyProjectsState(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("Open Folder")
+                Text(if (hasPermission) "Open Folder" else "Grant Storage Access")
             }
         }
     }
@@ -728,40 +700,41 @@ private fun EmptyProjectsState(
 @Composable
 fun DirectoryPickerDialog(
     onDismiss: () -> Unit,
-    onFolderSelected: (File) -> Unit,
-    onProjectCreated: ((Project) -> Unit)? = null,
-    viewModel: ProjectsViewModel? = null,
-    coroutineScope: kotlinx.coroutines.CoroutineScope? = null
+    onFolderSelected: (File) -> Unit
 ) {
     val defaultDir = remember {
         val ext = Environment.getExternalStorageDirectory()
         if (ext != null && ext.exists()) ext else File("/storage/emulated/0")
     }
 
-    var currentDir by remember { mutableStateOf(defaultDir) }
-    var pathInput by remember { mutableStateOf(defaultDir.absolutePath) }
-    var newFolderName by remember { mutableStateOf("") }
+    val fileSaver = remember {
+        Saver<File, String>(save = { it.absolutePath }, restore = { File(it) })
+    }
+    var currentDir by rememberSaveable(stateSaver = fileSaver) { mutableStateOf(defaultDir) }
+    var pathInput by rememberSaveable { mutableStateOf(defaultDir.absolutePath) }
+    var pathError by rememberSaveable { mutableStateOf(false) }
+    val pickerScope = rememberCoroutineScope()
 
-    val subdirectories = remember(currentDir) {
-        try {
-            currentDir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }
-                ?.sortedBy { it.name.lowercase() } ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
+    // Directory listing off the main thread; null while loading.
+    val subdirectories by produceState<List<File>?>(initialValue = null, currentDir) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                currentDir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }
+                    ?.sortedBy { it.name.lowercase() }
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
-    val targetDir = File(currentDir, newFolderName.trim())
-    val canCreate = newFolderName.isNotBlank() && currentDir.canWrite() && !targetDir.exists()
-
-    val dialogShape = RoundedCornerShape(28.dp)
+    val dialogShape = MaterialTheme.shapes.extraLarge
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.92f),
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(0.92f),
             shape = dialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
@@ -771,6 +744,7 @@ fun DirectoryPickerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -800,12 +774,12 @@ fun DirectoryPickerDialog(
 
                         Column {
                             Text(
-                                text = "Open or Create Project",
+                                text = "Open Project",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Browse a folder, or enter a new name to create one",
+                                text = "Browse to a folder and select it",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -814,7 +788,7 @@ fun DirectoryPickerDialog(
 
                     FilledTonalIconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(48.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -828,58 +802,67 @@ fun DirectoryPickerDialog(
                     }
                 }
 
-                // Direct Path Input
+                // Direct Path Input — validated on IME Done, not on every keystroke
                 OutlinedTextField(
                     value = pathInput,
                     onValueChange = {
                         pathInput = it
-                        val f = File(it)
-                        if (f.exists() && f.isDirectory) {
-                            currentDir = f
-                        }
+                        pathError = false
                     },
                     label = { Text("Folder Path") },
                     singleLine = true,
+                    isError = pathError,
+                    supportingText = if (pathError) {
+                        { Text("Folder does not exist") }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            pickerScope.launch {
+                                val f = File(pathInput)
+                                val valid = withContext(Dispatchers.IO) { f.exists() && f.isDirectory }
+                                if (valid) {
+                                    currentDir = f
+                                    pathError = false
+                                } else {
+                                    pathError = true
+                                }
+                            }
+                        }
+                    ),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                )
-
-                // New Folder Name (leave blank to just select the browsed folder)
-                OutlinedTextField(
-                    value = newFolderName,
-                    onValueChange = { newFolderName = it },
-                    label = { Text("New Folder Name (to create)") },
-                    placeholder = { Text("Leave blank to select existing folder") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.small,
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                 )
 
                 // Quick jump shortcuts
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val ext = Environment.getExternalStorageDirectory()
-                    val docs = File(ext, "Documents")
-                    val download = File(ext, "Download")
+                val shortcutDirs by produceState<List<Pair<String, File>>>(emptyList()) {
+                    value = withContext(Dispatchers.IO) {
+                        val ext = Environment.getExternalStorageDirectory()
+                        listOf(
+                            "Storage" to ext,
+                            "Download" to File(ext, "Download"),
+                            "Documents" to File(ext, "Documents")
+                        ).filter { it.second != null && it.second.exists() && it.second.canRead() }
+                    }
+                }
 
-                    val shortcuts = listOf(
-                        "Root" to ext,
-                        "Documents" to docs,
-                        "Download" to download
-                    )
-
-                    shortcuts.forEach { (label, dir) ->
-                        if (dir.exists()) {
-                            val isCurrent = currentDir.absolutePath == dir.absolutePath
+                if (shortcutDirs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        shortcutDirs.forEach { (label, dir) ->
                             FilterChip(
-                                selected = isCurrent,
+                                selected = currentDir.absolutePath == dir.absolutePath,
                                 onClick = {
                                     currentDir = dir
                                     pathInput = dir.absolutePath
+                                    pathError = false
                                 },
                                 label = {
                                     Text(
@@ -897,71 +880,77 @@ fun DirectoryPickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(210.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 ) {
                     LazyColumn(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                        val parent = currentDir.parentFile
-                        if (parent != null && parent.canRead()) {
-                            item {
+                        val parentDir = currentDir.parentFile
+                        if (parentDir != null && parentDir.canRead()) {
+                            item(key = "..") {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(MaterialTheme.shapes.extraSmall)
                                         .expressiveClickable {
-                                            currentDir = parent
-                                            pathInput = parent.absolutePath
+                                            currentDir = parentDir
+                                            pathInput = parentDir.absolutePath
+                                            pathError = false
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .heightIn(min = 48.dp)
+                                        .padding(horizontal = 10.dp, vertical = 12.dp)
                                 ) {
                                     Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Go up",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
+                                        imageVector = Icons.Default.ArrowUpward,
+                                        contentDescription = "Parent folder",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        ".. (Up)",
+                                        text = ".. (${parentDir.name.ifEmpty { "/" }})",
                                         style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
 
-                        if (subdirectories.isEmpty()) {
+                        val dirs = subdirectories
+                        if (dirs == null || dirs.isEmpty()) {
                             item {
                                 Box(
                                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        "No subdirectories found",
+                                        if (dirs == null) "Loading…" else "No subdirectories found",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         } else {
-                            items(subdirectories, key = { it.absolutePath }, contentType = { "subdir" }) { dir ->
+                            items(dirs, key = { it.absolutePath }, contentType = { "subdir" }) { dir ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(MaterialTheme.shapes.extraSmall)
                                         .expressiveClickable {
                                             currentDir = dir
                                             pathInput = dir.absolutePath
+                                            pathError = false
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 12.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.Folder,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
@@ -978,41 +967,13 @@ fun DirectoryPickerDialog(
                     }
                 }
 
-                // Target preview when creating a new folder
-                if (newFolderName.isNotBlank()) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Will create:",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = targetDir.absolutePath,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
                 // Footer action buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) {
                         Text("Cancel")
                     }
 
@@ -1020,25 +981,19 @@ fun DirectoryPickerDialog(
 
                     Button(
                         onClick = {
-                            if (newFolderName.isNotBlank() && canCreate) {
-                                val projectName = newFolderName.trim()
-                                val targetPath = targetDir.absolutePath
-                                coroutineScope?.launch {
-                                    val project = viewModel?.createProject(targetPath, projectName)
-                                    if (project != null) {
-                                        onProjectCreated?.invoke(project)
-                                    }
+                            pickerScope.launch {
+                                val target = File(pathInput.trim())
+                                val isValidTarget = withContext(Dispatchers.IO) {
+                                    target.exists() && target.isDirectory
                                 }
-                            } else {
-                                val target = File(pathInput)
-                                if (target.exists() && target.isDirectory) {
+                                if (isValidTarget) {
                                     onFolderSelected(target)
-                                } else if (currentDir.exists() && currentDir.isDirectory) {
-                                    onFolderSelected(currentDir)
+                                } else {
+                                    pathError = true
                                 }
                             }
                         },
-                        shape = RoundedCornerShape(14.dp)
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Icon(
                             imageVector = Icons.Default.Check,
@@ -1046,10 +1001,44 @@ fun DirectoryPickerDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(if (newFolderName.isNotBlank() && canCreate) "Create Project" else "Select Folder")
+                        Text("Select Folder")
                     }
                 }
             }
         }
+    }
+}
+
+@Preview(name = "Project card", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun ProjectCardPreview() {
+    KodaDevTheme {
+        ProjectCard(
+            project = Project(
+                id = "1",
+                name = "code_agent",
+                treeUri = "file:///storage/emulated/0/Downloads/code_agent",
+                lastOpened = 0L
+            ),
+            onBrowse = {},
+            onChat = {},
+            onDelete = {}
+        )
+    }
+}
+
+@Preview(name = "Empty state", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun EmptyProjectsStatePreview() {
+    KodaDevTheme {
+        EmptyProjectsState(onOpenFolderClick = {})
+    }
+}
+
+@Preview(name = "Storage banner", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun StorageAccessBannerPreview() {
+    KodaDevTheme {
+        StorageAccessBanner(onRequestPermission = {})
     }
 }

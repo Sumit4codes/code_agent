@@ -69,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import com.koda.dev.core.ui.material.expressiveClickable
@@ -99,9 +100,9 @@ fun WorkspaceTerminalSheet(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var terminalViewInstance by remember { mutableStateOf<TerminalView?>(null) }
-    var showFontSizeDialog by remember { mutableStateOf(false) }
-    var isFullScreen by remember { mutableStateOf(false) }
-    var moreMenuExpanded by remember { mutableStateOf(false) }
+    var showFontSizeDialog by rememberSaveable { mutableStateOf(false) }
+    var isFullScreen by rememberSaveable { mutableStateOf(false) }
+    var moreMenuExpanded by rememberSaveable { mutableStateOf(false) }
     val isKeyboardOpen = WindowInsets.isImeVisible
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -501,19 +502,10 @@ fun WorkspaceTerminalSheet(
                             setTextSize(initialPx)
                             tag = initialPx
                             setTypeface(Typeface.MONOSPACE)
-                            setBackgroundColor(android.graphics.Color.parseColor("#0D1117"))
+                            setBackgroundColor(android.graphics.Color.parseColor("#000000"))
                             viewModel.registerTerminalView(this)
                             terminalViewInstance = this
-                            setOnTouchListener { v, event ->
-                                if (event.action == android.view.MotionEvent.ACTION_UP) {
-                                    v.isFocusable = true
-                                    v.isFocusableInTouchMode = true
-                                    v.requestFocus()
-                                    val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                    imm?.showSoftInput(v, 0)
-                                }
-                                false
-                            }
+                            setOnTouchListener(createTerminalTapListener(ctx))
                         }
                     },
                     update = { view ->
@@ -541,6 +533,8 @@ fun WorkspaceTerminalSheet(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .clip(MaterialTheme.shapes.extraSmall)
                 )
 
                 // Quick Accessory Key Bar

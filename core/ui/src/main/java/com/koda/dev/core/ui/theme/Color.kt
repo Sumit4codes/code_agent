@@ -9,12 +9,12 @@ import androidx.compose.ui.graphics.Color
 // -------------------------------------------------------------------------
 
 // Canvas & Surfaces: Developer Charcoal
-val VoidObsidian = Color(0xFF0D1117)           // Deep neutral charcoal background
-val ObsidianSurface = Color(0xFF161B22)        // Base surface
-val ObsidianSurfaceElevated = Color(0xFF1C2128)// Sheets, popups, menus
-val ObsidianSurfaceVariant = Color(0xFF21262D) // Cards, code blocks, input capsule
-val ObsidianBorder = Color(0xFF30363D)          // Crisp 1dp border
-val ObsidianBorderSubtle = Color(0xFF21262D)    // Hairline border
+val VoidObsidian = Color(0xFF000000)           // Pure black background
+val ObsidianSurface = Color(0xFF0A0A0A)        // Base surface
+val ObsidianSurfaceElevated = Color(0xFF141414)// Sheets, popups, menus
+val ObsidianSurfaceVariant = Color(0xFF1A1A1A) // Cards, code blocks, input capsule
+val ObsidianBorder = Color(0xFF262626)          // Crisp 1dp border
+val ObsidianBorderSubtle = Color(0xFF1A1A1A)    // Hairline border
 val ObsidianBorderFocus = Color(0xFF1F6FEB)     // Focused element border
 
 // Brand Primary (Developer Blue)
@@ -32,7 +32,7 @@ val OnElectricVioletContainer = Color(0xFFD0E2FF)
 
 // Brand Tertiary (Accent Indigo)
 val HyperIndigo = Color(0xFF6E7681)             // Neutral transition accent
-val HyperIndigoContainer = Color(0xFF21262D)
+val HyperIndigoContainer = Color(0xFF1A1A1A)
 val OnHyperIndigoContainer = Color(0xFFC9D1D9)
 
 // Functional / Developer Status
@@ -43,6 +43,15 @@ val TerminalErrorContainer = Color(0xFF381313)
 val TerminalWarning = Color(0xFFD29922)         // Pending changes, warnings
 val TerminalWarningContainer = Color(0xFF382607)
 val TerminalInfo = Color(0xFF58A6FF)            // Tool calls, logs
+
+// Settings/provider badge palette (centralized from inline hex)
+val MutedContent = Color(0xFFC9D1D9)            // Chip text on dark surfaces
+val ProviderBlueAccent = Color(0xFF388BFD)      // Provider badge borders
+val ProviderNvidiaGreen = Color(0xFF76B900)     // NVIDIA NIM brand
+val AntirouteGreen = Color(0xFF238636)          // Antiroute/free badge fills
+val WarningAmberLight = Color(0xFFE3B341)       // Warning text on dark
+val SuccessTextLight = Color(0xFF7EE787)        // Success text on dark green
+val ErrorTextLight = Color(0xFFFF7B72)          // Error text on dark red
 
 // Diff Visual Tokens (GitHub style)
 val DiffAddedGreen = Color(0xFF3FB950)
@@ -87,24 +96,24 @@ data class KodaSemanticColors(
 )
 
 val KodaDarkSemanticColors = KodaSemanticColors(
-    terminalBackground = Color(0xFF141618),
+    terminalBackground = Color(0xFF000000),
     terminalPrompt = TerminalEmerald,
     terminalStderr = TerminalError,
     terminalCursor = CyberCyan,
-    editorBackground = Color(0xFF0D1117),
-    editorGutter = Color(0xFF161B22),
+    editorBackground = Color(0xFF000000),
+    editorGutter = Color(0xFF0A0A0A),
     editorGutterText = ContentTertiary,
-    editorCurrentLine = Color(0xFF21262D),
+    editorCurrentLine = Color(0xFF1A1A1A),
     diffAdded = DiffAddedGreen,
     diffAddedBackground = DiffAddedBg,
     diffRemoved = DiffRemovedRed,
     diffRemovedBackground = DiffRemovedBg,
     diffModified = DiffModifiedYellow,
     diffModifiedBackground = DiffModifiedBg,
-    codeBlockBackground = Color(0xFF161B22),
-    codeInlineBackground = Color(0xFF21262D),
-    agentBubbleBackground = Color(0xFF161B22),
-    userBubbleBackground = Color(0xFF21262D),
+    codeBlockBackground = Color(0xFF0A0A0A),
+    codeInlineBackground = Color(0xFF1A1A1A),
+    agentBubbleBackground = Color(0xFF0A0A0A),
+    userBubbleBackground = Color(0xFF1A1A1A),
     borderSubtle = ObsidianBorderSubtle,
     borderStrong = ObsidianBorder,
     glowColor = CyberCyan

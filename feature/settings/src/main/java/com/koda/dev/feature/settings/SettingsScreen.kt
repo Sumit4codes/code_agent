@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -58,6 +58,21 @@ import com.koda.dev.core.model.ProviderType
 import com.koda.dev.core.model.WebSearchEngine
 import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.theme.KodaDevTheme
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
+import com.koda.dev.core.ui.theme.CyberCyanDim
+import com.koda.dev.core.ui.theme.TerminalEmerald
+import com.koda.dev.core.ui.theme.TerminalError
+import com.koda.dev.core.ui.theme.MutedContent
+import com.koda.dev.core.ui.theme.ProviderBlueAccent
+import com.koda.dev.core.ui.theme.ProviderNvidiaGreen
+import com.koda.dev.core.ui.theme.AntirouteGreen
+import com.koda.dev.core.ui.theme.SuccessTextLight
 import com.koda.dev.core.ui.skills.SkillManagerDialog
 import com.koda.dev.feature.settings.qr.QrScannerDialog
 import kotlinx.coroutines.launch
@@ -70,9 +85,10 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    var providerToDelete by remember { mutableStateOf<ProviderUiModel?>(null) }
-    var activeSheet by remember { mutableStateOf<SettingsDetailSheet?>(null) }
-    var showQrScanner by remember { mutableStateOf(false) }
+    var providerToDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeSheet by rememberSaveable { mutableStateOf<SettingsDetailSheet?>(null) }
+    var showQrScanner by rememberSaveable { mutableStateOf(false) }
+    val providerToDelete = state.providers.firstOrNull { it.id == providerToDeleteId }
 
     LaunchedEffect(state.userMessage) {
         val msg = state.userMessage
@@ -87,147 +103,19 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     }
 
     // Dynamic height of floating top bar
-    var topBarHeightPx by remember { mutableFloatStateOf(0f) }
 
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        val layoutDirection = LocalLayoutDirection.current
-        val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
-        val navBarsBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val layoutDirection = LocalLayoutDirection.current
+    val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
+    val navBarsBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val floatingNavClearance = LocalFloatingNavBarClearance.current
 
-        // Scrolling Settings Content Stream
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = 14.dp + safeInsets.calculateStartPadding(layoutDirection),
-                    end = 14.dp + safeInsets.calculateEndPadding(layoutDirection),
-                    top = if (topBarHeightPx > 0f) with(LocalDensity.current) { topBarHeightPx.toDp() } + 8.dp else 90.dp,
-                    bottom = 86.dp + navBarsBottomInset // Dynamic clearance for floating bottom navigation bar
-                ),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            // 1. AI PROVIDERS (Unified section)
-            ProvidersSection(
-                providers = state.providers,
-                activeProviderId = state.activeProvider?.id,
-                onSelectActive = { viewModel.setActiveProvider(it) },
-                onEdit = { viewModel.openEditProviderDialog(it) },
-                onDelete = { providerToDelete = it },
-                onAddProvider = { viewModel.openAddProviderDialog(PopularProviders.KILO_FREE) },
-                onAddSpecificPreset = { preset -> viewModel.openAddProviderDialog(preset) },
-                onScanQrCode = { showQrScanner = true }
-            )
-
-            // 2. PREFERENCES & SYNC (Grouped compact rows)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Preferences",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFFF0F6FC)
-                )
-
-                SettingsGroupCard(verticalSpacing = 2.dp) {
-                    SettingsPreferenceRow(
-                        icon = Icons.Default.Tune,
-                        iconTint = Color(0xFF58A6FF),
-                        title = "Agent",
-                        value = "Temp ${String.format("%.1f", state.globalTemperature)} · ${state.globalMaxTokens.ifBlank { "4096" }} tokens",
-                        onClick = { activeSheet = SettingsDetailSheet.AGENT }
-                    )
-                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
-                    SettingsPreferenceRow(
-                        icon = Icons.Default.Terminal,
-                        iconTint = Color(0xFF58A6FF),
-                        title = "Terminal",
-                        value = "Font size ${state.terminalFontSizeSp} sp",
-                        onClick = { activeSheet = SettingsDetailSheet.TERMINAL }
-                    )
-                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
-                    SettingsPreferenceRow(
-                        icon = Icons.Default.Public,
-                        iconTint = Color(0xFF58A6FF),
-                        title = "Web Search",
-                        value = if (state.webSearchEnabled) state.webSearchEngine.displayName else "Disabled",
-                        onClick = { activeSheet = SettingsDetailSheet.WEB_SEARCH }
-                    )
-                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
-                    SettingsPreferenceRow(
-                        icon = Icons.Default.Mic,
-                        iconTint = Color(0xFF3FB950),
-                        title = "Voice Input",
-                        value = state.sttEngine.displayName,
-                        onClick = { activeSheet = SettingsDetailSheet.VOICE_INPUT }
-                    )
-                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
-                    SettingsPreferenceRow(
-                        icon = Icons.Default.AccountTree,
-                        iconTint = if (state.git.globalConfig.userName.isNotBlank() || state.git.sshKeyInfo != null) {
-                            Color(0xFF3FB950)
-                        } else {
-                            Color(0xFF58A6FF)
-                        },
-                        title = "Git & Remotes",
-                        value = when {
-                            state.git.globalConfig.userName.isNotBlank() && state.git.sshKeyInfo != null ->
-                                "${state.git.globalConfig.userName} · SSH ready"
-                            state.git.globalConfig.userName.isNotBlank() ->
-                                state.git.globalConfig.userName
-                            state.git.credentials.isNotEmpty() ->
-                                "${state.git.credentials.size} host token(s)"
-                            state.git.sshKeyInfo != null ->
-                                "${state.git.sshKeyInfo?.algorithm ?: "SSH"} key ready"
-                            else -> "Not configured"
-                        },
-                        onClick = {
-                            viewModel.refreshSelectedRepoStatus()
-                            activeSheet = SettingsDetailSheet.GIT
-                        }
-                    )
-                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
-                    val enabledGlobalCount = state.globalSkills.installedSkills.count { it.isEnabled }
-                    SettingsPreferenceRow(
-                        icon = Icons.Default.AutoAwesome,
-                        iconTint = Color(0xFFD2A8FF),
-                        title = "Global Skills",
-                        value = when {
-                            state.globalSkills.installedSkills.isEmpty() -> "Search GitHub or pick curated"
-                            else -> "$enabledGlobalCount enabled · ${state.globalSkills.installedSkills.size} installed"
-                        },
-                        onClick = {
-                            viewModel.refreshGlobalSkills()
-                            activeSheet = SettingsDetailSheet.SKILLS
-                        }
-                    )
-                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
-                    SettingsPreferenceRow(
-                        icon = Icons.Default.CloudSync,
-                        iconTint = if (state.syncAccount.isConnected) Color(0xFF3FB950) else Color(0xFF58A6FF),
-                        title = "Cloud Sync & Backup",
-                        value = if (state.syncAccount.isConnected) "@${state.syncAccount.username} · Connected" else "Not connected",
-                        onClick = { activeSheet = SettingsDetailSheet.SYNC }
-                    )
-                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.45f))
-                    SettingsPreferenceRow(
-                        icon = Icons.Default.Lock,
-                        iconTint = Color(0xFF8B949E),
-                        title = "Security & Storage",
-                        value = "Encrypted local keys · On-device storage",
-                        onClick = { activeSheet = SettingsDetailSheet.ABOUT }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-        }
-
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
         // Floating Material 3 Top Bar
-        val topBarShape = RoundedCornerShape(28.dp)
+        val topBarShape = MaterialTheme.shapes.extraLarge
         FloatingSurface(
             shape = topBarShape,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -235,10 +123,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .onSizeChanged { size ->
-                    topBarHeightPx = size.height.toFloat()
-                }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
@@ -281,7 +165,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         onClick = { activeSheet = SettingsDetailSheet.REPO_INFO },
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .size(40.dp),
+                            .size(48.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = MaterialTheme.colorScheme.primary
@@ -296,13 +180,147 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 }
             )
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
+        },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = if (floatingNavClearance > 0.dp) floatingNavClearance else 86.dp)
+            )
+        }
+    ) { scaffoldPadding ->
+        Box(modifier = Modifier.fillMaxSize()) {
+        // Scrolling Settings Content Stream
+        LazyColumn(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 90.dp)
-        )
+                .align(Alignment.TopCenter)
+                .fillMaxHeight()
+                .widthIn(max = 840.dp),
+            contentPadding = PaddingValues(
+                start = 14.dp + safeInsets.calculateStartPadding(layoutDirection),
+                end = 14.dp + safeInsets.calculateEndPadding(layoutDirection),
+                top = scaffoldPadding.calculateTopPadding() + 8.dp,
+                bottom = (if (floatingNavClearance > 0.dp) floatingNavClearance else 86.dp) + navBarsBottomInset
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            state = rememberLazyListState()
+        ) {
+            // 1. AI PROVIDERS (Unified section)
+            providersSection(
+                providers = state.providers,
+                activeProviderId = state.activeProvider?.id,
+                onSelectActive = { viewModel.setActiveProvider(it) },
+                onEdit = { viewModel.openEditProviderDialog(it) },
+                onDelete = { providerToDeleteId = it.id },
+                onAddProvider = { viewModel.openAddProviderDialog(PopularProviders.KILO_FREE) },
+                onAddSpecificPreset = { preset -> viewModel.openAddProviderDialog(preset) },
+                onScanQrCode = { showQrScanner = true }
+            )
+
+            // 2. PREFERENCES & SYNC (Grouped compact rows)
+            item(key = "preferences") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Preferences",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                SettingsGroupCard(verticalSpacing = 2.dp) {
+                    SettingsPreferenceRow(
+                        icon = Icons.Default.Tune,
+                        iconTint = MaterialTheme.colorScheme.secondary,
+                        title = "Agent",
+                        value = "Temp ${String.format("%.1f", state.globalTemperature)} · ${state.globalMaxTokens.ifBlank { "4096" }} tokens",
+                        onClick = { activeSheet = SettingsDetailSheet.AGENT }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    SettingsPreferenceRow(
+                        icon = Icons.Default.Terminal,
+                        iconTint = MaterialTheme.colorScheme.secondary,
+                        title = "Terminal",
+                        value = "Font size ${state.terminalFontSizeSp} sp",
+                        onClick = { activeSheet = SettingsDetailSheet.TERMINAL }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    SettingsPreferenceRow(
+                        icon = Icons.Default.Public,
+                        iconTint = MaterialTheme.colorScheme.secondary,
+                        title = "Web Search",
+                        value = if (state.webSearchEnabled) state.webSearchEngine.displayName else "Disabled",
+                        onClick = { activeSheet = SettingsDetailSheet.WEB_SEARCH }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    SettingsPreferenceRow(
+                        icon = Icons.Default.Mic,
+                        iconTint = TerminalEmerald,
+                        title = "Voice Input",
+                        value = state.sttEngine.displayName,
+                        onClick = { activeSheet = SettingsDetailSheet.VOICE_INPUT }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    SettingsPreferenceRow(
+                        icon = Icons.Default.AccountTree,
+                        iconTint = if (state.git.globalConfig.userName.isNotBlank() || state.git.sshKeyInfo != null) {
+                            TerminalEmerald
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        },
+                        title = "Git & Remotes",
+                        value = when {
+                            state.git.globalConfig.userName.isNotBlank() && state.git.sshKeyInfo != null ->
+                                "${state.git.globalConfig.userName} · SSH ready"
+                            state.git.globalConfig.userName.isNotBlank() ->
+                                state.git.globalConfig.userName
+                            state.git.credentials.isNotEmpty() ->
+                                "${state.git.credentials.size} host token(s)"
+                            state.git.sshKeyInfo != null ->
+                                "${state.git.sshKeyInfo?.algorithm ?: "SSH"} key ready"
+                            else -> "Not configured"
+                        },
+                        onClick = {
+                            viewModel.refreshSelectedRepoStatus()
+                            activeSheet = SettingsDetailSheet.GIT
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    val enabledGlobalCount = state.globalSkills.installedSkills.count { it.isEnabled }
+                    SettingsPreferenceRow(
+                        icon = Icons.Default.AutoAwesome,
+                        iconTint = MaterialTheme.colorScheme.tertiary,
+                        title = "Global Skills",
+                        value = when {
+                            state.globalSkills.installedSkills.isEmpty() -> "Search GitHub or pick curated"
+                            else -> "$enabledGlobalCount enabled · ${state.globalSkills.installedSkills.size} installed"
+                        },
+                        onClick = {
+                            viewModel.refreshGlobalSkills()
+                            activeSheet = SettingsDetailSheet.SKILLS
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    SettingsPreferenceRow(
+                        icon = Icons.Default.CloudSync,
+                        iconTint = if (state.syncAccount.isConnected) TerminalEmerald else MaterialTheme.colorScheme.secondary,
+                        title = "Cloud Sync & Backup",
+                        value = if (state.syncAccount.isConnected) "@${state.syncAccount.username} · Connected" else "Not connected",
+                        onClick = { activeSheet = SettingsDetailSheet.SYNC }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    SettingsPreferenceRow(
+                        icon = Icons.Default.Lock,
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        title = "Security & Storage",
+                        value = "Encrypted local keys · On-device storage",
+                        onClick = { activeSheet = SettingsDetailSheet.ABOUT }
+                    )
+                }
+            }
+
+            }
+        }
+
+
+        }
     }
 
     // DETAIL PREFERENCES DIALOGS
@@ -310,7 +328,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         SettingsDetailSheet.AGENT -> {
             SettingsDetailDialog(
                 icon = Icons.Default.Tune,
-                iconTint = Color(0xFF58A6FF),
+                iconTint = MaterialTheme.colorScheme.secondary,
                 title = "Agent Preferences",
                 subtitle = "Sampling, token budget, and instructions",
                 onDismiss = { activeSheet = null }
@@ -328,7 +346,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         SettingsDetailSheet.TERMINAL -> {
             SettingsDetailDialog(
                 icon = Icons.Default.Terminal,
-                iconTint = Color(0xFF58A6FF),
+                iconTint = MaterialTheme.colorScheme.secondary,
                 title = "Terminal Display",
                 subtitle = "Font size and readability",
                 onDismiss = { activeSheet = null }
@@ -342,7 +360,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         SettingsDetailSheet.WEB_SEARCH -> {
             SettingsDetailDialog(
                 icon = Icons.Default.Public,
-                iconTint = Color(0xFF58A6FF),
+                iconTint = MaterialTheme.colorScheme.secondary,
                 title = "Web Search & Live Docs",
                 subtitle = "Search provider and API access",
                 onDismiss = { activeSheet = null }
@@ -362,7 +380,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         SettingsDetailSheet.VOICE_INPUT -> {
             SettingsDetailDialog(
                 icon = Icons.Default.Mic,
-                iconTint = Color(0xFF3FB950),
+                iconTint = TerminalEmerald,
                 title = "Voice Input (Speech-to-Text)",
                 subtitle = "On-device Google default or offline Moonshine",
                 onDismiss = { activeSheet = null }
@@ -383,7 +401,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         SettingsDetailSheet.GIT -> {
             SettingsDetailDialog(
                 icon = Icons.Default.AccountTree,
-                iconTint = Color(0xFF58A6FF),
+                iconTint = MaterialTheme.colorScheme.secondary,
                 title = "Git & Remotes",
                 subtitle = "Identity, PATs, SSH keypair & repos",
                 onDismiss = { activeSheet = null }
@@ -447,7 +465,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         SettingsDetailSheet.SYNC -> {
             SettingsDetailDialog(
                 icon = Icons.Default.CloudSync,
-                iconTint = if (state.syncAccount.isConnected) Color(0xFF3FB950) else Color(0xFF58A6FF),
+                iconTint = if (state.syncAccount.isConnected) TerminalEmerald else MaterialTheme.colorScheme.secondary,
                 title = "Cloud Sync & Backup",
                 subtitle = "Zero-knowledge encrypted vault",
                 onDismiss = { activeSheet = null }
@@ -478,7 +496,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         SettingsDetailSheet.ABOUT -> {
             SettingsDetailDialog(
                 icon = Icons.Default.Lock,
-                iconTint = Color(0xFF58A6FF),
+                iconTint = MaterialTheme.colorScheme.secondary,
                 title = "Security & Storage",
                 subtitle = "How credentials and files are stored",
                 onDismiss = { activeSheet = null }
@@ -489,7 +507,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         SettingsDetailSheet.REPO_INFO -> {
             SettingsDetailDialog(
                 icon = Icons.Default.Code,
-                iconTint = Color(0xFF58A6FF),
+                iconTint = MaterialTheme.colorScheme.secondary,
                 title = "Source Repository",
                 subtitle = "GitHub repository & build details",
                 onDismiss = { activeSheet = null }
@@ -586,13 +604,13 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     // DELETE CONFIRMATION DIALOG (Material 3 Expressive Modal)
     val deletingProvider = providerToDelete
     if (deletingProvider != null) {
-        val deleteDialogShape = RoundedCornerShape(28.dp)
+        val deleteDialogShape = MaterialTheme.shapes.extraLarge
         Dialog(
-            onDismissRequest = { providerToDelete = null },
+            onDismissRequest = { providerToDeleteId = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Surface(
-                modifier = Modifier.fillMaxWidth(0.88f),
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.88f),
                 shape = deleteDialogShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 6.dp,
@@ -650,7 +668,10 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { providerToDelete = null }) {
+                        TextButton(
+                            onClick = { providerToDeleteId = null },
+                            modifier = Modifier.height(48.dp)
+                        ) {
                             Text("Cancel")
                         }
 
@@ -659,9 +680,10 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         Button(
                             onClick = {
                                 viewModel.deleteProvider(deletingProvider.id)
-                                providerToDelete = null
+                                providerToDeleteId = null
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.height(48.dp),
+                            shape = MaterialTheme.shapes.small,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error,
                                 contentColor = MaterialTheme.colorScheme.onError
@@ -685,13 +707,12 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
 @Composable
 private fun SettingsGroupCard(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     verticalSpacing: androidx.compose.ui.unit.Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = shape,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
@@ -705,8 +726,7 @@ private fun SettingsGroupCard(
     }
 }
 
-@Composable
-private fun ProvidersSection(
+private fun LazyListScope.providersSection(
     providers: List<ProviderUiModel>,
     activeProviderId: String?,
     onSelectActive: (String) -> Unit,
@@ -716,7 +736,7 @@ private fun ProvidersSection(
     onAddSpecificPreset: (PopularProvider) -> Unit,
     onScanQrCode: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    item(key = "providers_header") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -734,7 +754,7 @@ private fun ProvidersSection(
             ) {
                 FilledTonalIconButton(
                     onClick = onScanQrCode,
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.primary
@@ -749,9 +769,9 @@ private fun ProvidersSection(
 
                 FilledTonalButton(
                     onClick = onAddProvider,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.small,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(34.dp)
+                    modifier = Modifier.height(48.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
@@ -759,8 +779,10 @@ private fun ProvidersSection(
                 }
             }
         }
+    }
 
-        if (providers.isEmpty()) {
+    if (providers.isEmpty()) {
+        item(key = "providers_empty") {
             SettingsGroupCard(verticalSpacing = 12.dp) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -794,13 +816,11 @@ private fun ProvidersSection(
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PopularProviders.allPopular.filterNot { it.isCustom }.forEach { preset ->
+                    items(PopularProviders.allPopular.filterNot { it.isCustom }, key = { it.name }) { preset ->
                         SuggestionChip(
                             onClick = { onAddSpecificPreset(preset) },
                             label = {
@@ -813,16 +833,16 @@ private fun ProvidersSection(
                     }
                 }
             }
-        } else {
-            providers.forEach { provider ->
-                ProviderCard(
-                    provider = provider,
-                    isActive = provider.id == activeProviderId,
-                    onSelect = { onSelectActive(provider.id) },
-                    onEdit = { onEdit(provider) },
-                    onDelete = { onDelete(provider) }
-                )
-            }
+        }
+    } else {
+        items(providers, key = { it.id }, contentType = { "provider" }) { provider ->
+            ProviderCard(
+                provider = provider,
+                isActive = provider.id == activeProviderId,
+                onSelect = { onSelectActive(provider.id) },
+                onEdit = { onEdit(provider) },
+                onDelete = { onDelete(provider) }
+            )
         }
     }
 }
@@ -835,11 +855,12 @@ private fun ProviderCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = MaterialTheme.shapes.large
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
+            .semantics { selected = isActive }
             .expressiveClickable(onClick = onSelect),
         shape = cardShape,
         color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -885,21 +906,21 @@ private fun ProviderCard(
                     Text(
                         text = provider.name,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFFF0F6FC),
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (isActive) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF1F6FEB).copy(alpha = 0.25f),
-                            border = BorderStroke(0.75.dp, Color(0xFF388BFD))
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = CyberCyanDim.copy(alpha = 0.25f),
+                            border = BorderStroke(0.75.dp, ProviderBlueAccent)
                         ) {
                             Text(
                                 text = "ACTIVE",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF79C0FF),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                 maxLines = 1,
                                 softWrap = false
@@ -919,13 +940,13 @@ private fun ProviderCard(
                 ) {
                     if (provider.providerType == ProviderType.ANTIROUTE || provider.id.startsWith("antiroute")) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF238636).copy(alpha = 0.25f)
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = AntirouteGreen.copy(alpha = 0.25f)
                         ) {
                             Text(
                                 text = "ANTIROUTE",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF3FB950),
+                                color = TerminalEmerald,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                 maxLines = 1,
                                 softWrap = false
@@ -933,13 +954,13 @@ private fun ProviderCard(
                         }
                     } else if (isNvidiaNim) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF76B900).copy(alpha = 0.25f)
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = ProviderNvidiaGreen.copy(alpha = 0.25f)
                         ) {
                             Text(
                                 text = "NVIDIA NIM",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF76B900),
+                                color = ProviderNvidiaGreen,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                 maxLines = 1,
                                 softWrap = false
@@ -947,13 +968,13 @@ private fun ProviderCard(
                         }
                     } else if (isKiloFree) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF238636).copy(alpha = 0.25f)
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = AntirouteGreen.copy(alpha = 0.25f)
                         ) {
                             Text(
                                 text = "FREE",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF3FB950),
+                                color = TerminalEmerald,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                 maxLines = 1,
                                 softWrap = false
@@ -962,14 +983,14 @@ private fun ProviderCard(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF21262D),
+                        shape = MaterialTheme.shapes.extraSmall,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.weight(1f, fill = false)
                     ) {
                         Text(
                             text = provider.model.ifBlank { "No model" },
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFC9D1D9),
+                            color = MutedContent,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -980,7 +1001,7 @@ private fun ProviderCard(
                     Text(
                         text = if (isKiloFree) "• Keyless Free" else if (provider.hasApiKey) "• Key set" else "• No key",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isKiloFree) Color(0xFF3FB950) else if (provider.hasApiKey) Color(0xFF8B949E) else Color(0xFFF85149),
+                        color = if (isKiloFree) TerminalEmerald else if (provider.hasApiKey) MaterialTheme.colorScheme.onSurfaceVariant else TerminalError,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -994,7 +1015,7 @@ private fun ProviderCard(
             ) {
                 FilledTonalIconButton(
                     onClick = onEdit,
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         contentColor = MaterialTheme.colorScheme.onSurface
@@ -1002,14 +1023,14 @@ private fun ProviderCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit provider",
+                        contentDescription = "Edit ${provider.name}",
                         modifier = Modifier.size(16.dp)
                     )
                 }
 
                 FilledTonalIconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
                         contentColor = MaterialTheme.colorScheme.error
@@ -1017,7 +1038,7 @@ private fun ProviderCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete provider",
+                        contentDescription = "Delete ${provider.name}",
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1028,81 +1049,13 @@ private fun ProviderCard(
 
 @Composable
 private fun NvidiaNimSettingsSection(
-    editorState: ProviderEditorState,
-    onReasoningToggle: (Boolean) -> Unit,
     onGetApiKeyClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    var reasoningEnabled by remember { mutableStateOf(true) }
-
-    // Check if current model supports reasoning
-    val modelSupportsReasoning = editorState.model.lowercase().let { model ->
-        model.contains("nemotron-3-ultra") ||
-        model.contains("nemotron-3.5-super-vl") ||
-        model.contains("nemotron-3.5-lightning") ||
-        model.contains("nemotron-3-nano") ||
-        model.contains("nemotron-3-super")
-    }
-
-    if (modelSupportsReasoning) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Psychology,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Reasoning Mode",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Enable step-by-step reasoning for complex tasks (Nemotron 3 Ultra, Super VL)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    androidx.compose.material3.Switch(
-                        checked = reasoningEnabled,
-                        onCheckedChange = { newValue ->
-                            reasoningEnabled = newValue
-                            onReasoningToggle(newValue)
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.primary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                        )
-                    )
-                }
-            }
-        }
-    }
 
     // Connect NVIDIA Account button
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
     ) {
@@ -1119,14 +1072,14 @@ private fun NvidiaNimSettingsSection(
             ) {
                 Surface(
                     modifier = Modifier.size(36.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF76B900).copy(alpha = 0.15f)
+                    shape = MaterialTheme.shapes.small,
+                    color = ProviderNvidiaGreen.copy(alpha = 0.15f)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Cloud,
                             contentDescription = null,
-                            tint = Color(0xFF76B900),
+                            tint = ProviderNvidiaGreen,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1151,11 +1104,11 @@ private fun NvidiaNimSettingsSection(
             ) {
                 OutlinedButton(
                     onClick = onGetApiKeyClick,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFF76B900)),
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, ProviderNvidiaGreen),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFF76B900),
-                        containerColor = Color(0xFF76B900).copy(alpha = 0.08f)
+                        contentColor = ProviderNvidiaGreen,
+                        containerColor = ProviderNvidiaGreen.copy(alpha = 0.08f)
                     )
                 ) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1185,12 +1138,12 @@ private fun ProviderEditorDialog(
     onScanQrCode: () -> Unit = {}
 ) {
     var showApiKey by remember { mutableStateOf(false) }
-    var showModelSelectorSheet by remember { mutableStateOf(false) }
+    var showModelSelectorSheet by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val currentTemplate = PopularProviders.findById(editorState.selectedTemplateId)
 
-    val dialogShape = RoundedCornerShape(28.dp)
-    val textFieldShape = RoundedCornerShape(14.dp)
+    val dialogShape = MaterialTheme.shapes.extraLarge
+    val textFieldShape = MaterialTheme.shapes.small
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = MaterialTheme.colorScheme.primary,
         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
@@ -1214,7 +1167,7 @@ private fun ProviderEditorDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .widthIn(max = 640.dp).fillMaxWidth(0.94f)
                 .fillMaxHeight(0.92f),
             shape = dialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1267,7 +1220,7 @@ private fun ProviderEditorDialog(
 
                     FilledTonalIconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(48.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1331,7 +1284,7 @@ private fun ProviderEditorDialog(
                         FilledTonalButton(
                             onClick = onScanQrCode,
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = MaterialTheme.shapes.small
                         ) {
                             Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
@@ -1447,7 +1400,7 @@ private fun ProviderEditorDialog(
                     }
 
                     // DYNAMIC MODEL SELECTION & FETCH
-                    val modelCardShape = RoundedCornerShape(16.dp)
+                    val modelCardShape = MaterialTheme.shapes.medium
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = modelCardShape,
@@ -1475,9 +1428,9 @@ private fun ProviderEditorDialog(
                                 FilledTonalButton(
                                     onClick = onFetchModels,
                                     enabled = fetchEnabled,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = MaterialTheme.shapes.small,
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(32.dp)
+                                    modifier = Modifier.height(48.dp)
                                 ) {
                                     if (editorState.isFetchingModels) {
                                         CircularProgressIndicator(
@@ -1554,11 +1507,11 @@ private fun ProviderEditorDialog(
                                 val isSuccess = editorState.connectionTestSuccess == true
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isSuccess) Color(0xFF238636).copy(alpha = 0.18f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (isSuccess) AntirouteGreen.copy(alpha = 0.18f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
                                     border = BorderStroke(
                                         0.75.dp,
-                                        if (isSuccess) Color(0xFF3FB950).copy(alpha = 0.45f) else MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                                        if (isSuccess) TerminalEmerald.copy(alpha = 0.45f) else MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
                                     )
                                 ) {
                                     Row(
@@ -1569,13 +1522,13 @@ private fun ProviderEditorDialog(
                                         Icon(
                                             imageVector = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
                                             contentDescription = null,
-                                            tint = if (isSuccess) Color(0xFF3FB950) else MaterialTheme.colorScheme.error,
+                                            tint = if (isSuccess) TerminalEmerald else MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
                                             text = editorState.connectionTestMessage,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = if (isSuccess) Color(0xFF7EE787) else MaterialTheme.colorScheme.onErrorContainer
+                                            color = if (isSuccess) SuccessTextLight else MaterialTheme.colorScheme.onErrorContainer
                                         )
                                     }
                                 }
@@ -1587,11 +1540,6 @@ private fun ProviderEditorDialog(
                                 editorState.baseUrl.contains("integrate.api.nvidia.com")
                             if (isNvidiaNim) {
                                 NvidiaNimSettingsSection(
-                                    editorState = editorState,
-                                    onReasoningToggle = { enabled ->
-                                        // Store reasoning preference in system prompt or metadata
-                                        // For now we'll add it as a note in system prompt
-                                    },
                                     onGetApiKeyClick = {
                                         try {
                                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://build.nvidia.com/explore/discover"))
@@ -1640,7 +1588,7 @@ private fun ProviderEditorDialog(
                     Button(
                         onClick = onSave,
                         enabled = canSave,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = MaterialTheme.shapes.small
                     ) {
                         if (isSaving) {
                             CircularProgressIndicator(
@@ -1681,14 +1629,14 @@ private fun ModelSelectorDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     val filteredModels = remember(searchQuery, models) {
         if (searchQuery.isBlank()) models
         else models.filter { it.contains(searchQuery.trim(), ignoreCase = true) }
     }
 
-    val dialogShape = RoundedCornerShape(28.dp)
-    val textFieldShape = RoundedCornerShape(12.dp)
+    val dialogShape = MaterialTheme.shapes.extraLarge
+    val textFieldShape = MaterialTheme.shapes.small
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1696,7 +1644,7 @@ private fun ModelSelectorDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .widthIn(max = 600.dp).fillMaxWidth(0.92f)
                 .fillMaxHeight(0.85f),
             shape = dialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1750,7 +1698,7 @@ private fun ModelSelectorDialog(
 
                     FilledTonalIconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -1783,7 +1731,7 @@ private fun ModelSelectorDialog(
                 Spacer(Modifier.height(12.dp))
 
                 // Model Items in LazyColumn
-                val listShape = RoundedCornerShape(16.dp)
+                val listShape = MaterialTheme.shapes.medium
                 Surface(
                     modifier = Modifier
                         .weight(1f)
@@ -1810,7 +1758,7 @@ private fun ModelSelectorDialog(
                         ) {
                             items(filteredModels, key = { it }, contentType = { "model" }) { modelName ->
                                 val isSelected = modelName == selectedModel
-                                val itemShape = RoundedCornerShape(10.dp)
+                                val itemShape = MaterialTheme.shapes.small
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1870,15 +1818,15 @@ private fun ConnectSyncDialog(
     onCancelDeviceFlow: () -> Unit,
     onManualConnect: (token: String, passphrase: String) -> Unit
 ) {
-    var tabIndex by remember { mutableIntStateOf(0) }
+    var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var passphrase by remember { mutableStateOf("") }
     var confirmPassphrase by remember { mutableStateOf("") }
     var showPassphrase by remember { mutableStateOf(false) }
     var manualToken by remember { mutableStateOf("") }
     var showManualToken by remember { mutableStateOf(false) }
-    var customClientId by remember { mutableStateOf("") }
-    var showAdvancedOAuth by remember { mutableStateOf(false) }
-    var localValidation by remember { mutableStateOf<String?>(null) }
+    var customClientId by rememberSaveable { mutableStateOf("") }
+    var showAdvancedOAuth by rememberSaveable { mutableStateOf(false) }
+    var localValidation by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var codeCopied by remember { mutableStateOf(false) }
@@ -1899,7 +1847,7 @@ private fun ConnectSyncDialog(
         }
     }
 
-    val dialogShape = RoundedCornerShape(28.dp)
+    val dialogShape = MaterialTheme.shapes.extraLarge
 
     Dialog(
         onDismissRequest = {
@@ -1911,7 +1859,7 @@ private fun ConnectSyncDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.92f),
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(0.92f),
             shape = dialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
@@ -1971,7 +1919,7 @@ private fun ConnectSyncDialog(
                             }
                             onDismiss()
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -2004,7 +1952,7 @@ private fun ConnectSyncDialog(
                     // ACTIVE DEVICE FLOW IN PROGRESS
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                     ) {
@@ -2023,7 +1971,7 @@ private fun ConnectSyncDialog(
 
                             val code = deviceAuthState.userCode ?: "..."
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = MaterialTheme.shapes.small,
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                             ) {
@@ -2055,7 +2003,7 @@ private fun ConnectSyncDialog(
                                         codeCopied = true
                                     },
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = MaterialTheme.shapes.small
                                 ) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -2069,7 +2017,7 @@ private fun ConnectSyncDialog(
                                         context.startActivity(intent)
                                     },
                                     modifier = Modifier.weight(1.2f),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = MaterialTheme.shapes.small
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -2081,7 +2029,7 @@ private fun ConnectSyncDialog(
                                 onClick = onCheckDeviceFlowNow,
                                 enabled = !isSyncing,
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = MaterialTheme.shapes.small,
                                 colors = ButtonDefaults.filledTonalButtonColors(
                                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer
@@ -2096,7 +2044,7 @@ private fun ConnectSyncDialog(
                             if (!activeErr.isNullOrBlank()) {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = MaterialTheme.shapes.small,
                                     color = MaterialTheme.colorScheme.errorContainer,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                                 ) {
@@ -2133,7 +2081,7 @@ private fun ConnectSyncDialog(
                     ) {
                         OutlinedButton(
                             onClick = onCancelDeviceFlow,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = MaterialTheme.shapes.small
                         ) {
                             Text("Cancel")
                         }
@@ -2156,7 +2104,7 @@ private fun ConnectSyncDialog(
                         label = { Text("Encryption Passphrase (min 6 chars)") },
                         placeholder = { Text("Secret passphrase for E2EE") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -2179,7 +2127,7 @@ private fun ConnectSyncDialog(
                         label = { Text("Confirm Encryption Passphrase") },
                         placeholder = { Text("Re-enter your secret passphrase") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation()
                     )
@@ -2187,7 +2135,7 @@ private fun ConnectSyncDialog(
                     // Expandable Advanced OAuth Configuration
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     ) {
@@ -2227,7 +2175,7 @@ private fun ConnectSyncDialog(
                                 label = { Text("Custom GitHub OAuth Client ID") },
                                 placeholder = { Text(com.koda.dev.core.data.sync.GitHubGistSyncClient.DEFAULT_CLIENT_ID) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth()
                             )
 
@@ -2238,7 +2186,7 @@ private fun ConnectSyncDialog(
                                     context.startActivity(intent)
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
+                                shape = MaterialTheme.shapes.small
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -2251,7 +2199,7 @@ private fun ConnectSyncDialog(
                     if (!activeError.isNullOrBlank()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.errorContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                         ) {
@@ -2274,7 +2222,7 @@ private fun ConnectSyncDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = MaterialTheme.shapes.small
                         ) {
                             Text("Cancel")
                         }
@@ -2295,7 +2243,7 @@ private fun ConnectSyncDialog(
                             modifier = Modifier
                                 .weight(1.5f)
                                 .height(44.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = MaterialTheme.shapes.small
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -2317,7 +2265,7 @@ private fun ConnectSyncDialog(
                             context.startActivity(intent)
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(6.dp))
@@ -2333,7 +2281,7 @@ private fun ConnectSyncDialog(
                         label = { Text("GitHub Personal Access Token") },
                         placeholder = { Text("ghp_xxxxxxxxxxxx") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showManualToken) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -2355,7 +2303,7 @@ private fun ConnectSyncDialog(
                         label = { Text("Encryption Passphrase (min 6 chars)") },
                         placeholder = { Text("Secret passphrase for E2EE") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -2372,7 +2320,7 @@ private fun ConnectSyncDialog(
                     if (!activeError.isNullOrBlank()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.errorContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                         ) {
@@ -2395,7 +2343,7 @@ private fun ConnectSyncDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = MaterialTheme.shapes.small
                         ) {
                             Text("Cancel")
                         }
@@ -2416,7 +2364,7 @@ private fun ConnectSyncDialog(
                             modifier = Modifier
                                 .weight(1.5f)
                                 .height(44.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = MaterialTheme.shapes.small
                         ) {
                             Text("Connect & Sync", fontWeight = FontWeight.Bold)
                         }
@@ -2436,14 +2384,14 @@ private fun PassphrasePromptDialog(
 ) {
     var passphrase by remember { mutableStateOf("") }
     var showPassphrase by remember { mutableStateOf(false) }
-    val dialogShape = RoundedCornerShape(28.dp)
+    val dialogShape = MaterialTheme.shapes.extraLarge
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.92f),
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.92f),
             shape = dialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
@@ -2498,7 +2446,7 @@ private fun PassphrasePromptDialog(
                     FilledTonalIconButton(
                         onClick = onDismiss,
                         enabled = !isSyncing,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -2522,7 +2470,7 @@ private fun PassphrasePromptDialog(
                     onValueChange = { passphrase = it },
                     label = { Text("Passphrase") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
                     visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -2545,7 +2493,7 @@ private fun PassphrasePromptDialog(
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Text("Cancel")
                     }
@@ -2557,7 +2505,7 @@ private fun PassphrasePromptDialog(
                         modifier = Modifier
                             .weight(1.3f)
                             .height(44.dp),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.small
                     ) {
                         if (isSyncing) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -2582,20 +2530,20 @@ private fun BackupDialog(
     onExport: (passphrase: String) -> Unit,
     onImport: (json: String, passphrase: String) -> Unit
 ) {
-    var tabIndex by remember { mutableIntStateOf(0) }
+    var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var passphrase by remember { mutableStateOf("") }
     var importJson by remember { mutableStateOf("") }
     var showPassphrase by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
-    val dialogShape = RoundedCornerShape(28.dp)
+    val dialogShape = MaterialTheme.shapes.extraLarge
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.92f),
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(0.92f),
             shape = dialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
@@ -2650,7 +2598,7 @@ private fun BackupDialog(
 
                     FilledTonalIconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -2685,7 +2633,7 @@ private fun BackupDialog(
                         onValueChange = { passphrase = it },
                         label = { Text("Encryption Passphrase (min 6 chars)") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -2705,7 +2653,7 @@ private fun BackupDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -2718,7 +2666,7 @@ private fun BackupDialog(
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Encrypted Payload JSON") },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = MaterialTheme.shapes.small,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(120.dp)
@@ -2732,7 +2680,7 @@ private fun BackupDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(44.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = MaterialTheme.shapes.small
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -2752,7 +2700,7 @@ private fun BackupDialog(
                         onValueChange = { importJson = it },
                         label = { Text("Encrypted Payload JSON") },
                         placeholder = { Text("Paste payload JSON here") },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(120.dp)
@@ -2763,7 +2711,7 @@ private fun BackupDialog(
                         onValueChange = { passphrase = it },
                         label = { Text("Decryption Passphrase") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -2783,7 +2731,7 @@ private fun BackupDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.small,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.tertiary,
                             contentColor = MaterialTheme.colorScheme.onTertiary
@@ -2798,7 +2746,7 @@ private fun BackupDialog(
                 if (!errorMessage.isNullOrBlank()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.errorContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                     ) {
@@ -2817,12 +2765,59 @@ private fun BackupDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Text("Close")
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "Provider card active", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun ProviderCardPreview() {
+    KodaDevTheme {
+        ProviderCard(
+            provider = ProviderUiModel(
+                id = "p1",
+                name = "OpenAI",
+                providerType = ProviderType.OPENAI_COMPATIBLE,
+                baseUrl = "https://api.openai.com/v1",
+                model = "gpt-5",
+                isDefault = true,
+                hasApiKey = true
+            ),
+            isActive = true,
+            onSelect = {},
+            onEdit = {},
+            onDelete = {}
+        )
+    }
+}
+
+@Preview(name = "Preference row", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun SettingsPreferenceRowPreview() {
+    KodaDevTheme {
+        SettingsPreferenceRow(
+            icon = Icons.Default.Tune,
+            iconTint = MaterialTheme.colorScheme.primary,
+            title = "Agent",
+            value = "Temp 0.7 · 4096 tokens",
+            onClick = {}
+        )
+    }
+}
+
+@Preview(name = "Settings group card", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun SettingsGroupCardPreview() {
+    KodaDevTheme {
+        SettingsGroupCard {
+            Text("Row one")
+            Text("Row two")
         }
     }
 }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -17,6 +16,8 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +42,18 @@ import com.koda.dev.core.ai.stt.MoonshineDownloadState
 import com.koda.dev.core.model.SttEngine
 import com.koda.dev.core.terminal.GitEnvironmentManager
 import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.theme.CyberCyanDim
+import com.koda.dev.core.ui.theme.TerminalEmerald
+import com.koda.dev.core.ui.theme.TerminalError
+import com.koda.dev.core.ui.theme.TerminalWarning
+import com.koda.dev.core.ui.theme.ContentTertiary
+import com.koda.dev.core.ui.theme.ObsidianSurface
+import com.koda.dev.core.ui.theme.MutedContent
+import com.koda.dev.core.ui.theme.ProviderBlueAccent
+import com.koda.dev.core.ui.theme.AntirouteGreen
+import com.koda.dev.core.ui.theme.WarningAmberLight
+import com.koda.dev.core.ui.theme.SuccessTextLight
+import com.koda.dev.core.ui.theme.ErrorTextLight
 
 internal enum class SettingsDetailSheet {
     AGENT,
@@ -65,7 +78,9 @@ internal fun SettingsPreferenceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .semantics(mergeDescendants = true) {}
             .expressiveClickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -122,14 +137,14 @@ internal fun SettingsDetailDialog(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val dialogShape = RoundedCornerShape(28.dp)
+    val dialogShape = MaterialTheme.shapes.extraLarge
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .widthIn(max = 600.dp).fillMaxWidth(0.92f)
                 .heightIn(max = 680.dp),
             shape = dialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -183,7 +198,7 @@ internal fun SettingsDetailDialog(
 
                     FilledTonalIconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(48.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -229,19 +244,19 @@ internal fun AgentPreferencesDialogContent(
             Text(
                 text = "Temperature",
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = Color(0xFFF0F6FC)
+                color = MaterialTheme.colorScheme.onSurface
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1F6FEB).copy(alpha = 0.20f))
-                    .border(0.75.dp, Color(0xFF388BFD).copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .background(CyberCyanDim.copy(alpha = 0.20f))
+                    .border(0.75.dp, ProviderBlueAccent.copy(alpha = 0.40f), MaterialTheme.shapes.extraSmall)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = String.format("%.2f", temperature),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF79C0FF)
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
         }
@@ -254,7 +269,7 @@ internal fun AgentPreferencesDialogContent(
         Text(
             text = "0.0 = Deterministic code · 1.0 = Creative reasoning",
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF8B949E)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 
@@ -265,7 +280,7 @@ internal fun AgentPreferencesDialogContent(
             label = { Text("Max Output Tokens") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
-            shape = RoundedCornerShape(12.dp),
+            shape = MaterialTheme.shapes.small,
             colors = textFieldColors,
             modifier = Modifier.fillMaxWidth()
         )
@@ -292,7 +307,7 @@ internal fun AgentPreferencesDialogContent(
             placeholder = { Text("e.g. Always write idiomatic Kotlin. Keep diffs concise.") },
             minLines = 3,
             maxLines = 5,
-            shape = RoundedCornerShape(12.dp),
+            shape = MaterialTheme.shapes.small,
             colors = textFieldColors,
             modifier = Modifier.fillMaxWidth()
         )
@@ -334,7 +349,7 @@ internal fun TerminalPreferencesDialogContent(
             Text(
                 text = "Font Size",
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = Color(0xFFF0F6FC)
+                color = MaterialTheme.colorScheme.onSurface
             )
             val label = when {
                 fontSizeSp <= 11 -> "Compact"
@@ -345,15 +360,15 @@ internal fun TerminalPreferencesDialogContent(
             }
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1F6FEB).copy(alpha = 0.20f))
-                    .border(0.75.dp, Color(0xFF388BFD).copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .background(CyberCyanDim.copy(alpha = 0.20f))
+                    .border(0.75.dp, ProviderBlueAccent.copy(alpha = 0.40f), MaterialTheme.shapes.extraSmall)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = "$fontSizeSp sp · $label",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF79C0FF)
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
         }
@@ -366,7 +381,7 @@ internal fun TerminalPreferencesDialogContent(
             FilledTonalIconButton(
                 onClick = { if (fontSizeSp > 9) onFontSizeChange(fontSizeSp - 1) },
                 enabled = fontSizeSp > 9,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     Icons.Default.Remove,
@@ -386,7 +401,7 @@ internal fun TerminalPreferencesDialogContent(
             FilledTonalIconButton(
                 onClick = { if (fontSizeSp < 28) onFontSizeChange(fontSizeSp + 1) },
                 enabled = fontSizeSp < 28,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     Icons.Default.Add,
@@ -427,12 +442,12 @@ internal fun TerminalPreferencesDialogContent(
         Text(
             text = "Preview",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = Color(0xFF8B949E)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Surface(
-            color = Color(0xFF0D1117),
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(0.75.dp, Color(0xFF30363D)),
+            color = Color.Black,
+            shape = MaterialTheme.shapes.small,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -444,7 +459,7 @@ internal fun TerminalPreferencesDialogContent(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "koda:~/workspace$ ",
-                        color = Color(0xFF39D353),
+                        color = TerminalEmerald,
                         fontFamily = FontFamily.Monospace,
                         fontSize = fontSizeSp.sp,
                         fontWeight = FontWeight.Bold
@@ -458,7 +473,7 @@ internal fun TerminalPreferencesDialogContent(
                 }
                 Text(
                     text = "drwxr-xr-x 4 user user 4096 src/\n-rw-r--r-- 1 user user 1820 main.py",
-                    color = Color(0xFFC9D1D9),
+                    color = MutedContent,
                     fontFamily = FontFamily.Monospace,
                     fontSize = fontSizeSp.sp
                 )
@@ -492,12 +507,12 @@ internal fun WebSearchPreferencesDialogContent(
             Text(
                 text = "Enable Web Access",
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = Color(0xFFF0F6FC)
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = "Allow agent to search online docs and fetch web pages",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF8B949E)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Switch(
@@ -510,7 +525,7 @@ internal fun WebSearchPreferencesDialogContent(
         Text(
             text = "Search Engine",
             style = MaterialTheme.typography.labelMedium,
-            color = Color(0xFF58A6FF)
+            color = MaterialTheme.colorScheme.secondary
         )
 
         FlowRow(
@@ -532,15 +547,15 @@ internal fun WebSearchPreferencesDialogContent(
         when (currentEngine) {
             WebSearchEngine.DUCKDUCKGO -> {
                 Surface(
-                    color = Color(0xFF161B22),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(0.75.dp, Color(0xFF30363D))
+                    color = ObsidianSurface,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Text(
                         text = "DuckDuckGo is free and works without an API key.",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(12.dp),
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -551,7 +566,7 @@ internal fun WebSearchPreferencesDialogContent(
                     label = { Text("${currentEngine.displayName} API Key") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.small,
                     colors = textFieldColors,
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -578,7 +593,7 @@ internal fun WebSearchPreferencesDialogContent(
                     onValueChange = onSearxngUrlChange,
                     label = { Text("SearXNG Instance URL") },
                     placeholder = { Text("https://searx.example.com") },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.small,
                     colors = textFieldColors,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
@@ -600,9 +615,9 @@ internal fun CloudSyncDialogContent(
 ) {
     if (syncAccount.isConnected) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = Color(0xFF161B22),
-            border = BorderStroke(0.75.dp, Color(0xFF30363D)),
+            shape = MaterialTheme.shapes.small,
+            color = ObsidianSurface,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -615,14 +630,14 @@ internal fun CloudSyncDialogContent(
                 Icon(
                     imageVector = Icons.Default.AccountCircle,
                     contentDescription = null,
-                    tint = Color(0xFF58A6FF),
+                    tint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.size(34.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "@${syncAccount.username}",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFFF0F6FC)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     val lastSyncTime = syncAccount.lastSyncedAt
                     val lastSyncText = if (lastSyncTime != null) {
@@ -638,7 +653,7 @@ internal fun CloudSyncDialogContent(
                     Text(
                         text = "Last synced: $lastSyncText",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8B949E)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -646,7 +661,7 @@ internal fun CloudSyncDialogContent(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Logout,
                         contentDescription = "Disconnect",
-                        tint = Color(0xFFF85149)
+                        tint = TerminalError
                     )
                 }
             }
@@ -688,7 +703,7 @@ internal fun CloudSyncDialogContent(
         Text(
             text = "Sync AI providers and encrypted API keys across devices using a private GitHub Gist (AES-256-GCM).",
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF8B949E)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Button(
@@ -720,7 +735,7 @@ internal fun AboutPrivacyDialogContent() {
             "• Each provider maintains its own separate API key and endpoint configuration.\n" +
             "• Projects, code, and chat history remain strictly local on device.",
         style = MaterialTheme.typography.bodySmall,
-        color = Color(0xFFC9D1D9),
+        color = MutedContent,
         lineHeight = 20.sp
     )
 }
@@ -734,12 +749,12 @@ internal fun RepoInfoDialogContent(
     onOpenUrl: (String) -> Unit,
     onCopyUrl: (String) -> Unit
 ) {
-    val cardShape = RoundedCornerShape(14.dp)
+    val cardShape = MaterialTheme.shapes.small
 
     Text(
         text = "Android-native self-hosting AI coding agent and on-device Linux development environment.",
         style = MaterialTheme.typography.bodySmall,
-        color = Color(0xFFC9D1D9),
+        color = MutedContent,
         lineHeight = 19.sp
     )
 
@@ -747,8 +762,8 @@ internal fun RepoInfoDialogContent(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(Color(0xFF0D1117).copy(alpha = 0.85f))
-            .border(0.75.dp, Color(0xFF30363D), cardShape)
+            .background(Color.Black.copy(alpha = 0.85f))
+            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
             .padding(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -764,14 +779,14 @@ internal fun RepoInfoDialogContent(
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace
                         ),
-                        color = Color(0xFFF0F6FC),
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = KODA_REPO_URL,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = Color(0xFF58A6FF),
+                        color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -779,7 +794,7 @@ internal fun RepoInfoDialogContent(
 
                 FilledTonalIconButton(
                     onClick = { onCopyUrl(KODA_REPO_URL) },
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -802,15 +817,15 @@ internal fun RepoInfoDialogContent(
                 listOf("v1.1.1", "GPL-3.0", "Android 8.0+", "Kotlin & Compose").forEach { badge ->
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF1F6FEB).copy(alpha = 0.16f))
-                            .border(0.75.dp, Color(0xFF388BFD).copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .background(CyberCyanDim.copy(alpha = 0.16f))
+                            .border(0.75.dp, ProviderBlueAccent.copy(alpha = 0.35f), MaterialTheme.shapes.extraSmall)
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = badge,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFF79C0FF)
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
@@ -825,7 +840,7 @@ internal fun RepoInfoDialogContent(
         OutlinedButton(
             onClick = { onOpenUrl(KODA_RELEASES_URL) },
             modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(12.dp)
+            shape = MaterialTheme.shapes.small
         ) {
             Icon(Icons.Default.NewReleases, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
@@ -835,9 +850,9 @@ internal fun RepoInfoDialogContent(
         Button(
             onClick = { onOpenUrl(KODA_REPO_URL) },
             modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(12.dp),
+            shape = MaterialTheme.shapes.small,
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF1F6FEB),
+                containerColor = CyberCyanDim,
                 contentColor = Color.White
             )
         ) {
@@ -850,18 +865,18 @@ internal fun RepoInfoDialogContent(
 
 @Composable
 private fun darkSettingsFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Color(0xFF58A6FF),
-    unfocusedBorderColor = Color(0xFF30363D),
-    focusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.90f),
-    unfocusedContainerColor = Color(0xFF0D1117).copy(alpha = 0.75f),
-    focusedTextColor = Color(0xFFF0F6FC),
-    unfocusedTextColor = Color(0xFFF0F6FC),
-    focusedLabelColor = Color(0xFF58A6FF),
-    unfocusedLabelColor = Color(0xFF8B949E),
-    focusedPlaceholderColor = Color(0xFF6E7681),
-    unfocusedPlaceholderColor = Color(0xFF6E7681),
-    focusedTrailingIconColor = Color(0xFF58A6FF),
-    unfocusedTrailingIconColor = Color(0xFF8B949E)
+    focusedBorderColor = MaterialTheme.colorScheme.secondary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+    focusedContainerColor = Color.Black.copy(alpha = 0.90f),
+    unfocusedContainerColor = Color.Black.copy(alpha = 0.75f),
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedLabelColor = MaterialTheme.colorScheme.secondary,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedPlaceholderColor = ContentTertiary,
+    unfocusedPlaceholderColor = ContentTertiary,
+    focusedTrailingIconColor = MaterialTheme.colorScheme.secondary,
+    unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
 )
 
 @Composable
@@ -882,7 +897,7 @@ internal fun GitConfigDialogContent(
     onSaveProjectOrigin: (String) -> Unit,
     onSaveProjectLocalIdentity: (name: String, email: String) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -899,9 +914,9 @@ internal fun GitConfigDialogContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp)
-                    .clip(RoundedCornerShape(2.dp)),
-                color = Color(0xFF58A6FF),
-                trackColor = Color(0xFF30363D)
+                    .clip(MaterialTheme.shapes.extraSmall),
+                color = MaterialTheme.colorScheme.secondary,
+                trackColor = MaterialTheme.colorScheme.outlineVariant
             )
         }
 
@@ -952,9 +967,9 @@ private fun GitSegmentedTabBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0D1117).copy(alpha = 0.72f))
-            .border(0.75.dp, Color(0xFF30363D), RoundedCornerShape(12.dp))
+            .clip(MaterialTheme.shapes.small)
+            .background(Color.Black.copy(alpha = 0.72f))
+            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -963,14 +978,14 @@ private fun GitSegmentedTabBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(MaterialTheme.shapes.small)
                     .background(
-                        if (selected) Color(0xFF1F6FEB).copy(alpha = 0.25f) else Color.Transparent
+                        if (selected) CyberCyanDim.copy(alpha = 0.25f) else Color.Transparent
                     )
                     .border(
                         width = if (selected) 0.75.dp else 0.dp,
-                        color = if (selected) Color(0xFF58A6FF).copy(alpha = 0.65f) else Color.Transparent,
-                        shape = RoundedCornerShape(9.dp)
+                        color = if (selected) MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f) else Color.Transparent,
+                        shape = MaterialTheme.shapes.small
                     )
                     .expressiveClickable { onSelectTab(index) }
                     .padding(vertical = 8.dp, horizontal = 10.dp),
@@ -983,7 +998,7 @@ private fun GitSegmentedTabBar(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (selected) Color(0xFF79C0FF) else Color(0xFF8B949E),
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
@@ -991,7 +1006,7 @@ private fun GitSegmentedTabBar(
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         ),
-                        color = if (selected) Color(0xFFF0F6FC) else Color(0xFF8B949E),
+                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -1023,9 +1038,9 @@ private fun GitGlobalTabContent(
 
     // 1. Identity & Defaults
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF0D1117).copy(alpha = 0.55f),
-        border = BorderStroke(0.75.dp, Color(0xFF30363D))
+        shape = MaterialTheme.shapes.small,
+        color = Color.Black.copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
@@ -1041,21 +1056,21 @@ private fun GitGlobalTabContent(
                 Text(
                     text = "Global Author & Defaults",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFFF0F6FC)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 if (syncAccount.isConnected && (!syncAccount.username.isNullOrBlank() || !syncAccount.email.isNullOrBlank())) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF238636).copy(alpha = 0.18f))
-                            .border(0.75.dp, Color(0xFF3FB950).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .background(AntirouteGreen.copy(alpha = 0.18f))
+                            .border(0.75.dp, TerminalEmerald.copy(alpha = 0.45f), MaterialTheme.shapes.extraSmall)
                             .expressiveClickable { onFillFromCloudSync() }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "Use @${syncAccount.username ?: "Sync"}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFF7EE787),
+                            color = SuccessTextLight,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -1105,7 +1120,7 @@ private fun GitGlobalTabContent(
                     Text(
                         text = "Rebase",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFC9D1D9),
+                        color = MutedContent,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -1114,9 +1129,9 @@ private fun GitGlobalTabContent(
                         onCheckedChange = { pullRebase = it },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF238636),
-                            uncheckedThumbColor = Color(0xFF8B949E),
-                            uncheckedTrackColor = Color(0xFF21262D)
+                            checkedTrackColor = AntirouteGreen,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                     )
                 }
@@ -1126,9 +1141,9 @@ private fun GitGlobalTabContent(
                 onClick = { onSaveGlobalConfig(userName, userEmail, defaultBranch, pullRebase) },
                 enabled = !gitState.isBusy,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                shape = MaterialTheme.shapes.small,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF238636),
+                    containerColor = AntirouteGreen,
                     contentColor = Color.White
                 )
             ) {
@@ -1140,16 +1155,16 @@ private fun GitGlobalTabContent(
     }
 
     // 2. HTTPS Access Tokens (PATs)
-    var selectedPreset by remember { mutableStateOf(GitHostPreset.GITHUB) }
-    var hostInput by remember { mutableStateOf(GitHostPreset.GITHUB.host) }
-    var credUserInput by remember { mutableStateOf("") }
+    var selectedPreset by rememberSaveable { mutableStateOf(GitHostPreset.GITHUB) }
+    var hostInput by rememberSaveable { mutableStateOf(GitHostPreset.GITHUB.host) }
+    var credUserInput by rememberSaveable { mutableStateOf("") }
     var credTokenInput by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF0D1117).copy(alpha = 0.55f),
-        border = BorderStroke(0.75.dp, Color(0xFF30363D))
+        shape = MaterialTheme.shapes.small,
+        color = Color.Black.copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
@@ -1160,12 +1175,12 @@ private fun GitGlobalTabContent(
             Text(
                 text = "HTTPS Personal Access Tokens",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = Color(0xFFF0F6FC)
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = "Enables HTTPS git clone/push without repeated password prompts.",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF8B949E)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Row(
@@ -1190,10 +1205,10 @@ private fun GitGlobalTabContent(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF1F6FEB).copy(alpha = 0.28f),
-                            selectedLabelColor = Color(0xFF79C0FF),
-                            containerColor = Color(0xFF161B22),
-                            labelColor = Color(0xFFC9D1D9)
+                            selectedContainerColor = CyberCyanDim.copy(alpha = 0.28f),
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = ObsidianSurface,
+                            labelColor = MutedContent
                         )
                     )
                 }
@@ -1250,7 +1265,7 @@ private fun GitGlobalTabContent(
                 },
                 enabled = !gitState.isBusy && hostInput.isNotBlank() && credUserInput.isNotBlank() && credTokenInput.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
+                shape = MaterialTheme.shapes.small
             ) {
                 Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1258,15 +1273,15 @@ private fun GitGlobalTabContent(
             }
 
             if (gitState.credentials.isNotEmpty()) {
-                HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.6f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     gitState.credentials.forEach { cred ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF161B22).copy(alpha = 0.85f))
-                                .border(0.75.dp, Color(0xFF30363D), RoundedCornerShape(10.dp))
+                                .clip(MaterialTheme.shapes.small)
+                                .background(ObsidianSurface.copy(alpha = 0.85f))
+                                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -1275,26 +1290,26 @@ private fun GitGlobalTabContent(
                                 Text(
                                     text = cred.host,
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color(0xFFF0F6FC),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "User: ${cred.username}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF8B949E),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             IconButton(
                                 onClick = { onRemoveHostCredential(cred.host) },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteOutline,
                                     contentDescription = "Remove ${cred.host}",
-                                    tint = Color(0xFFF85149),
+                                    tint = TerminalError,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1307,9 +1322,9 @@ private fun GitGlobalTabContent(
 
     // 3. SSH Keypair
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF0D1117).copy(alpha = 0.55f),
-        border = BorderStroke(0.75.dp, Color(0xFF30363D))
+        shape = MaterialTheme.shapes.small,
+        color = Color.Black.copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
@@ -1325,20 +1340,20 @@ private fun GitGlobalTabContent(
                 Text(
                     text = "SSH Keypair",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFFF0F6FC)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 gitState.sshKeyInfo?.let { info ->
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF1F6FEB).copy(alpha = 0.2f))
-                            .border(0.75.dp, Color(0xFF388BFD).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .background(CyberCyanDim.copy(alpha = 0.2f))
+                            .border(0.75.dp, ProviderBlueAccent.copy(alpha = 0.4f), MaterialTheme.shapes.extraSmall)
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = info.algorithm.ifBlank { "SSH" },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFF79C0FF),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -1351,15 +1366,15 @@ private fun GitGlobalTabContent(
                 Text(
                     text = "Generate an SSH key on-device to clone & push via git@github.com or other SSH remotes.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF8B949E)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
                     onClick = onGenerateSshKey,
                     enabled = !gitState.isBusy,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF1F6FEB),
+                        containerColor = CyberCyanDim,
                         contentColor = Color.White
                     )
                 ) {
@@ -1372,7 +1387,7 @@ private fun GitGlobalTabContent(
                     Text(
                         text = sshKeyInfo.fingerprint,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = Color(0xFF8B949E),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1381,9 +1396,9 @@ private fun GitGlobalTabContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF010409).copy(alpha = 0.75f))
-                        .border(0.75.dp, Color(0xFF30363D), RoundedCornerShape(10.dp))
+                        .clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.75f))
+                        .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
                         .padding(10.dp)
                 ) {
                     Text(
@@ -1392,7 +1407,7 @@ private fun GitGlobalTabContent(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp
                         ),
-                        color = Color(0xFFC9D1D9),
+                        color = MutedContent,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1405,9 +1420,9 @@ private fun GitGlobalTabContent(
                     Button(
                         onClick = { onCopySshPublicKey(sshKeyInfo.publicKey) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF1F6FEB),
+                            containerColor = CyberCyanDim,
                             contentColor = Color.White
                         )
                     ) {
@@ -1419,7 +1434,7 @@ private fun GitGlobalTabContent(
                     OutlinedButton(
                         onClick = onGenerateSshKey,
                         enabled = !gitState.isBusy,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "Regenerate SSH Key", modifier = Modifier.size(16.dp))
@@ -1428,9 +1443,9 @@ private fun GitGlobalTabContent(
                     OutlinedButton(
                         onClick = onRemoveSshKey,
                         enabled = !gitState.isBusy,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF85149))
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TerminalError)
                     ) {
                         Icon(Icons.Default.DeleteOutline, contentDescription = "Delete SSH Key", modifier = Modifier.size(16.dp))
                     }
@@ -1441,31 +1456,31 @@ private fun GitGlobalTabContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFD29922).copy(alpha = 0.14f))
-                        .border(0.75.dp, Color(0xFFD29922).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .clip(MaterialTheme.shapes.small)
+                        .background(TerminalWarning.copy(alpha = 0.14f))
+                        .border(0.75.dp, TerminalWarning.copy(alpha = 0.45f), MaterialTheme.shapes.small)
                         .padding(10.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "OpenSSH client (ssh) is not installed in your Linux terminal yet. Install it to clone and push via git@ SSH remotes.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFE3B341)
+                            color = WarningAmberLight
                         )
                         if (gitState.isInstallingSshClient) {
                             LinearProgressIndicator(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(2.dp)
-                                    .clip(RoundedCornerShape(2.dp)),
-                                color = Color(0xFFE3B341),
-                                trackColor = Color(0xFF30363D)
+                                    .clip(MaterialTheme.shapes.extraSmall),
+                                color = WarningAmberLight,
+                                trackColor = MaterialTheme.colorScheme.outlineVariant
                             )
                             gitState.sshInstallStatus?.takeIf { it.isNotBlank() }?.let { statusLine ->
                                 Text(
                                     text = statusLine,
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = Color(0xFFC9D1D9),
+                                    color = MutedContent,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1475,10 +1490,10 @@ private fun GitGlobalTabContent(
                                 onClick = onInstallSshClient,
                                 enabled = !gitState.isBusy,
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = MaterialTheme.shapes.small,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFD29922),
-                                    contentColor = Color(0xFF0D1117)
+                                    containerColor = TerminalWarning,
+                                    contentColor = Color.Black
                                 )
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1504,9 +1519,9 @@ private fun GitProjectsTabContent(
 ) {
     if (gitState.projects.isEmpty()) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF0D1117).copy(alpha = 0.55f),
-            border = BorderStroke(0.75.dp, Color(0xFF30363D))
+            shape = MaterialTheme.shapes.small,
+            color = Color.Black.copy(alpha = 0.55f),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Column(
                 modifier = Modifier
@@ -1518,18 +1533,18 @@ private fun GitProjectsTabContent(
                 Icon(
                     imageVector = Icons.Default.FolderOff,
                     contentDescription = null,
-                    tint = Color(0xFF8B949E),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(28.dp)
                 )
                 Text(
                     text = "No Projects Found",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFFF0F6FC)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "Create or import a workspace project first to configure per-project Git remotes and identity.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF8B949E)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -1556,10 +1571,10 @@ private fun GitProjectsTabContent(
                     )
                 },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color(0xFF1F6FEB).copy(alpha = 0.28f),
-                    selectedLabelColor = Color(0xFF79C0FF),
-                    containerColor = Color(0xFF161B22),
-                    labelColor = Color(0xFFC9D1D9)
+                    selectedContainerColor = CyberCyanDim.copy(alpha = 0.28f),
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    containerColor = ObsidianSurface,
+                    labelColor = MutedContent
                 )
             )
         }
@@ -1572,9 +1587,9 @@ private fun GitProjectsTabContent(
         var localEmail by remember(status.projectId, status.localUserEmail) { mutableStateOf(status.localUserEmail) }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF0D1117).copy(alpha = 0.55f),
-            border = BorderStroke(0.75.dp, Color(0xFF30363D))
+            shape = MaterialTheme.shapes.small,
+            color = Color.Black.copy(alpha = 0.55f),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Column(
                 modifier = Modifier
@@ -1591,14 +1606,14 @@ private fun GitProjectsTabContent(
                         Text(
                             text = status.projectName,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF0F6FC),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = status.projectPath,
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = Color(0xFF8B949E),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1606,12 +1621,12 @@ private fun GitProjectsTabContent(
                     IconButton(
                         onClick = onRefreshProject,
                         enabled = !gitState.isBusy,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Refresh repository status",
-                            tint = Color(0xFF8B949E),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1619,16 +1634,16 @@ private fun GitProjectsTabContent(
 
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(MaterialTheme.shapes.extraSmall)
                         .background(
-                            if (status.isGitRepo) Color(0xFF238636).copy(alpha = 0.18f)
-                            else Color(0xFFD29922).copy(alpha = 0.18f)
+                            if (status.isGitRepo) AntirouteGreen.copy(alpha = 0.18f)
+                            else TerminalWarning.copy(alpha = 0.18f)
                         )
                         .border(
                             0.75.dp,
-                            if (status.isGitRepo) Color(0xFF3FB950).copy(alpha = 0.45f)
-                            else Color(0xFFD29922).copy(alpha = 0.45f),
-                            RoundedCornerShape(8.dp)
+                            if (status.isGitRepo) TerminalEmerald.copy(alpha = 0.45f)
+                            else TerminalWarning.copy(alpha = 0.45f),
+                            MaterialTheme.shapes.extraSmall
                         )
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
@@ -1639,7 +1654,7 @@ private fun GitProjectsTabContent(
                             "Not a Git repository"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = if (status.isGitRepo) Color(0xFF7EE787) else Color(0xFFE3B341),
+                        color = if (status.isGitRepo) SuccessTextLight else WarningAmberLight,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1650,9 +1665,9 @@ private fun GitProjectsTabContent(
                         onClick = onInitProjectGit,
                         enabled = !gitState.isBusy,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF238636),
+                            containerColor = AntirouteGreen,
                             contentColor = Color.White
                         )
                     ) {
@@ -1675,9 +1690,9 @@ private fun GitProjectsTabContent(
                         onClick = { onSaveProjectOrigin(originUrl) },
                         enabled = !gitState.isBusy,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF1F6FEB),
+                            containerColor = CyberCyanDim,
                             contentColor = Color.White
                         )
                     ) {
@@ -1697,16 +1712,16 @@ private fun GitProjectsTabContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF1F6FEB).copy(alpha = 0.12f))
-                                .border(0.75.dp, Color(0xFF388BFD).copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .clip(MaterialTheme.shapes.small)
+                                .background(CyberCyanDim.copy(alpha = 0.12f))
+                                .border(0.75.dp, ProviderBlueAccent.copy(alpha = 0.35f), MaterialTheme.shapes.small)
                                 .padding(10.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     text = "Origin currently uses HTTPS, so Git will use HTTPS/PAT instead of your SSH key.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFC9D1D9)
+                                    color = MutedContent
                                 )
                                 OutlinedButton(
                                     onClick = {
@@ -1715,7 +1730,7 @@ private fun GitProjectsTabContent(
                                     },
                                     enabled = !gitState.isBusy,
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = MaterialTheme.shapes.small
                                 ) {
                                     Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -1725,12 +1740,12 @@ private fun GitProjectsTabContent(
                         }
                     }
 
-                    HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.6f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
                     Text(
                         text = "Per-Project Author Override (Optional)",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                        color = Color(0xFFC9D1D9)
+                        color = MutedContent
                     )
 
                     OutlinedTextField(
@@ -1758,7 +1773,7 @@ private fun GitProjectsTabContent(
                         onClick = { onSaveProjectLocalIdentity(localName, localEmail) },
                         enabled = !gitState.isBusy,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Text("Save Project Author", maxLines = 1, softWrap = false)
                     }
@@ -1794,15 +1809,15 @@ internal fun VoiceInputPreferencesDialogContent(
                             onSelectEngine(engine)
                         }
                     },
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.small,
                 color = if (isSelected) {
                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 } else {
-                    Color(0xFF0D1117)
+                    Color.Black
                 },
                 border = BorderStroke(
                     1.dp,
-                    if (isSelected) MaterialTheme.colorScheme.primary else Color(0xFF30363D)
+                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                 )
             ) {
                 Column(
@@ -1829,12 +1844,12 @@ internal fun VoiceInputPreferencesDialogContent(
                             Text(
                                 text = engine.displayName,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF0F6FC)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = engine.description,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8B949E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1845,7 +1860,7 @@ internal fun VoiceInputPreferencesDialogContent(
                                 Button(
                                     onClick = onDownloadMoonshine,
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = MaterialTheme.shapes.small
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Download,
@@ -1870,7 +1885,7 @@ internal fun VoiceInputPreferencesDialogContent(
                                         Text(
                                             text = "Downloading ${downloadState.currentFile} (${(downloadState.progress * 100).toInt()}%)",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF8B949E),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
@@ -1891,11 +1906,11 @@ internal fun VoiceInputPreferencesDialogContent(
                                     Text(
                                         text = "Downloaded · ${"%.1f".format(sizeMb)} MB (auto-unloads after 60s idle)",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF56D364),
+                                        color = TerminalEmerald,
                                         modifier = Modifier.weight(1f)
                                     )
                                     TextButton(onClick = onDeleteMoonshine) {
-                                        Text("Delete", color = Color(0xFFFF7B72))
+                                        Text("Delete", color = ErrorTextLight)
                                     }
                                 }
                             }
@@ -1904,12 +1919,12 @@ internal fun VoiceInputPreferencesDialogContent(
                                     Text(
                                         text = downloadState.message,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFFF7B72)
+                                        color = ErrorTextLight
                                     )
                                     OutlinedButton(
                                         onClick = onDownloadMoonshine,
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(10.dp)
+                                        shape = MaterialTheme.shapes.small
                                     ) {
                                         Text("Retry Download")
                                     }

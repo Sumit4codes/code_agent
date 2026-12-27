@@ -3,16 +3,12 @@ package com.koda.dev.feature.terminal
 import android.content.Context
 import android.graphics.Typeface
 import android.view.inputmethod.InputMethodManager
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,27 +24,37 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.koda.dev.core.common.compactStoragePath
+import com.koda.dev.core.common.middleEllipsizedPath
 import com.koda.dev.core.model.LmkRisk
 import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
 import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
 import com.koda.dev.core.ui.components.DeviceHealthSheet
-import com.koda.dev.core.ui.components.deviceMetricsStatusLine
+import com.koda.dev.core.ui.theme.KodaDevTheme
 import com.termux.view.TerminalView
+
+/** Formats a working directory path for the narrow terminal top bar so the trailing folder stays visible. */
+internal fun formatTerminalDisplayPath(path: String, maxChars: Int = 16): String =
+    middleEllipsizedPath(compactStoragePath(path), maxChars)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -60,21 +66,20 @@ fun TerminalScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val deviceMetrics by viewModel.deviceMetrics.collectAsStateWithLifecycle()
     val deviceMetricsHistory by viewModel.deviceMetricsHistory.collectAsStateWithLifecycle()
-    var showHealthSheet by remember { mutableStateOf(false) }
+    var showHealthSheet by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     var terminalViewInstance by remember { mutableStateOf<TerminalView?>(null) }
-    var showFontSizeDialog by remember { mutableStateOf(false) }
-    var moreMenuExpanded by remember { mutableStateOf(false) }
+    var showFontSizeDialog by rememberSaveable { mutableStateOf(false) }
+    var moreMenuExpanded by rememberSaveable { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val isKeyboardOpen = WindowInsets.isImeVisible
 
-    // Floating capsule heights
-    var topBarHeightPx by remember { mutableFloatStateOf(0f) }
-    var bottomDockHeightPx by remember { mutableFloatStateOf(0f) }
+    // Back press hides the keyboard first; only navigates away when it's closed
+    BackHandler(enabled = isKeyboardOpen) {
+        keyboardController?.hide()
+    }
 
     val floatingNavClearance = LocalFloatingNavBarClearance.current
-    val navBarsBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val defaultTopInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding() + 74.dp
 
     LaunchedEffect(projectId) {
         if (!projectId.isNullOrBlank()) {
@@ -86,39 +91,304 @@ fun TerminalScreen(
         keyboardController?.hide()
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(TerminalBg)
-    ) {
+    Scaffold(
+        containerColor = TerminalBg,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+        // Floating Material 3 Top Bar
+        val topBarShape = MaterialTheme.shapes.extraLarge
+        FloatingSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            shape = topBarShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        ) {
+            TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
+                ),
+                navigationIcon = {
+                    if (onNavigateBack != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                },
+                title = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = uiState.projectName.ifBlank { "Terminal" },
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+
+                            // Environment status badge (only shown during bootstrap or Alpine fallback)
+                            val isAlpine = !uiState.isUbuntuReady && uiState.isAlpineReady
+                            if (uiState.isBootstrapping || isAlpine) {
+                                val isInstalling = uiState.isBootstrapping
+                                val chipDot = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
+                                val chipLabel = if (isInstalling) "Installing..." else "Alpine"
+
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        if (isInstalling) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(8.dp),
+                                                strokeWidth = 1.5.dp,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(chipDot)
+                                            )
+                                        }
+                                        Text(
+                                            text = chipLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val displayPath = when {
+                            uiState.projectId != null -> uiState.workingDirectory
+                            uiState.workingDirectory.isNotBlank() && uiState.workingDirectory != "/" -> uiState.workingDirectory
+                            else -> null
+                        }
+                        if (displayPath != null) {
+                            val formattedPath = remember(displayPath) { formatTerminalDisplayPath(displayPath) }
+                            Text(
+                                text = formattedPath,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    Row(
+                        modifier = Modifier.padding(end = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        deviceMetrics?.let { metrics ->
+                            val (chipBg, chipFg) = when (metrics.lmkRisk) {
+                                LmkRisk.HIGH -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                                LmkRisk.MODERATE -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                                LmkRisk.LOW -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(CircleShape)
+                                    .expressiveClickable { showHealthSheet = true }
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Device health, RAM ${metrics.ramFreePercent ?: "—"}% free. Open details"
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = chipBg,
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(chipFg)
+                                        )
+                                        Text(
+                                            text = "RAM ${metrics.ramFreePercent ?: "—"}%",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = chipFg
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        FilledTonalIconButton(
+                            onClick = {
+                                val view = terminalViewInstance
+                                if (view != null) {
+                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                    if (isKeyboardOpen) {
+                                        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+                                    } else {
+                                        view.isFocusable = true
+                                        view.isFocusableInTouchMode = true
+                                        view.requestFocus()
+                                        imm?.showSoftInput(view, 0)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.size(48.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (isKeyboardOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = if (isKeyboardOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Keyboard,
+                                contentDescription = "Toggle Keyboard",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Box {
+                            FilledTonalIconButton(
+                                onClick = { moreMenuExpanded = true },
+                                modifier = Modifier.size(48.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (moreMenuExpanded) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = if (moreMenuExpanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Terminal options",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = moreMenuExpanded,
+                                onDismissRequest = { moreMenuExpanded = false },
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Font Size") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.FormatSize,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        showFontSizeDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Restart Session") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        viewModel.restartSession()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        },
+        bottomBar = {
+        // Floating Material 3 Accessory Dock
+        val bottomDockShape = MaterialTheme.shapes.large
+        FloatingSurface(
+            shape = bottomDockShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .imePadding()
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 2.dp,
+                    bottom = when {
+                        isKeyboardOpen -> 6.dp
+                        floatingNavClearance > 0.dp -> floatingNavClearance
+                        else -> 10.dp
+                    }
+                )
+        ) {
+            AccessoryKeyboardBar(
+                onKeyPress = {
+                    viewModel.sendAccessoryKey(it)
+                    terminalViewInstance?.requestFocus()
+                },
+                isControlActive = viewModel.viewClient.isControlKeyPressed,
+                modifier = Modifier.background(Color.Transparent)
+            )
+        }
+        }
+    ) { scaffoldPadding ->
         // Terminal Content Canvas
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(scaffoldPadding)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    terminalViewInstance?.requestFocus()
-                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                    terminalViewInstance?.let { imm?.showSoftInput(it, 0) }
-                }
         ) {
-            // Dynamic top spacing so terminal output clears the floating top bar
-            Spacer(
-                modifier = Modifier.height(
-                    if (topBarHeightPx > 0f) with(LocalDensity.current) { topBarHeightPx.toDp() } + 4.dp else defaultTopInset
-                )
-            )
 
             // Optional banner when Linux environment is not yet installed
             if (!uiState.isUbuntuReady && !uiState.isAlpineReady && !uiState.isRunning && !uiState.isBootstrapping) {
                 Surface(
                     modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .widthIn(max = 840.dp)
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 ) {
@@ -145,8 +415,8 @@ fun TerminalScreen(
                         Button(
                             onClick = { viewModel.installUbuntuEnvironment() },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.height(32.dp)
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.height(48.dp)
                         ) {
                             Text("Setup Ubuntu", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
@@ -158,9 +428,11 @@ fun TerminalScreen(
             if (uiState.isBootstrapping) {
                 Surface(
                     modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .widthIn(max = 840.dp)
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 ) {
@@ -220,7 +492,10 @@ fun TerminalScreen(
                         viewModel.addNewSession()
                         terminalViewInstance?.requestFocus()
                     },
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .widthIn(max = 840.dp)
+                        .padding(horizontal = 14.dp, vertical = 2.dp)
                 )
             }
 
@@ -235,19 +510,10 @@ fun TerminalScreen(
                         setTextSize(initialPx)
                         tag = initialPx
                         setTypeface(Typeface.MONOSPACE)
-                        setBackgroundColor(android.graphics.Color.parseColor("#0D1117"))
+                        setBackgroundColor(android.graphics.Color.parseColor("#000000"))
                         viewModel.registerTerminalView(this)
                         terminalViewInstance = this
-                        setOnTouchListener { v, event ->
-                            if (event.action == android.view.MotionEvent.ACTION_UP) {
-                                v.isFocusable = true
-                                v.isFocusableInTouchMode = true
-                                v.requestFocus()
-                                val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                imm?.showSoftInput(v, 0)
-                            }
-                            false
-                        }
+                        setOnTouchListener(createTerminalTapListener(ctx))
                     }
                 },
                 update = { view ->
@@ -275,312 +541,13 @@ fun TerminalScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .clip(MaterialTheme.shapes.extraSmall)
             )
 
-            // Dynamic bottom spacing so terminal output clears the floating accessory dock and bottom nav bar
-            val defaultDockHeight = 46.dp + navBarsBottomInset + when {
-                isKeyboardOpen -> 6.dp
-                floatingNavClearance > 0.dp -> floatingNavClearance
-                else -> 10.dp
-            }
-            Spacer(
-                modifier = Modifier.height(
-                    if (bottomDockHeightPx > 0f) {
-                        with(LocalDensity.current) { bottomDockHeightPx.toDp() } + 2.dp
-                    } else {
-                        defaultDockHeight
-                    }
-                )
-            )
         }
 
-        // Floating Material 3 Top Bar
-        val topBarShape = RoundedCornerShape(28.dp)
-        FloatingSurface(
-            shape = topBarShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            shadowElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .onSizeChanged { size ->
-                    topBarHeightPx = size.height.toFloat()
-                }
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-        ) {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent
-                ),
-                navigationIcon = {
-                    if (onNavigateBack != null) {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                },
-                title = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = uiState.projectName.ifBlank { "Terminal" },
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
 
-                            // Environment status badge (only shown during bootstrap or Alpine fallback)
-                            val isAlpine = !uiState.isUbuntuReady && uiState.isAlpineReady
-                            if (uiState.isBootstrapping || isAlpine) {
-                                val isInstalling = uiState.isBootstrapping
-                                val chipDot = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
-                                val chipLabel = if (isInstalling) "Installing..." else "Alpine"
-
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        if (isInstalling) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(8.dp),
-                                                strokeWidth = 1.5.dp,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(chipDot)
-                                            )
-                                        }
-                                        Text(
-                                            text = chipLabel,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        val displayPath = when {
-                            uiState.projectId != null -> uiState.workingDirectory
-                            uiState.workingDirectory.isNotBlank() && uiState.workingDirectory != "/" -> uiState.workingDirectory
-                            else -> null
-                        }
-                        if (displayPath != null) {
-                            Text(
-                                text = displayPath,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    Row(
-                        modifier = Modifier.padding(end = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        deviceMetrics?.let { metrics ->
-                            val (chipBg, chipFg) = when (metrics.lmkRisk) {
-                                LmkRisk.HIGH -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-                                LmkRisk.MODERATE -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                                LmkRisk.LOW -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Surface(
-                                modifier = Modifier.expressiveClickable { showHealthSheet = true },
-                                shape = RoundedCornerShape(10.dp),
-                                color = chipBg,
-                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(chipFg)
-                                    )
-                                    Text(
-                                        text = "RAM ${metrics.ramFreePercent ?: "—"}%",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = chipFg
-                                    )
-                                }
-                            }
-                        }
-
-                        FilledTonalIconButton(
-                            onClick = {
-                                val view = terminalViewInstance
-                                if (view != null) {
-                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                    if (isKeyboardOpen) {
-                                        imm?.hideSoftInputFromWindow(view.windowToken, 0)
-                                    } else {
-                                        view.isFocusable = true
-                                        view.isFocusableInTouchMode = true
-                                        view.requestFocus()
-                                        imm?.showSoftInput(view, 0)
-                                    }
-                                }
-                            },
-                            modifier = Modifier.size(36.dp),
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = if (isKeyboardOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = if (isKeyboardOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Keyboard,
-                                contentDescription = "Toggle Keyboard",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Box {
-                            FilledTonalIconButton(
-                                onClick = { moreMenuExpanded = true },
-                                modifier = Modifier.size(36.dp),
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = if (moreMenuExpanded) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    contentColor = if (moreMenuExpanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "Terminal options",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            DropdownMenu(
-                                expanded = moreMenuExpanded,
-                                onDismissRequest = { moreMenuExpanded = false },
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = RoundedCornerShape(16.dp)
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Font Size") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.FormatSize,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        moreMenuExpanded = false
-                                        showFontSizeDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Restart Session") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Refresh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        moreMenuExpanded = false
-                                        viewModel.restartSession()
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            )
-        }
-
-        // Floating Material 3 Accessory Dock
-        val bottomDockShape = RoundedCornerShape(20.dp)
-        FloatingSurface(
-            shape = bottomDockShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            shadowElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .onSizeChanged { size ->
-                    bottomDockHeightPx = size.height.toFloat()
-                }
-                .navigationBarsPadding()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .imePadding()
-                .padding(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = 2.dp,
-                    bottom = when {
-                        isKeyboardOpen -> 6.dp
-                        floatingNavClearance > 0.dp -> floatingNavClearance
-                        else -> 10.dp
-                    }
-                )
-        ) {
-            Column {
-                deviceMetrics?.let { metrics ->
-                    Text(
-                        text = deviceMetricsStatusLine(metrics),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .padding(top = 6.dp, bottom = 2.dp)
-                    )
-                }
-                AccessoryKeyboardBar(
-                    onKeyPress = {
-                        viewModel.sendAccessoryKey(it)
-                        terminalViewInstance?.requestFocus()
-                    },
-                    isControlActive = viewModel.viewClient.isControlKeyPressed,
-                    modifier = Modifier.background(Color.Transparent)
-                )
-            }
-        }
     }
 
     if (showHealthSheet) {
@@ -611,30 +578,28 @@ fun TerminalSessionTabBar(
     onAddSession: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val showCloseButton = sessions.size > 1
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .focusProperties { canFocus = false },
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            sessions.forEach { tab ->
+            items(sessions, key = { it.id }) { tab ->
                 val isSelected = tab.id == activeSessionId
-                val tabShape = RoundedCornerShape(10.dp)
+                val tabShape = CircleShape
 
                 Surface(
                     modifier = Modifier
-                        .height(30.dp)
+                        .height(34.dp)
                         .clip(tabShape)
+                        .semantics { selected = isSelected }
                         .expressiveClickable { onTabClick(tab.id) },
                     shape = tabShape,
                     color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
@@ -644,7 +609,10 @@ fun TerminalSessionTabBar(
                     )
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(
+                            start = 10.dp,
+                            end = if (showCloseButton) 4.dp else 10.dp
+                        ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -665,38 +633,59 @@ fun TerminalSessionTabBar(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .expressiveClickable { onCloseClick(tab.id) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close ${tab.title}",
-                                tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(12.dp)
-                            )
+                        if (showCloseButton) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .expressiveClickable { onCloseClick(tab.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Close ${tab.title}",
+                                    tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            FilledTonalIconButton(
-                onClick = onAddSession,
-                modifier = Modifier.size(28.dp),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "New Terminal Session",
-                    modifier = Modifier.size(16.dp)
-                )
+            item {
+                FilledTonalIconButton(
+                    onClick = onAddSession,
+                    modifier = Modifier.size(34.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "New Terminal Session",
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
+    }
+}
+
+@Preview(name = "Session tab bar", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun TerminalSessionTabBarPreview() {
+    KodaDevTheme {
+        TerminalSessionTabBar(
+            sessions = listOf(
+                TerminalSessionTab(id = "1", title = "bash", isRunning = true),
+                TerminalSessionTab(id = "2", title = "vim", isRunning = false)
+            ),
+            activeSessionId = "1",
+            onTabClick = {},
+            onCloseClick = {},
+            onAddSession = {}
+        )
     }
 }

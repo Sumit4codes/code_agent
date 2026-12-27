@@ -322,7 +322,7 @@ fun InlineDiffCard(
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    HorizontalDivider(color = Color(0xFF21262D))
+                    HorizontalDivider(color = Color(0xFF1A1A1A))
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // Diff Body
@@ -380,7 +380,7 @@ fun InlineDiffCard(
                     // Bottom Action Bar (if still pending and handlers provided)
                     if (status == ChangeStatus.PENDING && pendingChange != null && (onApprove != null || onReject != null || onRejectWithReason != null)) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        HorizontalDivider(color = Color(0xFF21262D))
+                        HorizontalDivider(color = Color(0xFF1A1A1A))
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Row(

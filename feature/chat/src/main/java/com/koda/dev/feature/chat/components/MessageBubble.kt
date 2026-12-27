@@ -120,7 +120,7 @@ fun MessageItem(
 
 /**
  * Modern user message card matching the reference design:
- * Clean dark graphite container (#21262D), subtle border, high readability, right-aligned.
+ * Clean dark graphite container (#1A1A1A), subtle border, high readability, right-aligned.
  */
 @Composable
 fun UserMessageBubble(

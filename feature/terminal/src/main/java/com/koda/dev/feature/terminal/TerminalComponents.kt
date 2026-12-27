@@ -1,21 +1,34 @@
 package com.koda.dev.feature.terminal
 
+import android.content.Context
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.hypot
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -40,19 +53,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.tooling.preview.Preview
 import com.koda.dev.core.ui.material.expressiveClickable
+import com.koda.dev.core.ui.theme.KodaDevTheme
 
-internal val TerminalBg = Color(0xFF0D1117)
+internal val TerminalBg = Color(0xFF000000)
 internal val TerminalPrompt = Color(0xFF39D353)
-internal val TerminalStderr = Color(0xFFF85149)
-internal val AccessoryKeyBg = Color(0xFF21262D)
-internal val AccessoryKeyContent = Color(0xFFC9D1D9)
-internal val EscKeyBg = Color(0xFF1F6FEB)
+
+private val QuickTokens = listOf(
+    "|", "&&", ";", "-", "--", "/", "~", "$", ":", "'", "\"",
+    "sh", "bash", "chmod +x", "apk", "git", "python3", "gcc", "make", "npm", "cargo", "vim", "ls -la", "pwd", "clear"
+)
 
 @Composable
 internal fun TerminalFontSizeDialog(
@@ -60,13 +77,13 @@ internal fun TerminalFontSizeDialog(
     onFontSizeChange: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val dialogShape = RoundedCornerShape(28.dp)
+    val dialogShape = MaterialTheme.shapes.extraLarge
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.92f),
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.92f),
             shape = dialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
@@ -76,6 +93,7 @@ internal fun TerminalFontSizeDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -119,7 +137,7 @@ internal fun TerminalFontSizeDialog(
 
                     FilledTonalIconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(48.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -142,11 +160,11 @@ internal fun TerminalFontSizeDialog(
                     FilledTonalIconButton(
                         onClick = { if (currentFontSizeSp > 9) onFontSizeChange(currentFontSizeSp - 1) },
                         enabled = currentFontSizeSp > 9,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             Icons.Default.Remove,
-                            contentDescription = "Decrease",
+                            contentDescription = "Decrease font size, currently $currentFontSizeSp sp",
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -162,11 +180,11 @@ internal fun TerminalFontSizeDialog(
                     FilledTonalIconButton(
                         onClick = { if (currentFontSizeSp < 28) onFontSizeChange(currentFontSizeSp + 1) },
                         enabled = currentFontSizeSp < 28,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             Icons.Default.Add,
-                            contentDescription = "Increase",
+                            contentDescription = "Increase font size, currently $currentFontSizeSp sp",
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -202,7 +220,7 @@ internal fun TerminalFontSizeDialog(
                 // Live Preview Box
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 ) {
@@ -229,7 +247,7 @@ internal fun TerminalFontSizeDialog(
                 ) {
                     Button(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Text("Done")
                     }
@@ -239,21 +257,58 @@ internal fun TerminalFontSizeDialog(
     }
 }
 
+/**
+ * Touch listener for [com.termux.view.TerminalView] that opens the soft keyboard only on a clean tap
+ * (within [ViewConfiguration.getScaledTouchSlop]), avoiding accidental keyboard popups during scrolling or pinch-zooming.
+ */
+internal fun createTerminalTapListener(context: Context): View.OnTouchListener {
+    val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    var downX = 0f
+    var downY = 0f
+    var movedPastSlop = false
+
+    return View.OnTouchListener { v, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                movedPastSlop = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!movedPastSlop && (event.pointerCount > 1 || hypot(event.x - downX, event.y - downY) > touchSlop)) {
+                    movedPastSlop = true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!movedPastSlop && event.pointerCount == 1) {
+                    v.isFocusable = true
+                    v.isFocusableInTouchMode = true
+                    v.requestFocus()
+                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.showSoftInput(v, 0)
+                }
+            }
+        }
+        false
+    }
+}
+
 @Composable
 private fun AccessoryKeycap(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-    shape: RoundedCornerShape = RoundedCornerShape(10.dp),
+    shape: Shape? = null,
     content: @Composable () -> Unit
 ) {
+    val keyShape = shape ?: MaterialTheme.shapes.small
     Surface(
         modifier = modifier
-            .height(32.dp)
-            .clip(shape)
+            .height(38.dp)
+            .clip(keyShape)
             .expressiveClickable(onClick = onClick),
-        shape = shape,
+        shape = keyShape,
         color = containerColor,
         border = BorderStroke(0.75.dp, borderColor)
     ) {
@@ -271,13 +326,18 @@ private fun AccessoryTextKey(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
     textColor: Color = MaterialTheme.colorScheme.onSurface,
-    isBold: Boolean = true
+    isBold: Boolean = true,
+    contentDescription: String? = null
 ) {
     AccessoryKeycap(
         onClick = onClick,
         containerColor = containerColor,
         borderColor = borderColor,
-        modifier = modifier
+        modifier = if (contentDescription != null) {
+            modifier.semantics { this.contentDescription = contentDescription }
+        } else {
+            modifier
+        }
     ) {
         Text(
             text = text,
@@ -285,7 +345,7 @@ private fun AccessoryTextKey(
             fontSize = 11.sp,
             fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium,
             color = textColor,
-            modifier = Modifier.padding(horizontal = 10.dp)
+            modifier = Modifier.padding(horizontal = 8.dp)
         )
     }
 }
@@ -300,7 +360,7 @@ private fun AccessoryIconKey(
 ) {
     AccessoryKeycap(
         onClick = onClick,
-        modifier = modifier.size(32.dp)
+        modifier = modifier.size(width = 35.dp, height = 38.dp)
     ) {
         Icon(
             imageVector = imageVector,
@@ -317,76 +377,86 @@ internal fun AccessoryKeyboardBar(
     isControlActive: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val scrollState = rememberScrollState()
-    val quickTokens = listOf(
-        "|", "&&", ";", "-", "--", "/", "~", "$", ":", "'", "\"",
-        "sh", "bash", "chmod +x", "apk", "git", "python3", "gcc", "make", "npm", "cargo", "vim", "ls -la", "pwd", "clear"
-    )
-
-    Row(
+    LazyRow(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(scrollState)
-            .focusProperties { canFocus = false }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .focusProperties { canFocus = false },
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AccessoryTextKey(
-            text = "ESC",
-            onClick = { onKeyPress("ESC") },
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-            textColor = MaterialTheme.colorScheme.onPrimaryContainer
-        )
+        item {
+            AccessoryTextKey(
+                text = "ESC",
+                onClick = { onKeyPress("ESC") },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                textColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
 
-        AccessoryTextKey(
-            text = "TAB",
-            onClick = { onKeyPress("TAB") },
-            textColor = MaterialTheme.colorScheme.onSurface
-        )
+        item {
+            AccessoryTextKey(
+                text = "TAB",
+                onClick = { onKeyPress("TAB") },
+                textColor = MaterialTheme.colorScheme.onSurface
+            )
+        }
 
-        AccessoryTextKey(
-            text = "CTRL",
-            onClick = { onKeyPress("CTRL") },
-            containerColor = if (isControlActive) TerminalPrompt.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerHighest,
-            borderColor = if (isControlActive) TerminalPrompt.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-            textColor = if (isControlActive) TerminalPrompt else MaterialTheme.colorScheme.onSurface
-        )
+        item {
+            AccessoryTextKey(
+                text = "CTRL",
+                onClick = { onKeyPress("CTRL") },
+                containerColor = if (isControlActive) TerminalPrompt.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                borderColor = if (isControlActive) TerminalPrompt.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                textColor = if (isControlActive) TerminalPrompt else MaterialTheme.colorScheme.onSurface
+            )
+        }
 
-        AccessoryTextKey(
-            text = "CTRL-C",
-            onClick = { onKeyPress("CTRL-C") },
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.55f),
-            textColor = MaterialTheme.colorScheme.onErrorContainer
-        )
+        item {
+            AccessoryTextKey(
+                text = "^C",
+                onClick = { onKeyPress("CTRL-C") },
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.55f),
+                textColor = MaterialTheme.colorScheme.onErrorContainer,
+                contentDescription = "Ctrl-C interrupt"
+            )
+        }
 
-        AccessoryIconKey(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-            contentDescription = "Left Arrow",
-            onClick = { onKeyPress("LEFT") }
-        )
+        item {
+            AccessoryIconKey(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = "Left Arrow",
+                onClick = { onKeyPress("LEFT") }
+            )
+        }
 
-        AccessoryIconKey(
-            imageVector = Icons.Default.KeyboardArrowUp,
-            contentDescription = "Up Arrow",
-            onClick = { onKeyPress("UP") }
-        )
+        item {
+            AccessoryIconKey(
+                imageVector = Icons.Default.KeyboardArrowUp,
+                contentDescription = "Up Arrow",
+                onClick = { onKeyPress("UP") }
+            )
+        }
 
-        AccessoryIconKey(
-            imageVector = Icons.Default.KeyboardArrowDown,
-            contentDescription = "Down Arrow",
-            onClick = { onKeyPress("DOWN") }
-        )
+        item {
+            AccessoryIconKey(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = "Down Arrow",
+                onClick = { onKeyPress("DOWN") }
+            )
+        }
 
-        AccessoryIconKey(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = "Right Arrow",
-            onClick = { onKeyPress("RIGHT") }
-        )
+        item {
+            AccessoryIconKey(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Right Arrow",
+                onClick = { onKeyPress("RIGHT") }
+            )
+        }
 
-        quickTokens.forEach { token ->
+        items(QuickTokens) { token ->
             AccessoryTextKey(
                 text = token,
                 onClick = { onKeyPress(token) },
@@ -394,5 +464,13 @@ internal fun AccessoryKeyboardBar(
                 textColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+@Preview(name = "Accessory keyboard bar", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun AccessoryKeyboardBarPreview() {
+    KodaDevTheme {
+        AccessoryKeyboardBar(onKeyPress = {}, isControlActive = false)
     }
 }

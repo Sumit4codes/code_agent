@@ -221,7 +221,7 @@ fun EditorScreen(
                                     modifier = Modifier
                                         .width(sidebarWidth)
                                         .fillMaxHeight()
-                                        .background(Color(0xFF0D1117))
+                                        .background(Color(0xFF000000))
                                 ) {
                                     FileExplorerPane(
                                         state = state,
@@ -245,7 +245,7 @@ fun EditorScreen(
                                     )
                                 }
 
-                                VerticalDivider(thickness = 0.5.dp, color = Color(0xFF30363D))
+                                VerticalDivider(thickness = 0.5.dp, color = Color(0xFF262626))
 
                                 Box(
                                     modifier = Modifier
@@ -672,7 +672,7 @@ private fun EditorTopAppBar(
                             )
 
                             HorizontalDivider(
-                                color = Color(0xFF30363D),
+                                color = Color(0xFF262626),
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
 
@@ -738,7 +738,7 @@ private fun EditorTopAppBar(
                             // Copy file content (if file open)
                             if (activeTab != null) {
                                 HorizontalDivider(
-                                    color = Color(0xFF30363D),
+                                    color = Color(0xFF262626),
                                     modifier = Modifier.padding(vertical = 4.dp)
                                 )
                                 DropdownMenuItem(
@@ -946,7 +946,7 @@ fun FileExplorerPane(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0D1117))
+            .background(Color(0xFF000000))
     ) {
         // Unified Explorer Header Row (merges drawer title/close with +File, +Folder, Refresh)
         Box(
@@ -1007,7 +1007,7 @@ fun FileExplorerPane(
                 }
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF21262D))
+        HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF1A1A1A))
 
         // Compact Material 3 Search Field
         val searchShape = RoundedCornerShape(12.dp)
@@ -1017,8 +1017,8 @@ fun FileExplorerPane(
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .heightIn(min = 38.dp)
                 .clip(searchShape)
-                .background(Color(0xFF161B22))
-                .border(0.75.dp, Color(0xFF30363D), searchShape)
+                .background(Color(0xFF0A0A0A))
+                .border(0.75.dp, Color(0xFF262626), searchShape)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1083,11 +1083,11 @@ fun FileExplorerPane(
                             .clip(crumbShape)
                             .background(
                                 if (isLast) Color(0xFF1F6FEB).copy(alpha = 0.25f)
-                                else Color(0xFF161B22)
+                                else Color(0xFF0A0A0A)
                             )
                             .border(
                                 width = 0.5.dp,
-                                color = if (isLast) Color(0xFF58A6FF).copy(alpha = 0.45f) else Color(0xFF30363D),
+                                color = if (isLast) Color(0xFF58A6FF).copy(alpha = 0.45f) else Color(0xFF262626),
                                 shape = crumbShape
                             )
                             .clickable { onBreadcrumbClick(crumb) }
@@ -1111,7 +1111,7 @@ fun FileExplorerPane(
                     }
                 }
             }
-            HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF21262D))
+            HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF1A1A1A))
         }
 
         if (state.error != null) {
@@ -1161,7 +1161,7 @@ fun FileExplorerPane(
                                 color = Color(0xFF58A6FF)
                             )
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF21262D))
+                        HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF1A1A1A))
                     }
                 }
 
@@ -1362,7 +1362,7 @@ fun FileItemRow(
                         }
                     )
 
-                    HorizontalDivider(color = Color(0xFF21262D))
+                    HorizontalDivider(color = Color(0xFF1A1A1A))
 
                     DropdownMenuItem(
                         text = { Text("Delete", color = Color(0xFFF85149)) },

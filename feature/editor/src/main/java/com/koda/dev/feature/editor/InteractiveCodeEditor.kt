@@ -208,10 +208,10 @@ fun InteractiveCodeEditor(
     val verticalScroll = rememberScrollState()
     val horizontalScroll = rememberScrollState()
 
-    Column(modifier = modifier.fillMaxSize().background(Color(0xFF0D1117))) {
+    Column(modifier = modifier.fillMaxSize().background(Color(0xFF000000))) {
         // Code Metadata Header bar
         Surface(
-            color = Color(0xFF161B22),
+            color = Color(0xFF0A0A0A),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -228,7 +228,7 @@ fun InteractiveCodeEditor(
                     // Language badge
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = Color(0xFF21262D)
+                        color = Color(0xFF1A1A1A)
                     ) {
                         Text(
                             text = language,
@@ -280,7 +280,7 @@ fun InteractiveCodeEditor(
             }
         }
 
-        HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF30363D))
+        HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF262626))
 
         // Code Editor Body: Synchronized Line Numbers Gutter + BasicTextField
         Row(
@@ -297,7 +297,7 @@ fun InteractiveCodeEditor(
                 modifier = Modifier
                     .width(gutterWidth)
                     .height(contentHeightDp)
-                    .background(Color(0xFF161B22))
+                    .background(Color(0xFF0A0A0A))
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     for ((entry, measured) in measuredGutterLines) {
@@ -317,7 +317,7 @@ fun InteractiveCodeEditor(
                 modifier = Modifier
                     .width(1.dp)
                     .height(contentHeightDp)
-                    .background(Color(0xFF30363D))
+                    .background(Color(0xFF262626))
             )
 
             // Text Field
