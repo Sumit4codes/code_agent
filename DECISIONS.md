@@ -252,6 +252,22 @@
 
 **Trade-off:** A new network-facing install surface in `core/data` that must be kept hardened as catalog sources evolve.
 
+## D30: Coalesced Per-File Diff Review Across All Surfaces
+**Decision:** Unify all pending-change review surfaces (`PendingChangesBanner`, `InChatDiffBottomSheet`, `DiffReviewScreen`, and `calculateDiffStats` / `FileChangesPill`) around `PendingChangeCoalescer.coalesce(pendingChanges)` so each file appears once with its net diff (`CREATE` + edits = single `CREATE` with the final content; `EDIT` + `EDIT` = single net `EDIT`). Add atomic `approveGroup` (chronological) and `rejectGroup` (LIFO rollback) in `PendingChangeManager` plus `approveFileChanges`/`rejectFileChanges` in `ChatViewModel` so resolving a multi-edit file updates every underlying `PendingChange` and emits at most one rejection feedback note. Timeline cards (`ToolCallCard`/`InlineDiffCard`) keep per-step history marked `PENDING` and link multi-edit files to the net diff review.
+
+**Rationale:**
+1. **Review final intent, not intermediate churn:** Users should not have to approve obsolete intermediate states produced while the agent iterates on the same file.
+2. **Safe rollback & feedback:** Serialized group approval/LIFO rollback prevents clobbering newer edits or sending duplicate rejection notes.
+
+## D31: Built-In Android Speech Recognition Only (Remove Moonshine Runtime)
+**Decision:** Remove `ai.moonshine:moonshine-voice`, `MoonshineModelManager`, `MoonshineTranscriber`, `SttModels`, `SttPreferencesRepository`, and the **Voice Input** Settings option, using `AndroidSpeechTranscriber` directly by default for voice dictation.
+
+**Rationale:**
+1. **APK footprint:** Although Moonshine model weights were downloaded on demand (~35 MB), the `moonshine-voice` SDK bundled `libmoonshine.so`, `libmoonshine-jni.so`, and `libonnxruntime.so` for all three ABIs (~24.3 MiB compressed / ~47.2 MiB uncompressed in universal APKs).
+2. **Simpler UX:** Zero extra download management or backend switcher settings for dictation.
+
+**Trade-off:** Devices without an installed Android speech recognition service no longer have an offline fallback STT engine.
+
 
 
 

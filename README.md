@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sumit4codes/code_agent/releases/latest"><b>Download APK (v1.2.0)</b></a> •
+  <a href="https://github.com/Sumit4codes/code_agent/releases/latest"><b>Download APK (v1.2.1)</b></a> •
   <a href="#-screenshots--ui-tour">Screenshots</a> •
   <a href="#-key-features">Key Features</a> •
   <a href="#-on-device-self-hosting-milestone">Self-Hosting</a> •
@@ -208,7 +208,7 @@ export JAVA_HOME=~/.local/opt/jdk-21
 ./gradlew assembleRelease
 ```
 
-Release APK output: `app/build/outputs/apk/release/app-release-unsigned.apk` (or signed `koda-dev-v1.2.0.apk`).
+Release APK output: `app/build/outputs/apk/release/app-release-unsigned.apk` (or signed `koda-dev-v1.2.1.apk`).
 
 ### Run Unit Tests
 
@@ -260,6 +260,7 @@ Koda Dev can build itself inside its own Ubuntu terminal on an ARM64 Android dev
 - [x] **Liquid Glass Design System & JetBrains Mono Typography** (superseded by Material 3 Expressive, see below)
 - [x] **Skill Installation System (GitHub installer, curated catalog & `read_skill` tool)**
 - [x] **Material 3 Expressive Design System (stock tonal floating bars, supersedes Liquid Glass) & Cutout-Safe Layout**
+- [x] **v1.2.1 Coalesced Diff Review, True-Black Theme, NVIDIA NIM, Inline Images, Device Health Monitoring & Built-in STT**
 - [ ] **Integrated Dev Server & In-App Web Preview**
 - [ ] **Visual Git Studio & 3-Way Merge Conflict Resolver**
 - [ ] **Adaptive Multi-Pane IDE for Foldables, Tablets & Samsung DeX**

@@ -1,0 +1,5 @@
+• Coalesced per-file diff review with per-hunk selection, conflict banner, rejection reasons, and undo last turn
+• New Koda logo, animated splash, true-black theme, and Projects, Terminal & Settings UI/UX polish
+• Inline images, modality gating, NVIDIA NIM provider, ask_user sheet, and live RAM/device health monitor
+• Removed Moonshine STT runtime (~24 MiB compressed native libs) in favor of built-in speech recognition
+• Security hardening across PRoot, preview server, web search & file ops
