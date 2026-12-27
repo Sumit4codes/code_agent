@@ -68,7 +68,6 @@ import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
 import com.koda.dev.core.ui.theme.CyberCyanDim
 import com.koda.dev.core.ui.theme.TerminalEmerald
 import com.koda.dev.core.ui.theme.TerminalError
-import com.koda.dev.core.ui.theme.MutedContent
 import com.koda.dev.core.ui.theme.ProviderBlueAccent
 import com.koda.dev.core.ui.theme.ProviderNvidiaGreen
 import com.koda.dev.core.ui.theme.AntirouteGreen
@@ -931,14 +930,16 @@ private fun ProviderCard(
 
                 Spacer(Modifier.height(4.dp))
 
-                // Model, Type & Endpoint
+                // Type & Key Status
+                val isAntiroute = provider.providerType == ProviderType.ANTIROUTE || provider.id.startsWith("antiroute")
                 val isKiloFree = provider.id.startsWith("kilo") || provider.id.startsWith("community") || provider.baseUrl.contains("kilo.ai")
                 val isNvidiaNim = provider.providerType == ProviderType.NVIDIA_NIM || provider.id.startsWith("nvidia") || provider.baseUrl.contains("integrate.api.nvidia.com")
+                val hasTypeBadge = isAntiroute || isNvidiaNim || isKiloFree
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (provider.providerType == ProviderType.ANTIROUTE || provider.id.startsWith("antiroute")) {
+                    if (isAntiroute) {
                         Surface(
                             shape = MaterialTheme.shapes.extraSmall,
                             color = AntirouteGreen.copy(alpha = 0.25f)
@@ -982,24 +983,13 @@ private fun ProviderCard(
                         }
                     }
 
-                    Surface(
-                        shape = MaterialTheme.shapes.extraSmall,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        Text(
-                            text = provider.model.ifBlank { "No model" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MutedContent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            softWrap = false
-                        )
+                    val keyStatusLabel = when {
+                        isKiloFree -> "Keyless Free"
+                        provider.hasApiKey -> "Key set"
+                        else -> "No key"
                     }
-
                     Text(
-                        text = if (isKiloFree) "• Keyless Free" else if (provider.hasApiKey) "• Key set" else "• No key",
+                        text = if (hasTypeBadge) "• $keyStatusLabel" else keyStatusLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isKiloFree) TerminalEmerald else if (provider.hasApiKey) MaterialTheme.colorScheme.onSurfaceVariant else TerminalError,
                         maxLines = 1,

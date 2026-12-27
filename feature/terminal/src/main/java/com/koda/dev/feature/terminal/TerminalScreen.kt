@@ -42,8 +42,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.koda.dev.core.common.compactStoragePath
-import com.koda.dev.core.common.middleEllipsizedPath
 import com.koda.dev.core.model.LmkRisk
 import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
 import com.koda.dev.core.ui.material.FloatingSurface
@@ -51,10 +49,6 @@ import com.koda.dev.core.ui.material.expressiveClickable
 import com.koda.dev.core.ui.components.DeviceHealthSheet
 import com.koda.dev.core.ui.theme.KodaDevTheme
 import com.termux.view.TerminalView
-
-/** Formats a working directory path for the narrow terminal top bar so the trailing folder stays visible. */
-internal fun formatTerminalDisplayPath(path: String, maxChars: Int = 16): String =
-    middleEllipsizedPath(compactStoragePath(path), maxChars)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -125,80 +119,61 @@ fun TerminalScreen(
                     }
                 },
                 title = {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(end = 6.dp)
+                            .padding(end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = uiState.projectName.ifBlank { "Terminal" },
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
+                        Text(
+                            text = uiState.projectName.ifBlank { "Terminal" },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
 
-                            // Environment status badge (only shown during bootstrap or Alpine fallback)
-                            val isAlpine = !uiState.isUbuntuReady && uiState.isAlpineReady
-                            if (uiState.isBootstrapping || isAlpine) {
-                                val isInstalling = uiState.isBootstrapping
-                                val chipDot = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
-                                val chipLabel = if (isInstalling) "Installing..." else "Alpine"
+                        // Environment status badge (only shown during bootstrap or Alpine fallback)
+                        val isAlpine = !uiState.isUbuntuReady && uiState.isAlpineReady
+                        if (uiState.isBootstrapping || isAlpine) {
+                            val isInstalling = uiState.isBootstrapping
+                            val chipDot = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
+                            val chipLabel = if (isInstalling) "Installing..." else "Alpine"
 
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        if (isInstalling) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(8.dp),
-                                                strokeWidth = 1.5.dp,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(chipDot)
-                                            )
-                                        }
-                                        Text(
-                                            text = chipLabel,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
+                                    if (isInstalling) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(8.dp),
+                                            strokeWidth = 1.5.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(chipDot)
                                         )
                                     }
+                                    Text(
+                                        text = chipLabel,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isInstalling) MaterialTheme.colorScheme.primary else TerminalPrompt
+                                    )
                                 }
                             }
-                        }
-
-                        val displayPath = when {
-                            uiState.projectId != null -> uiState.workingDirectory
-                            uiState.workingDirectory.isNotBlank() && uiState.workingDirectory != "/" -> uiState.workingDirectory
-                            else -> null
-                        }
-                        if (displayPath != null) {
-                            val formattedPath = remember(displayPath) { formatTerminalDisplayPath(displayPath) }
-                            Text(
-                                text = formattedPath,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 },
