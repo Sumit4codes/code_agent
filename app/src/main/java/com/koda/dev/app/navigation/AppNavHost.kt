@@ -316,6 +316,8 @@ fun AppNavHost(
                     onRejectWithReason = { change, reason -> chatViewModel.rejectChange(change, reason) },
                     onRejectAllWithReason = { reason -> chatViewModel.rejectAllChanges(reason) },
                     onApproveHunks = { changes, keep -> chatViewModel.approveCoalescedHunks(changes, keep) },
+                    onApproveGroup = { changes -> chatViewModel.approveFileChanges(changes) },
+                    onRejectGroupWithReason = { changes, reason -> chatViewModel.rejectFileChanges(changes, reason) },
                     conflict = chatState.pendingConflict,
                     onConflictKeepDisk = { chatViewModel.dismissPendingConflict() },
                     onConflictForceApprove = { chatViewModel.forceApprovePendingConflict() },

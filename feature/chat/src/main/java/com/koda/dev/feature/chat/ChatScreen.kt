@@ -301,6 +301,8 @@ fun ChatScreen(
                             onReject = { viewModel.rejectChange(it) },
                             onRejectWithReason = { change, reason -> viewModel.rejectChange(change, reason) },
                             onRejectAllWithReason = { reason -> viewModel.rejectAllChanges(reason) },
+                            onApproveGroup = { group -> viewModel.approveFileChanges(group) },
+                            onRejectGroupWithReason = { group, reason -> viewModel.rejectFileChanges(group, reason) },
                             onReviewDiffs = {
                                 selectedDiffChange = state.pendingChanges.firstOrNull()
                                 showDiffBottomSheet = true
@@ -976,6 +978,8 @@ fun ChatScreen(
             onRejectAll = { viewModel.rejectAllChanges() },
             onRejectWithReason = { change, reason -> viewModel.rejectChange(change, reason) },
             onRejectAllWithReason = { reason -> viewModel.rejectAllChanges(reason) },
+            onApproveGroup = { group -> viewModel.approveFileChanges(group) },
+            onRejectGroupWithReason = { group, reason -> viewModel.rejectFileChanges(group, reason) },
             onDismiss = {
                 showDiffBottomSheet = false
                 selectedDiffChange = null

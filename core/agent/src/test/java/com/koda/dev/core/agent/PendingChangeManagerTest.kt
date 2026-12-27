@@ -1346,6 +1346,47 @@ class PendingChangeManagerTest {
             outsideDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `approveGroup and rejectGroup resolve CREATE plus EDIT chain atomically`() = runTest {
+        val create = PendingChange(
+            id = "grp_c1",
+            sessionId = "s1",
+            filePath = "Widget.kt",
+            changeType = ChangeType.CREATE,
+            originalContent = null,
+            proposedContent = "v1",
+            createdAt = 1000L
+        )
+        val edit = PendingChange(
+            id = "grp_e1",
+            sessionId = "s1",
+            filePath = "Widget.kt",
+            changeType = ChangeType.EDIT,
+            originalContent = "v1",
+            proposedContent = "v2",
+            createdAt = 2000L
+        )
+        fs.putFile("Widget.kt", "v2")
+        manager.addChange(create)
+        manager.addChange(edit)
+
+        assertTrue(manager.approveGroup(listOf(edit, create)).isSuccess)
+        assertEquals("v2", fs.readTextFile(fs.resolveRelativeUri(rootUri, "Widget.kt")!!))
+        assertTrue(dao.getAllBySession("s1").first().all { it.status == ChangeStatus.APPLIED.name })
+
+        // Reset both to PENDING and verify rejectGroup rolls back in LIFO order and deletes file.
+        val create2 = create.copy(id = "grp_c2")
+        val edit2 = edit.copy(id = "grp_e2")
+        manager.addChange(create2)
+        manager.addChange(edit2)
+
+        assertTrue(manager.rejectGroup(listOf(create2, edit2)).isSuccess)
+        assertNull(fs.resolveRelativeUri(rootUri, "Widget.kt"))
+        val statuses = dao.getAllBySession("s1").first().associate { it.id to it.status }
+        assertEquals(ChangeStatus.REJECTED.name, statuses["grp_c2"])
+        assertEquals(ChangeStatus.REJECTED.name, statuses["grp_e2"])
+    }
 }
 
 private class RollbackFailingFileSystem(

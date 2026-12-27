@@ -187,48 +187,18 @@ data class DiffStats(
 )
 
 /**
- * Calculates modified files count, added lines (+X) and deleted lines (-Y) from pending changes.
+ * Calculates modified files count and net added/deleted lines across [pendingChanges],
+ * coalescing multiple changes to the same file before counting lines.
  */
 fun calculateDiffStats(pendingChanges: List<PendingChange>): DiffStats {
     if (pendingChanges.isEmpty()) return DiffStats(0, 0, 0)
 
-    val distinctFiles = pendingChanges.map { it.filePath }.distinct()
-    var additions = 0
-    var deletions = 0
-
-    for (change in pendingChanges) {
-        val orig = change.originalContent
-        val prop = change.proposedContent
-
-        when {
-            change.changeType == ChangeType.CREATE || orig == null -> {
-                additions += prop?.lines()?.size ?: 0
-            }
-            change.changeType == ChangeType.DELETE || prop == null -> {
-                deletions += orig.lines().size
-            }
-            else -> {
-                val origLines = orig.lines()
-                val propLines = prop.lines()
-                val origSet = origLines.toSet()
-                val propSet = propLines.toSet()
-
-                val added = propLines.count { it !in origSet }
-                val deleted = origLines.count { it !in propSet }
-
-                if (added == 0 && deleted == 0 && orig != prop) {
-                    additions += 1
-                    deletions += 1
-                } else {
-                    additions += added
-                    deletions += deleted
-                }
-            }
-        }
-    }
+    val coalesced = com.koda.dev.core.agent.PendingChangeCoalescer.coalesce(pendingChanges)
+    val additions = coalesced.sumOf { it.addedLineCount }
+    val deletions = coalesced.sumOf { it.deletedLineCount }
 
     return DiffStats(
-        filesCount = distinctFiles.size,
+        filesCount = coalesced.size,
         additions = additions,
         deletions = deletions
     )

@@ -226,6 +226,35 @@ class ChatTurnUtilsTest {
     }
 
     @Test
+    fun calculateDiffStatsCoalescesMultipleChangesOnSameFile() {
+        val changes = listOf(
+            com.koda.dev.core.model.PendingChange(
+                id = "c1",
+                sessionId = "s1",
+                filePath = "Widget.kt",
+                changeType = com.koda.dev.core.model.ChangeType.CREATE,
+                originalContent = null,
+                proposedContent = "a\nb\nc",
+                createdAt = 1000L
+            ),
+            com.koda.dev.core.model.PendingChange(
+                id = "e1",
+                sessionId = "s1",
+                filePath = "Widget.kt",
+                changeType = com.koda.dev.core.model.ChangeType.EDIT,
+                originalContent = "a\nb\nc",
+                proposedContent = "a\nB\nc\nd",
+                createdAt = 2000L
+            )
+        )
+
+        val stats = com.koda.dev.feature.chat.components.calculateDiffStats(changes)
+        assertEquals(1, stats.filesCount)
+        assertEquals(4, stats.additions)
+        assertEquals(0, stats.deletions)
+    }
+
+    @Test
     fun toHumanActionParsesToolSummary() {
         val toolCall = ToolCallData(
             id = "t1",

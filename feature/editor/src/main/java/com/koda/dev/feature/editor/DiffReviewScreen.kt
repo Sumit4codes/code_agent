@@ -51,6 +51,8 @@ fun DiffReviewScreen(
     onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
     onRejectAllWithReason: ((String?) -> Unit)? = null,
     onApproveHunks: ((List<PendingChange>, Set<Int>) -> Unit)? = null,
+    onApproveGroup: ((List<PendingChange>) -> Unit)? = null,
+    onRejectGroupWithReason: ((List<PendingChange>, String?) -> Unit)? = null,
     conflict: PendingChangeConflict? = null,
     onConflictKeepDisk: (() -> Unit)? = null,
     onConflictForceApprove: (() -> Unit)? = null,
@@ -206,7 +208,7 @@ fun DiffReviewScreen(
                     }
                 }
 
-                if (pendingChanges.size > 1 || onUndoLastTurn != null) {
+                if (coalesced.size > 1 || onUndoLastTurn != null) {
                     item(key = "bulk_actions") {
                         Row(
                             modifier = Modifier
@@ -224,12 +226,12 @@ fun DiffReviewScreen(
                                     Text("Undo last turn", style = MaterialTheme.typography.labelMedium)
                                 }
 
-                                if (pendingChanges.size > 1) {
+                                if (coalesced.size > 1) {
                                     Spacer(Modifier.width(10.dp))
                                 }
                             }
 
-                            if (pendingChanges.size > 1) {
+                            if (coalesced.size > 1) {
                                 OutlinedButton(
                                     onClick = { showBulkRejectDialog = true },
                                     shape = RoundedCornerShape(12.dp),
@@ -253,7 +255,7 @@ fun DiffReviewScreen(
                                     ),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
-                                    Text("Apply All (${pendingChanges.size})", style = MaterialTheme.typography.labelMedium)
+                                    Text("Apply All (${coalesced.size})", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -261,43 +263,29 @@ fun DiffReviewScreen(
                 }
 
                 items(coalesced, key = { "group:" + it.filePath }, contentType = { "diff_change" }) { group ->
-                    val displayType = when {
-                        group.baseContent == null -> ChangeType.CREATE
-                        group.currentProposedContent == null -> ChangeType.DELETE
-                        else -> ChangeType.EDIT
-                    }
-                    val displayChange = PendingChange(
-                        id = "coalesced:" + group.filePath,
-                        sessionId = group.changes.first().sessionId,
-                        filePath = group.filePath,
-                        changeType = displayType,
-                        originalContent = group.baseContent,
-                        proposedContent = group.currentProposedContent,
-                        createdAt = group.changes.first().createdAt
-                    )
+                    val displayChange = group.toDisplayChange()
                     PendingChangeCard(
                         change = displayChange,
                         editCount = group.changes.size,
                         hunks = group.hunks,
                         onApprove = { selected ->
-                            if (onApproveHunks != null && group.hunks.isNotEmpty()) {
-                                onApproveHunks(group.changes, selected)
-                            } else if (selected == group.hunks.indices.toSet() || group.hunks.isEmpty()) {
-                                group.changes.forEach { onApprove(it) }
-                            } else {
-                                // Partial selection but no hunk-aware callback wired:
-                                // there is no per-hunk approve path, so fall back to
-                                // approving each underlying change as before.
-                                group.changes.forEach { onApprove(it) }
+                            when {
+                                onApproveHunks != null && group.hunks.isNotEmpty() ->
+                                    onApproveHunks(group.changes, selected)
+                                onApproveGroup != null ->
+                                    onApproveGroup(group.changes)
+                                else ->
+                                    group.changes.forEach { onApprove(it) }
                             }
                         },
                         onReject = { reason ->
-                            // Reject in reverse (LIFO) order so each rollback sees the
-                            // content its own change produced.
-                            if (onRejectWithReason != null) {
-                                group.changes.asReversed().forEach { onRejectWithReason(it, reason) }
-                            } else {
-                                group.changes.asReversed().forEach { onReject(it) }
+                            when {
+                                onRejectGroupWithReason != null ->
+                                    onRejectGroupWithReason(group.changes, reason)
+                                onRejectWithReason != null ->
+                                    group.changes.asReversed().forEach { onRejectWithReason(it, reason) }
+                                else ->
+                                    group.changes.asReversed().forEach { onReject(it) }
                             }
                         }
                     )

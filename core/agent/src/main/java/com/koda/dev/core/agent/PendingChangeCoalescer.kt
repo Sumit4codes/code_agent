@@ -19,7 +19,38 @@ data class CoalescedPendingChange(
     val baseContent: String?,
     val currentProposedContent: String?,
     val hunks: List<CoalescedHunk>
-)
+) {
+    /** Net change kind for the coalesced file review unit. */
+    val displayChangeType: ChangeType
+        get() = when {
+            baseContent == null && currentProposedContent == null -> ChangeType.DELETE
+            baseContent == null -> ChangeType.CREATE
+            currentProposedContent == null -> ChangeType.DELETE
+            else -> ChangeType.EDIT
+        }
+
+    /** Net added lines across [hunks]. */
+    val addedLineCount: Int
+        get() = hunks.sumOf { it.newLines.size }
+
+    /** Net deleted lines across [hunks]. */
+    val deletedLineCount: Int
+        get() = hunks.sumOf { it.oldLines.size }
+
+    /** Synthetic [PendingChange] representing the net diff from [baseContent] to [currentProposedContent]. */
+    fun toDisplayChange(): PendingChange {
+        val first = changes.first()
+        return PendingChange(
+            id = "coalesced:$filePath",
+            sessionId = first.sessionId,
+            filePath = filePath,
+            changeType = displayChangeType,
+            originalContent = baseContent,
+            proposedContent = currentProposedContent,
+            createdAt = first.createdAt
+        )
+    }
+}
 
 /**
  * One maximal changed range between an old and a new text.

@@ -60,6 +60,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.koda.dev.core.agent.CoalescedPendingChange
+import com.koda.dev.core.agent.PendingChangeCoalescer
 import com.koda.dev.core.files.DiffEngine
 import com.koda.dev.core.model.ChangeStatus
 import com.koda.dev.core.model.ChangeType
@@ -81,6 +83,8 @@ fun InChatDiffBottomSheet(
     onRejectAll: () -> Unit,
     onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
     onRejectAllWithReason: ((String?) -> Unit)? = null,
+    onApproveGroup: ((List<PendingChange>) -> Unit)? = null,
+    onRejectGroupWithReason: ((List<PendingChange>, String?) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     if (pendingChanges.isEmpty()) {
@@ -88,16 +92,28 @@ fun InChatDiffBottomSheet(
         return
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedChangeId by remember(pendingChanges) {
-        val initialId = initialSelectedChange?.id ?: pendingChanges.firstOrNull()?.id ?: ""
-        mutableStateOf(if (pendingChanges.any { it.id == initialId }) initialId else pendingChanges.first().id)
+    val coalesced = remember(pendingChanges) {
+        PendingChangeCoalescer.coalesce(pendingChanges)
+    }
+    if (coalesced.isEmpty()) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
     }
 
-    val currentChange = pendingChanges.find { it.id == selectedChangeId } ?: pendingChanges.first()
-    val currentIndex = pendingChanges.indexOf(currentChange)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedFilePath by remember(coalesced) {
+        val initialPath = initialSelectedChange?.filePath ?: coalesced.first().filePath
+        mutableStateOf(
+            if (coalesced.any { it.filePath == initialPath }) initialPath else coalesced.first().filePath
+        )
+    }
 
-    var changeToRejectId by remember { mutableStateOf<String?>(null) }
+    val currentGroup: CoalescedPendingChange =
+        coalesced.find { it.filePath == selectedFilePath } ?: coalesced.first()
+    val currentIndex = coalesced.indexOf(currentGroup)
+    val currentChange = remember(currentGroup) { currentGroup.toDisplayChange() }
+
+    var fileToRejectPath by remember { mutableStateOf<String?>(null) }
     var showRejectAllDialog by remember { mutableStateOf(false) }
 
     val hunks = remember(currentChange) {
@@ -112,29 +128,8 @@ fun InChatDiffBottomSheet(
         }
     }
 
-    val (addedLines, deletedLines) = remember(currentChange, hunks) {
-        when (currentChange.changeType) {
-            ChangeType.CREATE -> {
-                val lines = (currentChange.proposedContent ?: "").lines().filter { it.isNotEmpty() }.size
-                lines to 0
-            }
-            ChangeType.DELETE -> {
-                val lines = (currentChange.originalContent ?: "").lines().filter { it.isNotEmpty() }.size
-                0 to lines
-            }
-            ChangeType.EDIT -> {
-                var adds = 0
-                var dels = 0
-                for (hunk in hunks) {
-                    for (line in hunk.lines) {
-                        if (line.type == DiffLineType.ADDITION) adds++
-                        if (line.type == DiffLineType.DELETION) dels++
-                    }
-                }
-                adds to dels
-            }
-        }
-    }
+    val addedLines = currentGroup.addedLineCount
+    val deletedLines = currentGroup.deletedLineCount
 
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ModalBottomSheet(
@@ -177,7 +172,7 @@ fun InChatDiffBottomSheet(
                             color = MaterialTheme.colorScheme.surfaceContainerHighest
                         ) {
                             Text(
-                                text = "${currentIndex + 1} of ${pendingChanges.size}",
+                                text = "${currentIndex + 1} of ${coalesced.size}",
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMono,
@@ -188,8 +183,8 @@ fun InChatDiffBottomSheet(
                         }
                     }
                     Text(
-                        text = if (pendingChanges.size > 1) {
-                            "${pendingChanges.size} files ready to review"
+                        text = if (coalesced.size > 1) {
+                            "${coalesced.size} files ready to review"
                         } else {
                             "Review diff before applying"
                         },
@@ -205,7 +200,7 @@ fun InChatDiffBottomSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (pendingChanges.size > 1) {
+                    if (coalesced.size > 1) {
                         OutlinedButton(
                             onClick = { showRejectAllDialog = true },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF85149)),
@@ -255,21 +250,21 @@ fun InChatDiffBottomSheet(
             HorizontalDivider(color = Color(0xFF262626))
 
             // Multi-File Horizontal Carousel
-            if (pendingChanges.size > 1) {
+            if (coalesced.size > 1) {
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(pendingChanges, key = { it.id }, contentType = { "diff_change" }) { change ->
-                        val isSelected = change.id == currentChange.id
-                        val (chipBadge, chipColor) = when (change.changeType) {
+                    items(coalesced, key = { it.filePath }, contentType = { "diff_change" }) { group ->
+                        val isSelected = group.filePath == currentGroup.filePath
+                        val (chipBadge, chipColor) = when (group.displayChangeType) {
                             ChangeType.EDIT -> "EDIT" to Color(0xFFD29922)
                             ChangeType.CREATE -> "NEW" to Color(0xFF2EA043)
                             ChangeType.DELETE -> "DEL" to Color(0xFFF85149)
                         }
-                        val fileName = change.filePath.substringAfterLast('/')
+                        val fileName = group.filePath.substringAfterLast('/')
 
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -278,7 +273,7 @@ fun InChatDiffBottomSheet(
                                 1.dp,
                                 if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                             ),
-                            modifier = Modifier.clickable { selectedChangeId = change.id }
+                            modifier = Modifier.clickable { selectedFilePath = group.filePath }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -369,10 +364,15 @@ fun InChatDiffBottomSheet(
                         }
                     }
 
-                    val (badgeText, badgeColor) = when (currentChange.changeType) {
+                    val (baseBadgeText, badgeColor) = when (currentChange.changeType) {
                         ChangeType.EDIT -> "MODIFIED" to Color(0xFFD29922)
                         ChangeType.CREATE -> "NEW FILE" to Color(0xFF2EA043)
                         ChangeType.DELETE -> "DELETED" to Color(0xFFF85149)
+                    }
+                    val badgeText = if (currentGroup.changes.size > 1) {
+                        "$baseBadgeText ×${currentGroup.changes.size}"
+                    } else {
+                        baseBadgeText
                     }
                     Surface(
                         shape = RoundedCornerShape(4.dp),
@@ -570,7 +570,7 @@ fun InChatDiffBottomSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (pendingChanges.size > 1) {
+                    if (coalesced.size > 1) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -578,7 +578,7 @@ fun InChatDiffBottomSheet(
                             IconButton(
                                 onClick = {
                                     if (currentIndex > 0) {
-                                        selectedChangeId = pendingChanges[currentIndex - 1].id
+                                        selectedFilePath = coalesced[currentIndex - 1].filePath
                                     }
                                 },
                                 enabled = currentIndex > 0,
@@ -593,7 +593,7 @@ fun InChatDiffBottomSheet(
                             }
 
                             Text(
-                                text = "${currentIndex + 1} / ${pendingChanges.size}",
+                                text = "${currentIndex + 1} / ${coalesced.size}",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = JetBrainsMono,
                                     fontWeight = FontWeight.SemiBold,
@@ -604,24 +604,28 @@ fun InChatDiffBottomSheet(
 
                             IconButton(
                                 onClick = {
-                                    if (currentIndex < pendingChanges.size - 1) {
-                                        selectedChangeId = pendingChanges[currentIndex + 1].id
+                                    if (currentIndex < coalesced.size - 1) {
+                                        selectedFilePath = coalesced[currentIndex + 1].filePath
                                     }
                                 },
-                                enabled = currentIndex < pendingChanges.size - 1,
+                                enabled = currentIndex < coalesced.size - 1,
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = "Next file",
-                                    tint = if (currentIndex < pendingChanges.size - 1) Color(0xFFC9D1D9) else Color(0xFF484F58),
+                                    tint = if (currentIndex < coalesced.size - 1) Color(0xFFC9D1D9) else Color(0xFF484F58),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
                     } else {
                         Text(
-                            text = "1 change pending",
+                            text = if (currentGroup.changes.size > 1) {
+                                "1 file (${currentGroup.changes.size} edits)"
+                            } else {
+                                "1 file pending"
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = JetBrainsMono,
                                 fontSize = 12.sp
@@ -634,7 +638,7 @@ fun InChatDiffBottomSheet(
                         Surface(
                             modifier = Modifier
                                 .height(38.dp)
-                                .expressiveClickable { changeToRejectId = currentChange.id },
+                                .expressiveClickable { fileToRejectPath = currentGroup.filePath },
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
@@ -654,8 +658,12 @@ fun InChatDiffBottomSheet(
                             modifier = Modifier
                                 .height(38.dp)
                                 .expressiveClickable {
-                                    onApprove(currentChange)
-                                    if (pendingChanges.size <= 1) {
+                                    if (onApproveGroup != null) {
+                                        onApproveGroup(currentGroup.changes)
+                                    } else {
+                                        currentGroup.changes.forEach { onApprove(it) }
+                                    }
+                                    if (coalesced.size <= 1) {
                                         onDismiss()
                                     }
                                 },
@@ -678,24 +686,23 @@ fun InChatDiffBottomSheet(
         }
     }
 
-    val targetChangeId = changeToRejectId
-    if (targetChangeId != null) {
+    val targetRejectPath = fileToRejectPath
+    if (targetRejectPath != null) {
         RejectReasonDialog(
             title = "Reject change?",
-            onDismiss = { changeToRejectId = null },
+            onDismiss = { fileToRejectPath = null },
             onConfirm = { reason ->
-                changeToRejectId = null
-                // Re-read the latest list: the change may have been resolved while the dialog was open.
-                val targetChange = pendingChanges.find { it.id == targetChangeId }
-                if (targetChange != null && targetChange.status == ChangeStatus.PENDING) {
-                    if (onRejectWithReason != null) {
-                        onRejectWithReason(targetChange, reason)
-                    } else {
-                        // Legacy callback has no reason channel, so the reason is dropped here.
-                        onReject(targetChange)
+                fileToRejectPath = null
+                val targetGroup = coalesced.find { it.filePath == targetRejectPath }
+                val pendingInGroup = targetGroup?.changes?.filter { it.status == ChangeStatus.PENDING }.orEmpty()
+                if (pendingInGroup.isNotEmpty()) {
+                    when {
+                        onRejectGroupWithReason != null -> onRejectGroupWithReason(pendingInGroup, reason)
+                        onRejectWithReason != null -> pendingInGroup.asReversed().forEach { onRejectWithReason(it, reason) }
+                        else -> pendingInGroup.asReversed().forEach { onReject(it) }
                     }
                 }
-                if (pendingChanges.size <= 1) {
+                if (coalesced.size <= 1) {
                     onDismiss()
                 }
             }

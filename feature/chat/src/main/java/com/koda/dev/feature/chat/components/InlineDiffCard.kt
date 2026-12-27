@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -138,6 +139,7 @@ fun InlineDiffCard(
     onReject: ((PendingChange) -> Unit)? = null,
     onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
     onOpenFullReview: ((PendingChange?) -> Unit)? = null,
+    pendingFileEditCount: Int = 1,
     initiallyExpanded: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -378,7 +380,10 @@ fun InlineDiffCard(
                     }
 
                     // Bottom Action Bar (if still pending and handlers provided)
-                    if (status == ChangeStatus.PENDING && pendingChange != null && (onApprove != null || onReject != null || onRejectWithReason != null)) {
+                    if (status == ChangeStatus.PENDING &&
+                        ((pendingChange != null && (onApprove != null || onReject != null || onRejectWithReason != null)) ||
+                            (pendingFileEditCount > 1 && onOpenFullReview != null))
+                    ) {
                         Spacer(modifier = Modifier.height(8.dp))
                         HorizontalDivider(color = Color(0xFF1A1A1A))
                         Spacer(modifier = Modifier.height(6.dp))
@@ -390,55 +395,70 @@ fun InlineDiffCard(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (onReject != null || onRejectWithReason != null) {
-                                Surface(
-                                    modifier = Modifier
-                                        .height(30.dp)
-                                        .expressiveClickable { showRejectDialog = true },
+                            if (pendingFileEditCount > 1 && onOpenFullReview != null) {
+                                FilledTonalButton(
+                                    onClick = { onOpenFullReview(pendingChange) },
                                     shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(30.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    Text(
+                                        text = "Review net diff ($pendingFileEditCount edits)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            } else if (pendingChange != null) {
+                                if (onReject != null || onRejectWithReason != null) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .height(30.dp)
+                                            .expressiveClickable { showRejectDialog = true },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(12.dp),
-                                            tint = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                        Text("Reject", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            Text("Reject", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                                        }
                                     }
                                 }
-                            }
 
-                            Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(8.dp))
 
-                            if (onApprove != null) {
-                                val semanticColors = LocalKodaSemanticColors.current
-                                Surface(
-                                    modifier = Modifier
-                                        .height(30.dp)
-                                        .expressiveClickable { onApprove(pendingChange) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = semanticColors.diffAddedBackground,
-                                    border = BorderStroke(1.dp, semanticColors.diffAdded.copy(alpha = 0.5f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                if (onApprove != null) {
+                                    val semanticColors = LocalKodaSemanticColors.current
+                                    Surface(
+                                        modifier = Modifier
+                                            .height(30.dp)
+                                            .expressiveClickable { onApprove(pendingChange) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = semanticColors.diffAddedBackground,
+                                        border = BorderStroke(1.dp, semanticColors.diffAdded.copy(alpha = 0.5f))
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(12.dp),
-                                            tint = semanticColors.diffAdded
-                                        )
-                                        Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = semanticColors.diffAdded)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(12.dp),
+                                                tint = semanticColors.diffAdded
+                                            )
+                                            Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = semanticColors.diffAdded)
+                                        }
                                     }
                                 }
                             }

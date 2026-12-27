@@ -332,4 +332,32 @@ class PendingChangeCoalescerTest {
         assertEquals(newLines, hunk.newLines)
         assertEquals(new, applyHunks(old, hunks))
     }
+
+    @Test
+    fun `toDisplayChange and line counts reflect net CREATE plus EDIT and CREATE plus DELETE`() {
+        val createThenEdit = PendingChangeCoalescer.coalesce(
+            listOf(
+                change("c1", "App.kt", ChangeType.CREATE, null, "line1\nline2", 1000L),
+                edit("e1", "App.kt", "line1\nline2", "line1\nline2_fixed\nline3", 2000L)
+            )
+        ).single()
+
+        val displayCreate = createThenEdit.toDisplayChange()
+        assertEquals(ChangeType.CREATE, displayCreate.changeType)
+        assertNull(displayCreate.originalContent)
+        assertEquals("line1\nline2_fixed\nline3", displayCreate.proposedContent)
+        assertEquals(3, createThenEdit.addedLineCount)
+        assertEquals(0, createThenEdit.deletedLineCount)
+
+        val createThenDelete = PendingChangeCoalescer.coalesce(
+            listOf(
+                change("c2", "Temp.kt", ChangeType.CREATE, null, "temp", 1000L),
+                change("d1", "Temp.kt", ChangeType.DELETE, "temp", null, 2000L)
+            )
+        ).single()
+
+        assertEquals(ChangeType.DELETE, createThenDelete.displayChangeType)
+        assertEquals(0, createThenDelete.addedLineCount)
+        assertEquals(0, createThenDelete.deletedLineCount)
+    }
 }

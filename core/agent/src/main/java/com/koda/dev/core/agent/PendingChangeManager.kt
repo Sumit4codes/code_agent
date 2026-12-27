@@ -410,6 +410,44 @@ class PendingChangeManager @Inject constructor(
         return Result.success(rebasedPendings)
     }
 
+    suspend fun approveGroup(changes: List<PendingChange>): Result<String> =
+        operationMutex.withLock { approveGroupInternal(changes) }
+
+    private suspend fun approveGroupInternal(changes: List<PendingChange>): Result<String> {
+        if (changes.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Cannot approve group: no changes provided"))
+        }
+        val filePath = changes.first().filePath
+        if (changes.any { it.filePath != filePath }) {
+            return Result.failure(IllegalArgumentException("Cannot approve group across different files"))
+        }
+        val ordered = PendingChangeCoalescer.coalesce(changes).first().changes
+        for (change in ordered) {
+            val result = approveInternal(change)
+            if (result.isFailure) return result
+        }
+        return Result.success("Applied changes to $filePath")
+    }
+
+    suspend fun rejectGroup(changes: List<PendingChange>): Result<String> =
+        operationMutex.withLock { rejectGroupInternal(changes) }
+
+    private suspend fun rejectGroupInternal(changes: List<PendingChange>): Result<String> {
+        if (changes.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Cannot reject group: no changes provided"))
+        }
+        val filePath = changes.first().filePath
+        if (changes.any { it.filePath != filePath }) {
+            return Result.failure(IllegalArgumentException("Cannot reject group across different files"))
+        }
+        val ordered = PendingChangeCoalescer.coalesce(changes).first().changes
+        for (change in ordered.asReversed()) {
+            val result = rejectInternal(change)
+            if (result.isFailure) return result
+        }
+        return Result.success("Reverted changes for $filePath")
+    }
+
     suspend fun approveHunks(changes: List<PendingChange>, keepHunkIndices: Set<Int>): Result<String> =
         operationMutex.withLock { approveHunksInternal(changes, keepHunkIndices) }
 
@@ -443,19 +481,11 @@ class PendingChangeManager @Inject constructor(
             }
 
             if (keepHunkIndices.isEmpty()) {
-                for (change in underlying.asReversed()) {
-                    val result = rejectInternal(change)
-                    if (result.isFailure) return result
-                }
-                return Result.success("Rejected all hunks for $filePath")
+                return rejectGroupInternal(underlying)
             }
 
             if (keepHunkIndices == (0 until hunkCount).toSet()) {
-                for (change in underlying) {
-                    val result = approveInternal(change)
-                    if (result.isFailure) return result
-                }
-                return Result.success("Applied edit to $filePath")
+                return approveGroupInternal(underlying)
             }
 
             // Partial: apply only the selected hunks to the coalesced base, then

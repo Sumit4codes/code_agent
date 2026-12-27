@@ -138,14 +138,22 @@ fun ToolCallCard(
             }
         }
 
-        // Only match a pending change if it corresponds to the SAME file AND the SAME change type!
-        // This prevents an active edit change from converting a historical create_file card into an edit card.
-        val matchingPendingChange = remember(pendingChanges, filePath, historicalChangeType) {
-            pendingChanges.find { change ->
-                val pathMatches = change.filePath == filePath ||
+        val pendingForFile = remember(pendingChanges, filePath) {
+            pendingChanges.filter { change ->
+                change.filePath == filePath ||
                     change.filePath.endsWith(filePath) ||
                     (filePath.isNotBlank() && filePath.endsWith(change.filePath))
-                pathMatches && change.changeType == historicalChangeType
+            }
+        }
+
+        // Only bind inline single-change actions when there is a single matching pending change of the same type.
+        // When a file has multiple chained edits (e.g., CREATE followed by EDIT), keep the card marked PENDING
+        // and route the user to the coalesced net diff review instead of acting on an intermediate link.
+        val matchingPendingChange = remember(pendingForFile, historicalChangeType) {
+            if (pendingForFile.size == 1) {
+                pendingForFile.singleOrNull { it.changeType == historicalChangeType }
+            } else {
+                null
             }
         }
 
@@ -165,9 +173,10 @@ fun ToolCallCard(
             }
         }
 
-        val statusOverride = remember(matchingPendingChange, toolCall.result, toolCall.success) {
+        val statusOverride = remember(pendingForFile, toolCall.result, toolCall.success) {
             when {
-                matchingPendingChange != null -> matchingPendingChange.status
+                pendingForFile.any { it.status == ChangeStatus.PENDING } -> ChangeStatus.PENDING
+                pendingForFile.isNotEmpty() -> pendingForFile.last().status
                 toolCall.result?.contains("reject", ignoreCase = true) == true -> ChangeStatus.REJECTED
                 toolCall.success == true || toolCall.result != null -> ChangeStatus.APPLIED
                 else -> ChangeStatus.APPLIED
@@ -175,7 +184,9 @@ fun ToolCallCard(
         }
 
         InlineDiffCard(
-            filePath = filePath.ifBlank { matchingPendingChange?.filePath ?: "modified file" },
+            filePath = filePath.ifBlank {
+                matchingPendingChange?.filePath ?: pendingForFile.firstOrNull()?.filePath ?: "modified file"
+            },
             changeType = historicalChangeType,
             originalContent = originalContent,
             proposedContent = proposedContent,
@@ -184,7 +195,10 @@ fun ToolCallCard(
             onApprove = onApproveChange,
             onReject = onRejectChange,
             onRejectWithReason = onRejectWithReason,
-            onOpenFullReview = onOpenFullReview,
+            onOpenFullReview = { selected ->
+                onOpenFullReview?.invoke(selected ?: pendingForFile.firstOrNull())
+            },
+            pendingFileEditCount = pendingForFile.size,
             initiallyExpanded = statusOverride == ChangeStatus.PENDING,
             modifier = modifier
         )

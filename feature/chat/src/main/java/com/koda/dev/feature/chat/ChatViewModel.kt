@@ -1330,6 +1330,68 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun approveFileChanges(changes: List<PendingChange>) {
+        if (changes.isEmpty()) return
+        viewModelScope.launch {
+            val result = pendingChangeManager.approveGroup(changes)
+            if (result.isFailure) {
+                val conflict = conflictOrNull(changes.first(), result.exceptionOrNull())
+                _state.update {
+                    it.copy(
+                        error = "Failed to apply change: ${result.exceptionOrNull()?.message}",
+                        pendingConflict = conflict ?: it.pendingConflict
+                    )
+                }
+            } else {
+                val ids = changes.map { it.id }.toSet()
+                resolvedPendingChangeIds.addAll(ids)
+                _state.update { state ->
+                    state.copy(
+                        pendingChanges = state.pendingChanges.filterNot { it.id in ids },
+                        pendingConflict = if (state.pendingConflict?.change?.id?.let { it in ids } == true) null else state.pendingConflict
+                    )
+                }
+            }
+        }
+    }
+
+    fun rejectFileChanges(changes: List<PendingChange>, reason: String? = null) {
+        if (changes.isEmpty()) return
+        viewModelScope.launch {
+            val result = pendingChangeManager.rejectGroup(changes)
+            if (result.isFailure) {
+                val conflict = conflictOrNull(changes.last(), result.exceptionOrNull())
+                _state.update {
+                    it.copy(
+                        error = "Failed to revert change: ${result.exceptionOrNull()?.message}",
+                        pendingConflict = conflict ?: it.pendingConflict
+                    )
+                }
+            } else {
+                val ids = changes.map { it.id }.toSet()
+                resolvedPendingChangeIds.addAll(ids)
+                _state.update { state ->
+                    state.copy(
+                        pendingChanges = state.pendingChanges.filterNot { it.id in ids },
+                        pendingConflict = if (state.pendingConflict?.change?.id?.let { it in ids } == true) null else state.pendingConflict
+                    )
+                }
+                val cleanReason = reason?.trim()?.takeIf { it.isNotEmpty() }
+                if (cleanReason != null) {
+                    val displayChange = com.koda.dev.core.agent.PendingChangeCoalescer
+                        .coalesce(changes)
+                        .firstOrNull()
+                        ?.toDisplayChange()
+                        ?: changes.last()
+                    appendRejectionReasonNote(
+                        buildRejectionReasonNote(displayChange, cleanReason),
+                        sessionId = _state.value.sessionId ?: displayChange.sessionId
+                    )
+                }
+            }
+        }
+    }
+
     fun approveAllChanges() {
         val sessionId = _state.value.sessionId ?: return
         viewModelScope.launch {
@@ -1503,7 +1565,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun buildBulkRejectionReasonNote(changes: List<PendingChange>, reason: String): String {
-        val filePaths = changes.joinToString(", ") { it.filePath }
+        val filePaths = changes.map { it.filePath }.distinct().joinToString(", ")
         return "[User rejected the agent's edits to $filePaths. Reason: $reason. " +
             "The files on disk now contain their pre-edit content; " +
             "do not re-apply those changes unless asked. " +

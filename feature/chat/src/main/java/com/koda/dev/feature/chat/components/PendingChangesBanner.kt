@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.koda.dev.core.agent.CoalescedPendingChange
+import com.koda.dev.core.agent.PendingChangeCoalescer
 import com.koda.dev.core.files.DiffEngine
 import com.koda.dev.core.model.ChangeStatus
 import com.koda.dev.core.model.ChangeType
@@ -66,12 +68,15 @@ fun PendingChangesBanner(
     onReject: (PendingChange) -> Unit,
     onRejectWithReason: ((PendingChange, String?) -> Unit)? = null,
     onRejectAllWithReason: ((String?) -> Unit)? = null,
+    onApproveGroup: ((List<PendingChange>) -> Unit)? = null,
+    onRejectGroupWithReason: ((List<PendingChange>, String?) -> Unit)? = null,
     onReviewDiffs: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val semanticColors = LocalKodaSemanticColors.current
+    val coalesced = remember(changes) { PendingChangeCoalescer.coalesce(changes) }
     var expanded by remember { mutableStateOf(false) }
-    var changeToReject by remember { mutableStateOf<PendingChange?>(null) }
+    var filePathToReject by remember { mutableStateOf<String?>(null) }
     var showRejectAllDialog by remember { mutableStateOf(false) }
 
     val bannerShape = RoundedCornerShape(16.dp)
@@ -108,7 +113,7 @@ fun PendingChangesBanner(
                             .background(semanticColors.diffModified)
                     )
                     Text(
-                        text = "${changes.size} pending change${if (changes.size != 1) "s" else ""}",
+                        text = "${coalesced.size} file${if (coalesced.size != 1) "s" else ""} changed",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
@@ -187,12 +192,18 @@ fun PendingChangesBanner(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    for (change in changes) {
+                    for (group in coalesced) {
                         PendingChangeItem(
-                            change = change,
-                            onApprove = onApprove,
-                            // Item taps only select the change; the banner shows the reason dialog.
-                            onReject = { changeToReject = it }
+                            group = group,
+                            onApprove = {
+                                if (onApproveGroup != null) {
+                                    onApproveGroup(group.changes)
+                                } else {
+                                    group.changes.forEach { onApprove(it) }
+                                }
+                            },
+                            // Item taps only select the file; the banner shows the reason dialog.
+                            onReject = { filePathToReject = group.filePath }
                         )
                     }
                 }
@@ -200,21 +211,21 @@ fun PendingChangesBanner(
         }
     }
 
-    val targetChange = changeToReject
-    if (targetChange != null) {
+    val targetFilePath = filePathToReject
+    if (targetFilePath != null) {
         RejectReasonDialog(
             title = "Reject change?",
-            onDismiss = { changeToReject = null },
+            onDismiss = { filePathToReject = null },
             onConfirm = { reason ->
-                changeToReject = null
-                // Re-read the latest list: the change may have been resolved while the dialog was open.
-                val currentChange = changes.find { it.id == targetChange.id }
-                if (currentChange != null && currentChange.status == ChangeStatus.PENDING) {
-                    if (onRejectWithReason != null) {
-                        onRejectWithReason(currentChange, reason)
-                    } else {
-                        // Legacy callback has no reason channel, so the reason is dropped here.
-                        onReject(currentChange)
+                filePathToReject = null
+                // Re-read the latest list: the group may have been resolved while the dialog was open.
+                val targetGroup = coalesced.find { it.filePath == targetFilePath }
+                val pendingInGroup = targetGroup?.changes?.filter { it.status == ChangeStatus.PENDING }.orEmpty()
+                if (pendingInGroup.isNotEmpty()) {
+                    when {
+                        onRejectGroupWithReason != null -> onRejectGroupWithReason(pendingInGroup, reason)
+                        onRejectWithReason != null -> pendingInGroup.asReversed().forEach { onRejectWithReason(it, reason) }
+                        else -> pendingInGroup.asReversed().forEach { onReject(it) }
                     }
                 }
             }
@@ -240,17 +251,19 @@ fun PendingChangesBanner(
 
 @Composable
 private fun PendingChangeItem(
-    change: PendingChange,
-    onApprove: (PendingChange) -> Unit,
-    onReject: (PendingChange) -> Unit
+    group: CoalescedPendingChange,
+    onApprove: () -> Unit,
+    onReject: () -> Unit
 ) {
     var showDiff by remember { mutableStateOf(false) }
+    val change = remember(group) { group.toDisplayChange() }
 
-    val (label, badgeColor) = when (change.changeType) {
+    val (baseLabel, badgeColor) = when (change.changeType) {
         ChangeType.EDIT -> "EDIT" to MaterialTheme.colorScheme.tertiary
         ChangeType.CREATE -> "CREATE" to MaterialTheme.colorScheme.primary
         ChangeType.DELETE -> "DELETE" to MaterialTheme.colorScheme.error
     }
+    val label = if (group.changes.size > 1) "$baseLabel ×${group.changes.size}" else baseLabel
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -283,7 +296,7 @@ private fun PendingChangeItem(
                     maxLines = 1
                 )
                 IconButton(
-                    onClick = { onApprove(change) },
+                    onClick = onApprove,
                     modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
@@ -294,7 +307,7 @@ private fun PendingChangeItem(
                     )
                 }
                 IconButton(
-                    onClick = { onReject(change) },
+                    onClick = onReject,
                     modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
