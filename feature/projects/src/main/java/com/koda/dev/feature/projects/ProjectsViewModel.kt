@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.data.ProjectEntity
+import com.koda.dev.core.data.QuickChatWorkspaceManager
 import com.koda.dev.core.model.Project
+import com.koda.dev.core.model.QuickChatWorkspace
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,15 +21,39 @@ import javax.inject.Inject
 
 @HiltViewModel
 class ProjectsViewModel @Inject constructor(
-    private val projectDao: ProjectDao
+    private val projectDao: ProjectDao,
+    private val quickChatWorkspaceManager: QuickChatWorkspaceManager? = null
 ) : ViewModel() {
 
     internal var nowMillis: () -> Long = { System.currentTimeMillis() }
     internal var fileUriBuilder: (File) -> String = { file -> Uri.fromFile(file).toString() }
 
-    val projects: StateFlow<List<Project>> = projectDao.getAll()
+    private val allWorkspaces: StateFlow<List<Project>> = projectDao.getAll()
         .map { entities: List<ProjectEntity> -> entities.map { it.toModel() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val projects: StateFlow<List<Project>> = allWorkspaces
+        .map { list -> list.filterNot(QuickChatWorkspace::isQuickChat) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val quickChats: StateFlow<List<Project>> = allWorkspaces
+        .map { list -> list.filter(QuickChatWorkspace::isQuickChat) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun startQuickChat(onReady: (Project) -> Unit) {
+        val manager = quickChatWorkspaceManager ?: return
+        viewModelScope.launch {
+            val workspace = manager.createQuickChat()
+            onReady(workspace)
+        }
+    }
+
+    fun removeQuickChat(project: Project) {
+        val manager = quickChatWorkspaceManager ?: return
+        viewModelScope.launch {
+            manager.deleteQuickChat(project)
+        }
+    }
 
     fun addProject(pathOrUri: String, name: String) {
         viewModelScope.launch {

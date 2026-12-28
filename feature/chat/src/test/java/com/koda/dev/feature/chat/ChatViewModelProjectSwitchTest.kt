@@ -71,6 +71,7 @@ private class SwitchTestSessionDao : SessionDao {
     override suspend fun upsert(session: SessionEntity) = Unit
     override suspend fun delete(session: SessionEntity) = Unit
     override suspend fun deleteById(id: String) = Unit
+    override suspend fun deleteByProject(projectId: String) = Unit
     override suspend fun updateTitle(id: String, title: String, updatedAt: Long) = Unit
 }
 

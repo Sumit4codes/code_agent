@@ -284,7 +284,12 @@ fun AppNavHost(
                             }
                         }
                     },
-                    onNavigateBack = { navController.popBackStack() }
+                    onNavigateBack = { navController.popBackStack() },
+                    onCreateNewQuickChat = { newId ->
+                        navController.navigate("${Routes.CHAT}/$newId") {
+                            popUpTo("${Routes.CHAT}/{projectId}") { inclusive = true }
+                        }
+                    }
                 )
             }
             composable(

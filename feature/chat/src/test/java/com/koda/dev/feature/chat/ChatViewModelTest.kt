@@ -125,6 +125,10 @@ private class ChatTestSessionDao : SessionDao {
         synchronized(lock) { sessions.removeAll { it.id == id } }
     }
 
+    override suspend fun deleteByProject(projectId: String) {
+        synchronized(lock) { sessions.removeAll { it.projectId == projectId } }
+    }
+
     override suspend fun updateTitle(id: String, title: String, updatedAt: Long) {
         synchronized(lock) {
             val existing = sessions.find { it.id == id } ?: return

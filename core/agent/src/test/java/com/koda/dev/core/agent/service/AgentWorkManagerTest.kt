@@ -93,6 +93,10 @@ private class TestSessionDao : SessionDao {
         sessions.removeAll { it.id == id }
     }
 
+    override suspend fun deleteByProject(projectId: String) {
+        sessions.removeAll { it.projectId == projectId }
+    }
+
     override suspend fun updateTitle(id: String, title: String, updatedAt: Long) {
         val s = sessions.find { it.id == id }
         if (s != null) {

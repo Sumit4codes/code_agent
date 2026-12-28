@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -56,6 +57,7 @@ import com.koda.dev.core.common.compactStoragePath
 import com.koda.dev.core.common.formatRelativeTime
 import com.koda.dev.core.common.middleEllipsizedPath
 import com.koda.dev.core.model.Project
+import com.koda.dev.core.model.QuickChatWorkspace
 import com.koda.dev.core.ui.material.LocalFloatingNavBarClearance
 import com.koda.dev.core.ui.material.FloatingSurface
 import com.koda.dev.core.ui.material.expressiveClickable
@@ -93,6 +95,11 @@ fun requestFullStoragePermission(context: Context) {
     }
 }
 
+private enum class ProjectsSection(val label: String) {
+    PROJECTS("Projects"),
+    QUICK_CHATS("Quick Chats")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectsScreen(
@@ -102,11 +109,13 @@ fun ProjectsScreen(
 ) {
     val context = LocalContext.current
     val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val quickChats by viewModel.quickChats.collectAsStateWithLifecycle()
 
     var hasPermission by rememberSaveable { mutableStateOf(hasFullStoragePermission(context)) }
+    var selectedSection by rememberSaveable { mutableStateOf(ProjectsSection.PROJECTS) }
     var showFolderDialog by rememberSaveable { mutableStateOf(false) }
     var projectToDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
-    val projectToDelete = projects.firstOrNull { it.id == projectToDeleteId }
+    val projectToDelete = (projects + quickChats).firstOrNull { it.id == projectToDeleteId }
 
 
     LifecycleResumeEffect(Unit) {
@@ -124,6 +133,15 @@ fun ProjectsScreen(
         } else {
             showFolderDialog = true
         }
+    }
+    val startQuickChatAction: () -> Unit = {
+        viewModel.startQuickChat { workspace ->
+            onChatWithProject?.invoke(workspace) ?: onProjectSelected?.invoke(workspace)
+        }
+    }
+    val activeItemsEmpty = when (selectedSection) {
+        ProjectsSection.PROJECTS -> projects.isEmpty()
+        ProjectsSection.QUICK_CHATS -> quickChats.isEmpty()
     }
 
     Scaffold(
@@ -175,31 +193,14 @@ fun ProjectsScreen(
                             maxLines = 1
                         )
                     }
-                },
-                actions = {
-                    if (projects.isNotEmpty()) {
-                        Surface(
-                            modifier = Modifier.padding(end = 10.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                        ) {
-                            Text(
-                                text = "${projects.size} ${if (projects.size == 1) "project" else "projects"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
                 }
             )
         }
         },
         floatingActionButton = {
-            if (projects.isNotEmpty()) {
+            if (!activeItemsEmpty) {
                 ExtendedFloatingActionButton(
-                    onClick = openFolderAction,
+                    onClick = if (selectedSection == ProjectsSection.PROJECTS) openFolderAction else startQuickChatAction,
                     shape = MaterialTheme.shapes.medium,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -210,14 +211,22 @@ fun ProjectsScreen(
                         ),
                     icon = {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = if (selectedSection == ProjectsSection.PROJECTS) {
+                                Icons.Default.Add
+                            } else {
+                                Icons.Default.Bolt
+                            },
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
                     },
                     text = {
                         Text(
-                            text = "Open folder",
+                            text = if (selectedSection == ProjectsSection.PROJECTS) {
+                                "Open folder"
+                            } else {
+                                "New quick chat"
+                            },
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -238,43 +247,81 @@ fun ProjectsScreen(
                 top = scaffoldPadding.calculateTopPadding() + 8.dp,
                 bottom = scaffoldPadding.calculateBottomPadding() +
                     (if (floatingNavClearance > 0.dp) floatingNavClearance else 82.dp) +
-                    (if (projects.isNotEmpty()) 80.dp else 12.dp) +
+                    (if (!activeItemsEmpty) 80.dp else 12.dp) +
                     navBarsBottomInset
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Permission Alert Banner (suppressed when empty — the empty state CTA handles it)
-            if (!hasPermission && projects.isNotEmpty()) {
-                item(key = "permission_banner") {
-                    StorageAccessBanner(
-                        onRequestPermission = { requestFullStoragePermission(context) }
-                    )
-                }
+            // Segmented toggle separating Regular Projects and Quick Chats
+            item(key = "section_toggle") {
+                WorkspaceSegmentedToggle(
+                    selected = selectedSection,
+                    projectsCount = projects.size,
+                    quickChatsCount = quickChats.size,
+                    onSelect = { selectedSection = it }
+                )
             }
 
-            // Empty State
-            if (projects.isEmpty()) {
-                item(key = "empty_state") {
-                    EmptyProjectsState(
-                        hasPermission = hasPermission,
-                        onOpenFolderClick = openFolderAction
-                    )
+            when (selectedSection) {
+                ProjectsSection.PROJECTS -> {
+                    // Permission Alert Banner (suppressed when empty — the empty state CTA handles it)
+                    if (!hasPermission && projects.isNotEmpty()) {
+                        item(key = "permission_banner") {
+                            StorageAccessBanner(
+                                onRequestPermission = { requestFullStoragePermission(context) }
+                            )
+                        }
+                    }
+
+                    if (projects.isEmpty()) {
+                        item(key = "empty_projects") {
+                            EmptyProjectsState(
+                                hasPermission = hasPermission,
+                                onOpenFolderClick = openFolderAction
+                            )
+                        }
+                    } else {
+                        items(projects, key = { it.id }, contentType = { "project" }) { project ->
+                            ProjectCard(
+                                project = project,
+                                isQuickChat = false,
+                                onBrowse = {
+                                    viewModel.markProjectOpened(project)
+                                    onProjectSelected?.invoke(project)
+                                },
+                                onChat = {
+                                    viewModel.markProjectOpened(project)
+                                    onChatWithProject?.invoke(project) ?: onProjectSelected?.invoke(project)
+                                },
+                                onDelete = { projectToDeleteId = project.id }
+                            )
+                        }
+                    }
                 }
-            } else {
-                // Project List Items
-                items(projects, key = { it.id }, contentType = { "project" }) { project ->
-                    ProjectCard(
-                        project = project,
-                        onBrowse = {
-                            viewModel.markProjectOpened(project)
-                            onProjectSelected?.invoke(project)
-                        },
-                        onChat = {
-                            viewModel.markProjectOpened(project)
-                            onChatWithProject?.invoke(project) ?: onProjectSelected?.invoke(project)
-                        },
-                        onDelete = { projectToDeleteId = project.id }
-                    )
+                ProjectsSection.QUICK_CHATS -> {
+                    if (quickChats.isEmpty()) {
+                        item(key = "empty_quick_chats") {
+                            EmptyQuickChatsState(
+                                onStartQuickChatClick = startQuickChatAction
+                            )
+                        }
+                    } else {
+                        items(quickChats, key = { it.id }, contentType = { "quick_chat" }) { chat ->
+                            ProjectCard(
+                                project = chat,
+                                isQuickChat = true,
+                                onBrowse = {
+                                    viewModel.markProjectOpened(chat)
+                                    onProjectSelected?.invoke(chat)
+                                },
+                                onChat = {
+                                    viewModel.markProjectOpened(chat)
+                                    onChatWithProject?.invoke(chat) ?: onProjectSelected?.invoke(chat)
+                                },
+                                onDelete = { projectToDeleteId = chat.id }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -293,14 +340,72 @@ fun ProjectsScreen(
     }
 
     projectToDelete?.let { project ->
+        val isQuickChat = QuickChatWorkspace.isQuickChat(project)
         DeleteProjectConfirmationDialog(
             project = project,
+            isQuickChat = isQuickChat,
             onDismiss = { projectToDeleteId = null },
             onConfirm = {
-                viewModel.removeProject(project)
+                if (isQuickChat) {
+                    viewModel.removeQuickChat(project)
+                } else {
+                    viewModel.removeProject(project)
+                }
                 projectToDeleteId = null
             }
         )
+    }
+}
+
+@Composable
+private fun WorkspaceSegmentedToggle(
+    selected: ProjectsSection,
+    projectsCount: Int,
+    quickChatsCount: Int,
+    onSelect: (ProjectsSection) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            ProjectsSection.entries.forEach { section ->
+                val isSelected = selected == section
+                val count = if (section == ProjectsSection.PROJECTS) projectsCount else quickChatsCount
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(CircleShape)
+                        .expressiveClickable { onSelect(section) },
+                    shape = CircleShape,
+                    color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (count > 0) "${section.label} ($count)" else section.label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -332,6 +437,7 @@ internal fun compactProjectPath(
 @Composable
 private fun DeleteProjectConfirmationDialog(
     project: Project,
+    isQuickChat: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
@@ -380,7 +486,7 @@ private fun DeleteProjectConfirmationDialog(
                         }
 
                         Text(
-                            text = "Delete Project?",
+                            text = if (isQuickChat) "Delete Quick Chat?" else "Delete Project?",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -391,34 +497,44 @@ private fun DeleteProjectConfirmationDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                         Text(
-                            text = "Are you sure you want to remove \"${project.name}\" from Koda Dev?",
+                            text = if (isQuickChat) {
+                                "Are you sure you want to delete \"${project.name}\"?"
+                            } else {
+                                "Are you sure you want to remove \"${project.name}\" from Koda Dev?"
+                            },
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurface,
                             lineHeight = 20.sp
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = middleEllipsizedPath(project.treeUri.removePrefix("file://")),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        if (!isQuickChat) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FolderOpen,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = middleEllipsizedPath(project.treeUri.removePrefix("file://")),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Your files on disk will not be deleted.",
+                            text = if (isQuickChat) {
+                                "This will permanently delete this chat history and its private scratch files."
+                            } else {
+                                "Your files on disk will not be deleted."
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isQuickChat) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -462,13 +578,14 @@ private fun DeleteProjectConfirmationDialog(
 @Composable
 private fun ProjectCard(
     project: Project,
+    isQuickChat: Boolean = false,
     onBrowse: () -> Unit,
     onChat: () -> Unit,
     onDelete: () -> Unit
 ) {
     val cardShape = MaterialTheme.shapes.medium
-    val displayPath = remember(project.treeUri, project.name) {
-        compactProjectPath(project.treeUri, project.name)
+    val displayPath = remember(project.treeUri, project.name, isQuickChat) {
+        if (isQuickChat) "Private scratch folder" else compactProjectPath(project.treeUri, project.name)
     }
     val relativeTime = remember(project.lastOpened) { formatRelativeTime(project.lastOpened) }
 
@@ -489,15 +606,30 @@ private fun ProjectCard(
             Surface(
                 modifier = Modifier.size(42.dp),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                color = if (isQuickChat) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (isQuickChat) {
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                    }
+                )
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                        imageVector = if (isQuickChat) Icons.Default.Bolt else Icons.AutoMirrored.Filled.Chat,
                         contentDescription = "Open AI chat for ${project.name}",
                         modifier = Modifier.size(19.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        tint = if (isQuickChat) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        }
                     )
                 }
             }
@@ -637,7 +769,7 @@ private fun EmptyProjectsState(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 40.dp),
+            .padding(vertical = 24.dp),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
@@ -672,7 +804,7 @@ private fun EmptyProjectsState(
                 text = if (hasPermission) {
                     "Open a folder on your device to chat with AI, edit files, and run terminal commands."
                 } else {
-                    "Grant All Files Access so Koda Dev can read and edit your local project folders."
+                    "Grant All Files Access to open local folders."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -692,6 +824,69 @@ private fun EmptyProjectsState(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(if (hasPermission) "Open Folder" else "Grant Storage Access")
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyQuickChatsState(
+    onStartQuickChatClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 24.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+    ) {
+        Column(
+            modifier = Modifier.padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                modifier = Modifier.size(64.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Bolt,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+
+            Text(
+                text = "No quick chats yet",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Text(
+                text = "Start a chat instantly with its own private scratch folder. Files stay inside Koda Dev and work with Editor and Terminal.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(Modifier.height(4.dp))
+
+            Button(
+                onClick = onStartQuickChatClick,
+                shape = MaterialTheme.shapes.small
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bolt,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Start Quick Chat")
             }
         }
     }

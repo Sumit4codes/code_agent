@@ -46,6 +46,7 @@ fun EmptyChatState(
     projectName: String,
     modelName: String,
     onSuggestionClick: (String) -> Unit,
+    isQuickChat: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -61,6 +62,7 @@ fun EmptyChatState(
             ProjectReadyState(
                 projectName = projectName,
                 modelName = modelName,
+                isQuickChat = isQuickChat,
                 onSuggestionClick = onSuggestionClick
             )
         }
@@ -114,6 +116,7 @@ private fun NoProjectState() {
 private fun ProjectReadyState(
     projectName: String,
     modelName: String,
+    isQuickChat: Boolean,
     onSuggestionClick: (String) -> Unit
 ) {
     Column(
@@ -200,6 +203,17 @@ private fun ProjectReadyState(
                     )
                 }
             }
+        }
+
+        if (isQuickChat) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Private scratch folder · files are deleted if you remove this chat or uninstall the app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         }
 
         Spacer(modifier = Modifier.height(28.dp))

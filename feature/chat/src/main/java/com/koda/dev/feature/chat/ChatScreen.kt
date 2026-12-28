@@ -111,7 +111,8 @@ fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel(),
     onReviewDiffs: (() -> Unit)? = null,
     onOpenEditor: (() -> Unit)? = null,
-    onNavigateBack: (() -> Unit)? = null
+    onNavigateBack: (() -> Unit)? = null,
+    onCreateNewQuickChat: ((String) -> Unit)? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pendingQuestion by viewModel.pendingQuestion.collectAsStateWithLifecycle()
@@ -339,6 +340,7 @@ fun ChatScreen(
                                 hasProject = state.projectUri != null,
                                 projectName = state.projectName,
                                 modelName = state.model,
+                                isQuickChat = com.koda.dev.core.model.QuickChatWorkspace.isQuickChat(state.projectId),
                                 onSuggestionClick = { suggestionPrompt ->
                                     viewModel.sendMessage(suggestionPrompt)
                                 }
@@ -590,7 +592,13 @@ fun ChatScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             FilledTonalIconButton(
-                                onClick = { viewModel.startNewSession() },
+                                onClick = {
+                                    if (com.koda.dev.core.model.QuickChatWorkspace.isQuickChat(state.projectId) && onCreateNewQuickChat != null) {
+                                        viewModel.createFreshQuickChat(onCreateNewQuickChat)
+                                    } else {
+                                        viewModel.startNewSession()
+                                    }
+                                },
                                 enabled = !state.isStreaming,
                                 modifier = Modifier.size(48.dp),
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -939,7 +947,11 @@ fun ChatScreen(
                 viewModel.switchSession(session.id)
             },
             onNewSession = {
-                viewModel.startNewSession()
+                if (com.koda.dev.core.model.QuickChatWorkspace.isQuickChat(state.projectId) && onCreateNewQuickChat != null) {
+                    viewModel.createFreshQuickChat(onCreateNewQuickChat)
+                } else {
+                    viewModel.startNewSession()
+                }
             },
             onRenameSession = { sessionId, newTitle ->
                 viewModel.renameSession(sessionId, newTitle)

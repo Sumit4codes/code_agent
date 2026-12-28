@@ -3,7 +3,11 @@ package com.koda.dev.feature.projects
 import android.net.FakeUri
 import com.koda.dev.core.data.ProjectDao
 import com.koda.dev.core.data.ProjectEntity
+import com.koda.dev.core.data.QuickChatWorkspaceManager
+import com.koda.dev.core.data.SessionDao
+import com.koda.dev.core.data.SessionEntity
 import com.koda.dev.core.model.Project
+import com.koda.dev.core.model.QuickChatWorkspace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -33,11 +37,47 @@ class ProjectsViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var projectDao: FakeProjectDao
+    private lateinit var sessionDao: FakeSessionDao
+    private lateinit var quickChatManager: QuickChatWorkspaceManager
     private lateinit var viewModel: ProjectsViewModel
+    private lateinit var fakeFilesDir: File
     private var fakeTime = 1_000L
+    private var quickChatSeq = 0
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    private class FakeSessionDao : SessionDao {
+        private val items = MutableStateFlow<List<SessionEntity>>(emptyList())
+
+        override fun getByProject(projectId: String): Flow<List<SessionEntity>> =
+            items.map { list -> list.filter { it.projectId == projectId } }
+
+        override suspend fun getById(id: String): SessionEntity? =
+            items.value.firstOrNull { it.id == id }
+
+        override suspend fun upsert(session: SessionEntity) {
+            items.value = items.value.filterNot { it.id == session.id } + session
+        }
+
+        override suspend fun delete(session: SessionEntity) {
+            items.value = items.value.filterNot { it.id == session.id }
+        }
+
+        override suspend fun deleteById(id: String) {
+            items.value = items.value.filterNot { it.id == id }
+        }
+
+        override suspend fun deleteByProject(projectId: String) {
+            items.value = items.value.filterNot { it.projectId == projectId }
+        }
+
+        override suspend fun updateTitle(id: String, title: String, updatedAt: Long) {
+            items.value = items.value.map {
+                if (it.id == id) it.copy(title = title, updatedAt = updatedAt) else it
+            }
+        }
+    }
 
     private class FakeProjectDao : ProjectDao {
         private val items = MutableStateFlow<List<ProjectEntity>>(emptyList())
@@ -63,8 +103,19 @@ class ProjectsViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         fakeTime = 1_000L
+        quickChatSeq = 0
+        fakeFilesDir = tempFolder.newFolder("files")
         projectDao = FakeProjectDao()
-        viewModel = ProjectsViewModel(projectDao).apply {
+        sessionDao = FakeSessionDao()
+        quickChatManager = QuickChatWorkspaceManager.forTesting(
+            filesRootDir = fakeFilesDir,
+            projectDao = projectDao,
+            sessionDao = sessionDao,
+            nowMillis = { fakeTime },
+            idGenerator = { "${QuickChatWorkspace.ID_PREFIX}${++quickChatSeq}" },
+            fileUriBuilder = { file -> "file://${file.path}" }
+        )
+        viewModel = ProjectsViewModel(projectDao, quickChatManager).apply {
             nowMillis = { fakeTime }
             fileUriBuilder = { file -> "file://${file.path}" }
         }
@@ -233,5 +284,58 @@ class ProjectsViewModelTest {
         assertEquals("Renamed", created.name)
         assertEquals(200L, created.lastOpened)
         assertEquals(1, projectDao.current().size)
+    }
+
+    @Test
+    fun `projects and quickChats flows partition regular workspaces from quick chats`() = runTest {
+        val projectsCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.projects.collect {}
+        }
+        val quickChatsCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.quickChats.collect {}
+        }
+
+        fakeTime = 100L
+        viewModel.addProject("/work/regular", "RegularApp")
+        var createdQuickChat: Project? = null
+        fakeTime = 200L
+        viewModel.startQuickChat { createdQuickChat = it }
+        advanceUntilIdle()
+
+        assertNotNull(createdQuickChat)
+        assertEquals(listOf("RegularApp"), viewModel.projects.value.map { it.name })
+        assertEquals(listOf(createdQuickChat!!.id), viewModel.quickChats.value.map { it.id })
+        assertTrue(viewModel.projects.value.none(QuickChatWorkspace::isQuickChat))
+        assertTrue(viewModel.quickChats.value.all(QuickChatWorkspace::isQuickChat))
+
+        projectsCollector.cancel()
+        quickChatsCollector.cancel()
+    }
+
+    @Test
+    fun `startQuickChat invokes onReady and removeQuickChat deletes workspace directory and sessions`() = runTest {
+        val quickChatsCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.quickChats.collect {}
+        }
+
+        var readyProject: Project? = null
+        viewModel.startQuickChat { readyProject = it }
+        advanceUntilIdle()
+
+        assertNotNull(readyProject)
+        val qc = readyProject!!
+        val qcDir = File(fakeFilesDir, "${QuickChatWorkspace.DIR_NAME}/${qc.id}")
+        assertTrue(qcDir.exists() && qcDir.isDirectory)
+        assertEquals(listOf(qc.id), viewModel.quickChats.value.map { it.id })
+
+        sessionDao.upsert(SessionEntity("s-qc", qc.id, "Quick Chat", 10L, 10L))
+        viewModel.removeQuickChat(qc)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.quickChats.value.isEmpty())
+        assertNull(sessionDao.getById("s-qc"))
+        assertFalse(qcDir.exists())
+
+        quickChatsCollector.cancel()
     }
 }

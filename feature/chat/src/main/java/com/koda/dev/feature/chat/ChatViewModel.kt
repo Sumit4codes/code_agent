@@ -31,9 +31,11 @@ import com.koda.dev.core.data.MessageDao
 import com.koda.dev.core.data.MessageEntity
 import com.koda.dev.core.data.PendingChangeDao
 import com.koda.dev.core.data.ProjectDao
+import com.koda.dev.core.data.QuickChatWorkspaceManager
 import com.koda.dev.core.data.SessionDao
 import com.koda.dev.core.data.SessionEntity
 import com.koda.dev.core.data.SettingsRepository
+import com.koda.dev.core.model.QuickChatWorkspace
 import com.koda.dev.core.data.skills.GitHubSkillInstaller
 import com.koda.dev.core.data.skills.SkillManagerDelegate
 import com.koda.dev.core.data.skills.WorkspaceSkillDiscovery
@@ -124,7 +126,8 @@ class ChatViewModel @Inject constructor(
     private val skillDiscovery: WorkspaceSkillDiscovery? = null,
     private val pendingQuestionStore: PendingQuestionStore = PendingQuestionStore(),
     private val deviceMetricsCollector: DeviceMetricsCollector? = null,
-    private val androidSpeechTranscriber: AndroidSpeechTranscriber? = null
+    private val androidSpeechTranscriber: AndroidSpeechTranscriber? = null,
+    private val quickChatWorkspaceManager: QuickChatWorkspaceManager? = null
 ) : ViewModel() {
 
     private val _sttState = MutableStateFlow<SttState>(SttState.Idle)
@@ -342,11 +345,15 @@ class ChatViewModel @Inject constructor(
 
                         if (taskState.completedSuccessfully == true) {
                             try {
+                                val resolvedTitle = _state.value.sessionTitle.ifBlank { "Chat with ${_state.value.projectName}" }
                                 sessionDao.updateTitle(
                                     id = currentSessionId,
-                                    title = _state.value.sessionTitle.ifBlank { "Chat with ${_state.value.projectName}" },
+                                    title = resolvedTitle,
                                     updatedAt = System.currentTimeMillis()
                                 )
+                                if (QuickChatWorkspace.isQuickChat(_state.value.projectId)) {
+                                    quickChatWorkspaceManager?.renameQuickChat(_state.value.projectId, resolvedTitle)
+                                }
                             } catch (_: Exception) {}
                         }
                     }
@@ -1101,6 +1108,9 @@ class ChatViewModel @Inject constructor(
                     )
                 } else if (shouldAutoTitle) {
                     sessionDao.updateTitle(currentSessionId, activeTitle)
+                    if (QuickChatWorkspace.isQuickChat(_state.value.projectId)) {
+                        quickChatWorkspaceManager?.renameQuickChat(_state.value.projectId, activeTitle)
+                    }
                 }
             } catch (e: Exception) {
                 Log.w("ChatViewModel", "Could not upsert session record", e)
@@ -1158,6 +1168,9 @@ class ChatViewModel @Inject constructor(
                 append("You are an expert coding assistant working within the project '$projectName'.\n")
             } else {
                 append("You are an expert coding assistant.\n")
+            }
+            if (QuickChatWorkspace.isQuickChat(_state.value.projectId)) {
+                append("This is an isolated, app-private Quick Chat scratch workspace. You may freely create and run temporary files here; note that these files stay inside Koda Dev and are removed if the user deletes this chat or uninstalls the app.\n")
             }
             append("Use the available tools to inspect, execute commands, and modify files.\n\n")
             append("FILE EDITING RULES:\n")
@@ -1650,12 +1663,23 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun createFreshQuickChat(onReady: (String) -> Unit) {
+        val manager = quickChatWorkspaceManager ?: return
+        viewModelScope.launch {
+            val workspace = manager.createQuickChat()
+            onReady(workspace.id)
+        }
+    }
+
     fun renameSession(sessionId: String, newTitle: String) {
         val trimmed = newTitle.trim()
         if (trimmed.isBlank()) return
         viewModelScope.launch {
             try {
                 sessionDao.updateTitle(sessionId, trimmed)
+                if (QuickChatWorkspace.isQuickChat(_state.value.projectId)) {
+                    quickChatWorkspaceManager?.renameQuickChat(_state.value.projectId, trimmed)
+                }
             } catch (_: Exception) {}
             if (_state.value.sessionId == sessionId) {
                 _state.value = _state.value.copy(sessionTitle = trimmed)
